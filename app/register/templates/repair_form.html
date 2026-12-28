@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
+{% block title %}Open a repair on {{ asset.asset_tag }} &middot; {{ branding.product_name }}{% endblock %}
+{% block crumb_tail %}<li class="path__step path__record path__step--last"><span aria-current="page">Open a repair on {{ asset.asset_tag }}</span></li>{% endblock %}
+{% block content %}
+{{ page_head("Open a repair on " ~ asset.asset_tag, "Opening a repair moves the asset to In repair. Close the repair with an outcome when it is back.") }}
+
+{{ form_errors(errors) }}
+
+<form method="post" action="/assets/{{ asset.id }}/repairs" class="form-sheet">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <fieldset>
+    <legend>The fault</legend>
+    <p class="form-purpose">What is wrong with {{ asset.name }}.</p>
+    <div class="form-grid">
+      <div class="wide">
+        <label for="fault">Fault</label>
+        <textarea id="fault" name="fault" maxlength="1000" required{{ invalid(errors, 'fault') }}>{{ values.get("fault", "") }}</textarea>
+        {{ field_error(errors, 'fault') }}
+      </div>
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend>Who repairs it</legend>
+    <p class="form-purpose">The repairer, the supplier from the register if there is one, and the RMA reference they gave.</p>
+    <div class="form-grid">
+      <div>
+        <label for="repaired_by">Repaired by</label>
+        <input type="text" id="repaired_by" name="repaired_by" maxlength="200" value="{{ values.get('repaired_by', '') }}"{{ invalid(errors, 'repaired_by') }}>
+        {{ field_error(errors, 'repaired_by') }}
+      </div>
+      <div>
+        <label for="supplier_id">Supplier</label>
+        <select id="supplier_id" name="supplier_id"{{ invalid(errors, 'supplier_id') }}>
+          <option value="">None</option>
+          {% for s in suppliers %}<option value="{{ s.id }}"{% if values.get('supplier_id') == s.id | string %} selected{% endif %}>{{ s.name }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, 'supplier_id') }}
+      </div>
+      <div>
+        <label for="rma_reference">RMA reference</label>
+        <input type="text" class="mono" id="rma_reference" name="rma_reference" maxlength="120" value="{{ values.get('rma_reference', '') }}"{{ invalid(errors, 'rma_reference') }}>
+        {{ field_error(errors, 'rma_reference') }}
+      </div>
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend>Sending and cost</legend>
+    <p class="form-purpose">Leave "Sent on" blank while the device stays on site.</p>
+    <div class="form-grid">
+      <div class="col-3">
+        <label for="sent_on">Sent on</label>
+        <input type="date" id="sent_on" name="sent_on" value="{{ values.get('sent_on', '') }}"{{ invalid(errors, 'sent_on') }}>
+        {{ field_error(errors, 'sent_on') }}
+      </div>
+      {#- DDR-021: the amount and its currency are one field; the currency box keeps its own name and errors. -#}
+      <div class="col-5">
+        <label for="cost">Cost</label>
+        <div class="joined">
+          <input type="text" class="mono" id="cost" name="cost" inputmode="decimal" value="{{ values.get('cost', '') }}"{{ invalid(errors, 'cost') }}>
+          <input type="text" class="mono" id="currency" name="currency" maxlength="3" value="{{ values.get('currency', 'GBP') }}" aria-label="Currency" data-sheet-skip{{ invalid(errors, 'currency') }}>
+        </div>
+        {{ field_error(errors, 'cost') }}
+        {{ field_error(errors, 'currency') }}
+        <div class="help" id="currency-help">Currency in three letters, for example GBP.</div>
+      </div>
+      <div class="col-4">
+        <label for="warranty_claim">Warranty claim</label>
+        <input type="checkbox" id="warranty_claim" name="warranty_claim" value="on"{% if values.get('warranty_claim') %} checked{% endif %}>
+      </div>
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend>The data on the device</legend>
+    <p class="form-purpose">{% if stores_data %}{{ asset.asset_tag }} stores data, so what was done to it must be recorded before it leaves (when "Sent on" is filled in). Your name and the time are kept with the choice.{% else %}This kind of asset does not store data, so no check is needed.{% endif %}</p>
+    <div class="form-grid">
+      <div class="col-6">
+        <label for="data_check">Data check</label>
+        <select id="data_check" name="data_check"{{ invalid(errors, 'data_check') }}>
+          <option value="">Not recorded</option>
+          {% for key, label in data_checks.items() %}<option value="{{ key }}"{% if values.get('data_check') == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, 'data_check') }}
+      </div>
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend>Notes</legend>
+    <div class="form-grid">
+      <div class="wide">
+        <label for="notes">Notes</label>
+        <textarea id="notes" name="notes" maxlength="2000">{{ values.get("notes", "") }}</textarea>
+      </div>
+    </div>
+  </fieldset>
+  <div class="form-actions">
+    <button type="submit" class="btn">Open the repair</button>
+    <a class="btn secondary" href="/assets/{{ asset.id }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

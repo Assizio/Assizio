@@ -1,0 +1,32 @@
+<h2>Lists, filters and saved views</h2>
+<p>Most lists share one bar above the table. It has a <em>Views</em> menu, a Quick search box with a Search button, <em>Share and export</em> and <em>Columns</em>. Under it a line shows how many records match, each filter as a sentence, the <em>Filter</em> button and <em>Clear all</em>. Without JavaScript, the Views menu, the filter sentences, their remove crosses and the AND or OR switch all work as ordinary links. Columns, Copy link and Save view need JavaScript, so they appear only when it is on.</p>
+
+<h3>Add a filter</h3>
+<ol class="steps">
+  <li><div>Choose <em>Filter</em>. With JavaScript, a panel called Add filter opens. Search for a field, choose how to compare, enter or choose the values, then choose <em>Apply</em>. Without JavaScript the panel offers quick filters where the list has them, and Quick search filters every list.</div></li>
+  <li><div>Each filter shows as a sentence, such as Category is Hardware or Warranty end is within the last 30 days. Choose the sentence to change it, or its cross to remove it.</div></li>
+  <li><div>Choose <em>Edit all filters</em> in the panel to build a larger filter. Each group is set to <em>All</em> (every condition must match, shown as AND) or <em>Any</em> (one or more must match, shown as OR). Use <em>Add condition</em> and <em>Add group</em>. A filter can have up to four levels of groups and 24 conditions. Switch a group between AND and OR from its label on the list too, which works without JavaScript.</div></li>
+</ol>
+<p>Quick search and the filters narrow the result together. A filter that refers to something no longer available pauses the list with a message. Choose Start again, or repair the filter.</p>
+
+<h3>How the comparisons work</h3>
+<ul>
+  <li>Text comparisons are equals, does not equal, contains, does not contain, starts with, ends with and matches pattern. They ignore capitals. Contains treats punctuation literally.</li>
+  <li>Matches pattern checks the whole value. For example, <code>LON-*</code> finds names starting with LON-. Use <code>?</code> for one character, <code>*</code> for any number, and <code>\*</code>, <code>\?</code> or <code>\\</code> for those characters themselves.</li>
+  <li>Choices, people, categories and tools use is, is not, is any of and is none of. Tags use has any, has all, has none, is tagged and is untagged. Has none includes untagged assets.</li>
+  <li>Numbers can equal, be greater or less than a value, or be between two values. Dates can equal a day, be before or after it, be between two days, or be within the last number of days. Dates use UTC. A range includes both ends, and within the last includes today.</li>
+  <li>Yes or no fields use is true or is false. Most other fields also offer is empty and is not empty. Blank means missing, or only spaces, tabs or line breaks.</li>
+</ul>
+
+<h3>Blank values</h3>
+<p>The negative comparisons (does not equal, does not contain, is not and is none of) leave out records with a blank value. To include them, add a second condition with <em>is empty</em> in a group set to <em>Any</em>. For example, a group set to Any with Subtype is not Laptop and Subtype is empty lists every asset that is not a laptop, and every asset with no subtype.</p>
+<p>Filters made before the grouped filter keep the rules they were made with. This covers saved filters and bookmarked links on the asset list. In an older filter, is not still lists records that have no value, so Subtype is not Laptop also lists assets with no subtype. The Saved filters list under the asset table holds your older saved filters, each with a Delete button. Each person sees only their own saved filters and can keep up to 50 of them. Such a filter shows beside the new ones and keeps its older rule until you remove it and add the condition again with Filter. Then the rules above apply.</p>
+
+<h3>Views, sharing and exports</h3>
+<ul>
+  <li><strong>Views.</strong> The Views menu lists All, your saved views and views shared with you, which are marked Shared. On the asset list it also lists your older saved filters and the shared filters of the Inventory differences report. Choose <em>Save this view</em> (or <em>Save changes as a new view</em>) to keep the filters, the sort and the columns under a name. You can keep up to 50 views for each list. Tick <em>Use as your default</em> to open the list with a view.</li>
+  <li><strong>Who can share.</strong> A view is private unless you choose a team under <em>Share with</em>. Editors and Admins can share a view, and only with a team they belong to. Some lists, such as My items and the audit log, have only private views. Everyone who opens a shared view sees only the records and fields they can access.</li>
+  <li><strong>Share and export.</strong> <em>Copy link to this view</em> needs JavaScript and shows the address of the list with its filters. The person who opens it sees only what they can access. <em>Export visible columns</em> downloads the table as you see it, in your column order. <em>Full export</em> downloads the full permitted format. Both follow the current filters. A list that offers neither shows this menu only with JavaScript.</li>
+  <li><strong>Columns.</strong> With JavaScript, choose <em>Columns</em> to show, hide and reorder columns. Tick Remember these columns for this list to keep your choice.</li>
+</ul>
+<p>The bar is on the lists that already have it. Other lists keep their own search box.</p>

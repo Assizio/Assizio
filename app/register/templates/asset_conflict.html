@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{# The refused save of an edit form: the asset form, and (after 3.19.1) the contract form, which names its record. #}
+{% from "_macros.html" import page_head with context %}
+{% block title %}Review changes · {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head("Review changes to " ~ (record_name or asset.asset_tag)) %}
+  <a class="btn" href="{{ edit_url or '/assets/%d/edit' % asset.id }}">Reload current record</a>
+{% endcall %}
+<p>{{ changed or "The asset or a related record" }} changed while this form was open. Nothing was saved.
+Compare the entries below, then reload and apply the changes still needed.</p>
+{% if differences %}
+<div class="table-wrap">
+  <table><thead><tr><th>Field</th><th>Current record</th><th>Your entry</th></tr></thead>
+    <tbody>{% for field, current, proposed in differences %}
+    <tr><th scope="row">{{ field }}</th><td>{{ current or "Blank" }}</td><td>{{ proposed or "Blank" }}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+</div>
+{% else %}
+<p>{{ check or "Check the asset’s tags, stock-take and suggestions before trying again." }}</p>
+{% endif %}
+{% endblock %}

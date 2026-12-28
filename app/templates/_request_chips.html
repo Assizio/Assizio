@@ -1,0 +1,35 @@
+{# X3 (docs/NOTES-NOTIFY-SPEC.md X3, call 20): the Open request chips on a record page. Include it on each record page with
+   the context from services/selection.request_chips: {% include "_request_chips.html" %}. Nothing shows when the record
+   has no open request. The reference and close forms show only to people who may send. #}
+{% if request_chips %}
+<section class="request-chips" aria-labelledby="request-chips-title">
+  <h2 id="request-chips-title" class="visually-hidden">Service desk requests</h2>
+  {% for chip in request_chips %}
+  <article class="request-chip" aria-label="Open request {{ chip.id }}">
+    <p class="request-chip__head"><span class="badge info">Open request</span> sent {{ chip.sent | date }} to {{ chip.recipients }}</p>
+    <p class="request-chip__state">{% if chip.reference %}Ticket reference: <b>{{ chip.reference }}</b>{% else %}No ticket reference yet{% endif %}{% if chip.outcome %} &middot; this record: {{ chip.outcome }}{% endif %}{% if chip.mail.text %} &middot; emails: {{ chip.mail.text }}{% endif %}</p>
+    {% if chips_can_send %}
+    <form method="post" action="/service-requests/{{ chip.id }}/reference" class="request-chip__form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="next" value="{{ chips_next }}">
+      <label for="ref-{{ chip.id }}">Ticket reference</label>
+      <input type="text" id="ref-{{ chip.id }}" name="reference" value="{{ chip.reference }}" maxlength="100">
+      <button type="submit" class="btn secondary small">Save reference</button>
+    </form>
+    {% if chip.mail.failed and not chip.mail.retrying %}
+    <form method="post" action="/service-requests/{{ chip.id }}/retry" class="request-chip__form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="next" value="{{ chips_next }}">
+      <button type="submit" class="btn secondary small">Try the emails again</button>
+    </form>
+    {% endif %}
+    <form method="post" action="/service-requests/{{ chip.id }}/close" class="request-chip__form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="next" value="{{ chips_next }}">
+      <button type="submit" class="btn secondary small">Close request</button>
+    </form>
+    {% endif %}
+  </article>
+  {% endfor %}
+</section>
+{% endif %}

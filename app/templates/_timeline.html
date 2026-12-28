@@ -1,0 +1,26 @@
+{% from "_macros.html" import empty_note with context %}
+{# The history timeline on record pages (2.26.0, DESIGN.md section 8): `events` are audit events, newest first.
+   Each shows when, what happened, who did it and the field changes. Included inside the History panel. #}
+{%- if events %}
+<ol class="timeline">
+  {%- for event in events %}
+  <li>
+    <time datetime="{{ event.at.isoformat() }}">{{ event.at | datetime }}</time>
+    <span class="node{% if loop.first %} node--accent{% endif %}" aria-hidden="true"></span>
+    <div>
+      <b>{{ event.summary }}</b>
+      <small>{{ event.actor }} &middot; {{ event.action }}</small>
+      {%- if event.changes %}
+      <ul class="changes">
+        {%- for field, pair in event.changes.items() %}
+        <li><span class="changes__field">{{ field }}</span>: {{ pair[0] if pair[0] is not none else "not set" }} &rarr; {{ pair[1] if pair[1] is not none else "not set" }}</li>
+        {%- endfor %}
+      </ul>
+      {%- endif %}
+    </div>
+  </li>
+  {%- endfor %}
+</ol>
+{%- else %}
+{{ empty_note("No history yet.") }}
+{%- endif %}

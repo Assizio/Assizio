@@ -1,0 +1,200 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, record_header with context %}
+{% from "_macros.html" import tip %}
+{% from "_header_more.html" import header_more %}
+{% block title %}{{ req.fs_ticket or '#' ~ req.id }} &middot; {{ branding.product_name }}{% endblock %}
+{# 3.0.0: the record's own step in the path bar (base.html), after the area and the list. #}
+{% block crumb_tail %}<li class="path__step path__record path__step--last"><span aria-current="page">{{ req.fs_ticket or '#' ~ req.id }}</span></li>{% endblock %}
+{% block content %}
+{% set decision_tones = {"approved": "ok", "approved_conditions": "warn", "denied": "muted", "withdrawn": "muted"} %}
+{% set outcome_tones = {"not_recorded": "info", "approved": "ok", "approved_conditions": "warn", "rejected": "warn", "not_required": "muted"} %}
+{% set yn = YES_NO_UNKNOWN %}
+{% set facts %}
+<div><dt class="fact">Type</dt><dd>{{ APPLICATION_TYPES.get(req.application_type, 'Not set') if req.application_type else 'Not set' }}</dd></div>
+<div><dt class="fact">Decision date</dt><dd>{{ (req.decision_date | date) or 'Not set' }}</dd></div>
+<div><dt class="fact">Requester</dt><dd>{{ req.requester_email or 'Not set' }}</dd></div>
+<div><dt class="fact">Asset</dt><dd>{% if req.asset_id %}<a class="tag" href="/assets/{{ req.asset.id }}">{{ req.asset.asset_tag }}</a>{% else %}None yet{% endif %}</dd></div>
+{% endset %}
+{% call record_header(req.application_name, req.fs_ticket, None, (decision_tones.get(req.decision, 'muted'), REQUEST_DECISIONS.get(req.decision, req.decision)), verdict, facts) %}
+    {# DDR-013: Edit is the one primary; Create asset and Delete sit in More. #}
+    {% call header_more("request-more", req.application_name) %}
+    {% if can("requests", "edit") and can_create_asset and req.decision in ("approved", "approved_conditions") and not req.asset_id %}
+    <form method="post" action="/requests/{{ req.id }}/create-asset">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="more-menu__item">Create asset</button>
+    </form>
+    {% endif %}
+    {% if user and user.role == "admin" %}
+    <hr>
+    <form method="post" action="/requests/{{ req.id }}/delete" data-confirm="Delete this software request record? The decision stays in your service desk.">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="more-menu__item more-menu__item--danger">Delete</button>
+    </form>
+    {% endif %}
+    {% endcall %}
+    {% if can("requests", "edit") %}
+    <a class="btn" href="/requests/{{ req.id }}/edit">Edit</a>
+    {% endif %}
+  {% endcall %}
+
+<div class="record-sections">
+<div class="card" data-panel-summary>
+  <h2>Request</h2>
+  <dl class="facts">
+    <dt>Service desk ticket</dt>
+    <dd>
+      {% if req.fs_url %}
+      <a href="{{ req.fs_url }}" rel="noopener">{{ req.fs_ticket or ('#' ~ req.id) }}</a>
+      {% else %}
+      {{ req.fs_ticket or ('#' ~ req.id) }}
+      {% endif %}
+    </dd>
+    <dt>Service desk link</dt>
+    <dd>{% if req.fs_url %}<a href="{{ req.fs_url }}" rel="noopener">{{ req.fs_url }}</a>{% else %}Not set{% endif %}</dd>
+    <dt>Requester email</dt>
+    <dd>{{ req.requester_email or "Not set" }}</dd>
+    <dt>Application owner</dt>
+    <dd>{{ req.application_owner or "Not set" }}</dd>
+    <dt>Register owner</dt>
+    <dd>{{ req.owner.display_name if req.owner_id else "Not set" }}</dd>
+    <dt>Needed by</dt>
+    <dd>{{ req.needed_by | date or "Not set" }}</dd>
+  </dl>
+</div>
+
+<div class="card">
+  <h2>Software</h2>
+  <dl class="facts">
+    <dt>Application name</dt>
+    <dd>{{ req.application_name }}</dd>
+    <dt>Application type</dt>
+    <dd>{{ APPLICATION_TYPES.get(req.application_type, 'Not set') if req.application_type else "Not set" }}</dd>
+    <dt>Version required</dt>
+    <dd>{{ req.version_required or "Not set" }}</dd>
+    <dt>Description</dt>
+    <dd>{{ req.description or "Not set" }}</dd>
+    <dt>Purpose</dt>
+    <dd>{{ req.purpose or "Not set" }}</dd>
+    <dt>Deployment</dt>
+    <dd>{{ req.deployment or "Not set" }}</dd>
+  </dl>
+</div>
+
+<div class="card">
+  <h2>Company and contract</h2>
+  <dl class="facts">
+    <dt>Supplier</dt>
+    <dd>
+      {% if req.supplier_id and can("suppliers") %}<a href="/suppliers/{{ req.supplier_id }}">{{ req.supplier.name }}</a>
+      {% elif req.supplier_id %}{{ req.supplier.name }}{% else %}Not set{% endif %}
+    </dd>
+    <dt>Company is the supplier</dt>
+    <dd>{{ yn.get(req.company_is_supplier, 'Not answered') }}</dd>
+    <dt>Contract term</dt>
+    <dd>{{ req.contract_term or "Not set" }}</dd>
+    <dt>Cost</dt>
+    <dd>{% if req.cost is not none %}{{ req.cost | money(req.currency or "GBP") }}{% else %}Not set{% endif %}</dd>
+  </dl>
+</div>
+
+<div class="card">
+  <h2>Data</h2>
+  <dl class="facts">
+    <dt>Data types processed</dt>
+    <dd>{{ req.data_types_processed or "Not set" }}</dd>
+    <dt>Data types collected</dt>
+    <dd>{% if req.data_types_collected %}{{ req.data_types_collected | join(', ') }}{% else %}Not set{% endif %}</dd>
+    <dt>Contains personal data</dt>
+    <dd>{{ yn.get(req.contains_personal_data, 'Not answered') }}</dd>
+    <dt>Data storage</dt>
+    <dd>{{ req.data_storage or "Not set" }}</dd>
+    <dt>Data location</dt>
+    <dd>{{ req.data_location or "Not set" }}</dd>
+    <dt>Retained for the contract term</dt>
+    <dd>{{ yn.get(req.retained_for_contract, 'Not answered') }}</dd>
+    <dt>Data retention</dt>
+    <dd>{{ req.data_retention or "Not set" }}</dd>
+    <dt>Uses AI</dt>
+    <dd>{{ yn.get(req.ai_used, 'Not answered') }}</dd>
+  </dl>
+</div>
+
+<div class="card">
+  <h2>DPIA and GRC</h2>
+  <dl class="facts">
+    <dt>DPIA required</dt>
+    <dd>{{ yn.get(req.dpia_required, 'Not answered') }}</dd>
+    <dt>GRC reference</dt>
+    <dd>{{ req.grc_reference or "Not set" }}</dd>
+  </dl>
+</div>
+
+<div class="card" data-panel-summary>
+  <h2>Decision</h2>
+  <dl class="facts">
+    <dt>Decision</dt>
+    <dd><span class="badge {{ decision_tones.get(req.decision, 'muted') }}">{{ REQUEST_DECISIONS.get(req.decision, req.decision) }}</span></dd>
+    <dt>Decision date</dt>
+    <dd>{{ req.decision_date | date or "Not set" }}</dd>
+    <dt>Decided by</dt>
+    <dd>{{ req.decided_by or "Not set" }}</dd>
+    <dt>Conditions</dt>
+    <dd>{{ req.conditions or "Not set" }}</dd>
+    <dt>Created</dt>
+    <dd>{{ req.created_by or "Not set" }} &middot; {{ req.created_at | datetime }}</dd>
+  </dl>
+</div>
+
+<div class="card">
+  <h2>Reviews</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Stage</th>
+          <th scope="col">Outcome</th>
+          <th scope="col">Reviewer</th>
+          <th scope="col">Date</th>
+          <th scope="col">Reference</th>
+          <th scope="col">Notes</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for stage, label in REVIEW_STAGES.items() %}
+        {% set review = reviews_by_stage.get(stage) %}
+        <tr>
+          <td>{{ label }}</td>
+          <td>
+            {% if review %}
+            <span class="badge {{ outcome_tones.get(review.outcome, 'muted') }}">{{ REVIEW_OUTCOMES.get(review.outcome, review.outcome) }}</span>
+            {% else %}
+            <span class="badge info">Not recorded</span>
+            {% endif %}
+          </td>
+          <td>{% if review and review.reviewer %}{{ review.reviewer }}{% else %}Not set{% endif %}</td>
+          <td>{% if review and review.review_date %}{{ review.review_date | date }}{% else %}Not set{% endif %}</td>
+          <td>{% if review and review.reference %}{{ review.reference }}{% else %}Not set{% endif %}</td>
+          <td>{% if review and review.notes %}{{ review.notes }}{% else %}Not set{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if req.asset_id %}
+<div class="card">
+  <h2>Linked asset</h2>
+  <dl class="facts">
+    <dt>Asset</dt>
+    <dd><a href="/assets/{{ req.asset.id }}">{{ req.asset.asset_tag }}</a> &middot; {{ req.asset.name }}</dd>
+  </dl>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>History</h2>
+  {% include "_timeline.html" %}
+</div>
+</div>
+{% endblock %}

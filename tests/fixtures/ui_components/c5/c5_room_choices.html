@@ -1,0 +1,40 @@
+{% from "_control_macros.html" import popover_menu %}
+<div class="c5-examples">
+  <h1>Room choices</h1>
+  <details>
+    <summary id="c5-outside">Room information</summary>
+    <p>Delivery rooms must have step-free access.</p>
+  </details>
+  {% for key, label in [('room', 'Choose room'), ('store', 'Choose delivery room')] %}
+  <div class="c5-{{ key }}">
+    {% call popover_menu("c5-" ~ key, label) %}
+      <form method="get" data-popover-draft>
+        {% for name, value in pairs if name != key %}
+        <input type="hidden" name="{{ name }}" value="{{ value }}">
+        {% endfor %}
+        <label for="c5-{{ key }}-field">Room</label>
+        <select id="c5-{{ key }}-field" name="{{ key }}"
+                {% if key == 'store' and choices[key] == 'south' %}aria-invalid="true" aria-describedby="c5-store-error"{% endif %}>
+          <option value="north"{% if choices[key] == 'north' %} selected{% endif %}>North store</option>
+          <option value="south"{% if choices[key] == 'south' %} selected{% endif %}>South store</option>
+          <option value="west"{% if choices[key] == 'west' %} selected{% endif %}>West store, ground floor next to the accessible entrance and reception desk</option>
+          <option value="east" disabled>East store (closed)</option>
+        </select>
+        {% if key == 'store' and choices[key] == 'south' %}
+        <p class="field-error" id="c5-store-error">Choose a different room for delivery.</p>
+        {% endif %}
+        <div class="actions">
+          <button type="submit" class="btn secondary">Apply</button>
+          <a class="btn secondary" href="{{ unchanged_href }}" data-popover-cancel>Cancel</a>
+        </div>
+      </form>
+    {% endcall %}
+  </div>
+  {% endfor %}
+</div>
+<div id="availability">
+  {% call popover_menu("c5-empty", "Check other rooms") %}
+    <p>No other rooms are available.</p>
+    <a href="{{ unchanged_href }}">Return to room choices</a>
+  {% endcall %}
+</div>

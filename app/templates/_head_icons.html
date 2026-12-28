@@ -1,0 +1,11 @@
+{# The icon links in <head> (2.49.0, docs/ROADMAP-LOGO-SPEC.md design calls 11 and 12). An organisation favicon replaces the
+   whole Assizio set, as the single favicon link did before. The set: favicon.ico (32 px), favicon.svg (switches to its
+   dark artwork by prefers-color-scheme), the 180 px apple touch icon and the web app manifest (192 and 512 px icons). #}
+{% if branding.favicon_url %}
+<link rel="icon" href="{{ branding.favicon_url }}" type="{{ branding.favicon_type }}">
+{% else %}
+<link rel="icon" href="/static/icons/favicon.ico" sizes="32x32">
+<link rel="icon" href="/static/icons/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+<link rel="manifest" href="/static/manifest.webmanifest">
+{% endif %}

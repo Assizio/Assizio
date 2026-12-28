@@ -1,0 +1,178 @@
+{% from "_header_more.html" import header_more with context %}
+<section class="sugg-section" aria-labelledby="inbox-title">
+  <h2 id="inbox-title" class="visually-hidden">{{ "AI proposals" if ai else "Cases" }}</h2>
+  {% if view == "resolved" %}<p>Decisions from the last 90 days and current snoozes.</p>{% endif %}
+  {% if cards %}
+  <ol class="sugg-list" data-context-menu="suggestions">
+    {% for c in cards %}
+    {#- DDR-015: meta line, the title as the link to the record, one line of rationale, then the main action and More.
+        Update case, Record ticket update and Dismiss are short pages of their own (the sheet with script). -#}
+    {%- set q = {'view': view, 'tier': tier if tier != 'deterministic' else '', 'severity': severity} | dictsort | selectattr(1) | list %}
+    {%- set qs = (q + filters.params.items() | selectattr(0, 'in', ('expr', 'q')) | list) | urlencode %}
+    <li class="sugg-row" id="inbox-{{ c.id }}" data-ctx-row data-ctx-label="{{ c.title }}"{% if c.internal_url %} data-ctx-href="{{ c.internal_url }}"{% if c.internal_url.startswith('/assets/') %} data-ctx-quick="1"{% endif %}{% endif %}{% if c.explore_url %} data-ctx-explore="{{ c.explore_url }}"{% endif %}{% if c.can_edit %} data-ctx-edit="/suggestions/inbox/{{ c.id }}/update{{ '?' ~ qs if qs }}"{% endif %}>
+      <div class="sugg-row__meta">
+        <span class="badge {{ c.severity_badge }}">{{ c.severity_label }}</span>
+        <span class="notif-kind">{{ c.rule_label }}</span>
+        {% if c.confidence is not none %}<span class="badge info">{{ c.confidence }}% confidence</span>{% endif %}
+        {% if not c.is_open %}<span class="badge muted">{{ c.status_label }}</span>{% elif c.case_state and c.case_state != 'open' %}<span class="badge muted">{{ c.case_state | capitalize }}</span>{% endif %}
+        {% if c.case_state %}<span class="sugg-row__owner">{{ c.owner }}</span>{% endif %}
+        {% if c.ticket %}<a class="sugg-row__ticket" href="{{ c.ticket.url }}" rel="noopener noreferrer">{{ c.ticket.reference }}</a>{% endif %}
+        {% if c.evidence or c.signal_keys or c.history or c.observations %}
+        <details class="sugg-evidence">
+          <summary>Evidence<span class="visually-hidden">: {{ c.title }}</span></summary>
+          <div class="sugg-evidence__body">
+          {% if c.evidence or c.signal_keys %}
+          <dl class="sugg-dismissal">
+            {% if c.signal_keys %}<div><dt>Signals</dt><dd>{{ c.signal_keys | join(", ") }}</dd></div>{% endif %}
+            {% for label, value in c.evidence %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}
+          </dl>
+          {% endif %}
+          {% if c.observations %}
+          <ul>{% for fact in c.observations %}
+            <li>{{ fact.day | date }} · {{ fact.origin }} {{ fact.instance_id }} · port {{ fact.port }} ·
+              client matched by {{ fact.client_basis }}, server by {{ fact.server_basis }} ·
+              match confidence {{ fact.confidence }} · coverage {{ fact.coverage }}{% if fact.staged %} · staged, excluded from acceptance{% endif %}</li>
+          {% endfor %}</ul>
+          {% endif %}
+          {% if c.ticket %}<p>{{ c.ticket.reference }} · {{ c.ticket.owner }} · {{ c.ticket.state }} · {{ c.ticket.at }}. Closing a ticket leaves this case open until the finding has cleared.</p>{% endif %}
+          {% if c.history %}<p class="sugg-evidence__h">Case history</p><ol>
+            {% for e in c.history %}<li>{{ e.at | datetime }} · {{ e.actor }} · {{ e.action | replace('_', ' ') }} · {{ e.reason }}
+            {% if e.ticket %} · {{ e.ticket.reference }} ({{ e.ticket.state }}){% endif %}</li>{% endfor %}
+          </ol>{% endif %}
+          </div>
+        </details>
+        {% endif %}
+      </div>
+      <p class="sugg-row__title">{% if c.internal_url %}<a href="{{ c.internal_url }}">{{ c.title }}</a>{% else %}{{ c.title }}{% endif %}{% if c.entity_label and c.entity_label not in c.title %} <span class="sugg-row__entity">{{ c.entity_label }}</span>{% endif %}</p>
+      {% if c.rationale %}<p class="sugg-row__why">{{ c.rationale }}</p>{% endif %}
+      {% if c.observed %}<p class="help">Repeated communication indicates frequency only. Verify that the first asset depends on the second.</p>{% endif %}
+      {% if c.diff %}
+      <div class="table-wrap">
+        <table class="list">
+          <caption class="visually-hidden">Proposed changes for {{ c.entity_label }}</caption>
+          <thead><tr><th scope="col">Field</th><th scope="col">Current</th><th scope="col">Proposed</th><th scope="col">Confidence</th></tr></thead>
+          <tbody>
+            {% for d in c.diff %}
+            <tr>
+              <th scope="row">{{ d.label }}</th>
+              <td>{{ d.current }}</td>
+              <td><strong>{{ d.proposed }}</strong></td>
+              <td>{% if d.confidence is not none %}<span class="badge {{ 'ok' if d.confidence >= 80 else 'info' if d.confidence >= 50 else 'warn' }}">{{ d.confidence }}%</span>{% else %}Not set{% endif %}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+      {% if c.links %}
+      <p class="sugg-row__step"><strong>Proposed links:</strong> {% for l in c.links %}{{ l.text }}{% if l.confidence is not none %} ({{ l.confidence }}%){% endif %}{% if not loop.last %}; {% endif %}{% endfor %}</p>
+      {% endif %}
+
+      {% if not c.is_open %}
+      <dl class="sugg-dismissal">
+        {% if c.resolved_by %}<div><dt>By</dt><dd>{{ c.resolved_by }}</dd></div>{% endif %}
+        {% if c.resolved_text %}<div><dt>When</dt><dd>{{ c.resolved_text }}</dd></div>{% endif %}
+        {% if c.snoozed_text %}<div><dt>Snoozed until</dt><dd>{{ c.snoozed_text }}</dd></div>{% endif %}
+        {% if c.dismiss_reason %}<div><dt>Why</dt><dd>{{ c.dismiss_reason }}</dd></div>{% endif %}
+      </dl>
+      {% endif %}
+
+      {%- set kept_fields %}
+      {%- for key in ('expr', 'q') if filters.params.get(key) %}<input type="hidden" name="{{ key }}" value="{{ filters.params[key] }}">{% endfor %}
+      {%- if c.case_state %}<input type="hidden" name="case_revision" value="{{ c.revision }}">{% endif %}
+      <input type="hidden" name="view" value="{{ view }}"><input type="hidden" name="tier" value="{{ tier }}"><input type="hidden" name="severity" value="{{ severity }}">
+      {% endset %}
+      {%- set accept_form %}{% if c.is_open and not c.legacy and c.may_act and c.can_accept %}
+        <form method="post" action="/suggestions/inbox/{{ c.id }}/accept" class="sugg-action">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          {{ kept_fields }}
+          {% if c.acceptance_revision %}<input type="hidden" name="revision" value="{{ c.acceptance_revision }}">{% endif %}
+          <button type="submit" class="{{ 'more-menu__item' if c.can_edit else 'btn small' }}">{{ "Confirm this direction" if c.observed else "Accept" }}<span class="visually-hidden">: {{ c.title }}</span></button>
+        </form>{% endif %}{% endset %}
+      <div class="sugg-row__actions">
+        {% if c.can_edit %}<a class="btn small" data-case-sheet="row" href="/suggestions/inbox/{{ c.id }}/update{{ '?' ~ qs if qs }}">Update case<span class="visually-hidden">: {{ c.title }}</span></a>
+        {% elif c.legacy %}<a class="btn secondary small" href="{{ c.legacy_href }}">Review this live check</a>
+        {% else %}{{ accept_form }}{% endif %}
+        {% call header_more("case-more-" ~ c.id, c.title) %}
+          {% if c.can_edit %}{{ accept_form }}{% endif %}
+          {% if c.can_edit and may_link %}<a class="more-menu__item" data-case-sheet href="/suggestions/inbox/{{ c.id }}/ticket{{ '?' ~ qs if qs }}">Record ticket update</a>{% endif %}
+          {% if c.is_open and not c.legacy and c.may_act %}
+          {% if c.send_template %}
+          <form method="post" action="/send" class="sugg-action">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="kind" value="asset">
+            <input type="hidden" name="ids" value="{{ c.entity_id }}">
+            <input type="hidden" name="template" value="{{ c.send_template }}">
+            <input type="hidden" name="apply_template" value="1">
+            <button type="submit" class="more-menu__item">Send to the service desk</button>
+          </form>
+          {% endif %}
+          <form method="post" action="/suggestions/inbox/{{ c.id }}/snooze" class="sugg-action">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            {{ kept_fields }}
+            <input type="hidden" name="days" value="30">
+            <button type="submit" class="more-menu__item">Snooze 30 days</button>
+          </form>
+          {% endif %}
+          {% if c.usage or c.explore_url or (c.internal_url and not c.title) or c.external_links %}
+          <p class="more-menu__group">Go to</p>
+          {% if c.usage %}<a class="more-menu__item" href="{{ c.usage }}">Measurements for this installation</a>{% endif %}
+          {% if c.explore_url %}<a class="more-menu__item" href="{{ c.explore_url }}">Inspect in Explorer</a>{% endif %}
+          {% for x in c.external_links %}<a class="more-menu__item" href="{{ x.url }}" rel="noopener noreferrer"{% if x.url.startswith('https://') %} target="_blank"{% endif %}>{{ x.label or x.source or "Source" }}</a>{% endfor %}
+          {% endif %}
+          {% if c.is_open and not c.legacy and c.may_act %}
+          <hr>
+          <a class="more-menu__item more-menu__item--danger" data-case-sheet="row" href="/suggestions/inbox/{{ c.id }}/dismiss{{ '?' ~ qs if qs }}">Dismiss…</a>
+          {% endif %}
+        {% endcall %}
+      </div>
+      {% if c.is_open and c.may_act and c.can_accept and (c.diff or c.links) %}
+      <details class="sugg-dismiss">
+        <summary>Edit and accept<span class="visually-hidden">: {{ c.title }}</span></summary>
+        <form method="post" action="/suggestions/inbox/{{ c.id }}/accept" class="sugg-dismiss__form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          {{ kept_fields }}
+          <input type="hidden" name="mode" value="edit">
+          {% for d in c.diff %}
+          <div class="field">
+            <label for="e-{{ c.id }}-{{ d.name }}">{{ d.label }}</label>
+            <select id="e-{{ c.id }}-{{ d.name }}" name="f_{{ d.name }}">
+              <option value="">Leave as it is</option>
+              {% for value, label in d.options %}<option value="{{ value }}"{% if value == d.selected %} selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+          </div>
+          {% endfor %}
+          {% if c.links %}
+          <fieldset>
+            <legend>Links to add</legend>
+            {% for l in c.links %}<label class="check"><input type="checkbox" name="link_{{ l.index }}" value="1" checked> {{ l.text }}</label>{% endfor %}
+          </fieldset>
+          {% endif %}
+          <button type="submit" class="btn small">Accept these values</button>
+        </form>
+      </details>
+      {% endif %}
+      {% if c.observed and c.may_edit and (c.is_open or c.status == 'accepted') %}
+      <details class="sugg-dismiss">
+        <summary>{{ "Never suggest this pair" if c.is_open else "Pin as a verified manual dependency" }}</summary>
+        <form method="post" action="/suggestions/inbox/{{ c.id }}/relationship" class="sugg-dismiss__form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          {% for key in ('expr', 'q') if filters.params.get(key) %}<input type="hidden" name="{{ key }}" value="{{ filters.params[key] }}">{% endfor %}
+          {% if c.case_state %}<input type="hidden" name="case_revision" value="{{ c.revision }}">{% endif %}
+          <input type="hidden" name="version" value="{{ c.version }}">
+          <input type="hidden" name="view" value="{{ view }}">
+          <input type="hidden" name="action" value="{{ 'exclude' if c.is_open else 'pin' }}">
+          <label>Reason<input name="reason" required maxlength="300"></label>
+          <button type="submit" class="btn small">{{ "Exclude this direction" if c.is_open else "Confirm independent verification" }}</button>
+        </form>
+      </details>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  <p class="sugg-empty">{% if filtered %}Nothing here matches these filters.{% elif view == "resolved" %}Nothing has been resolved or snoozed in the last 90 days.{% elif view == "ai" %}No AI proposals are waiting. They are made once a day while AI enrichment is switched on.{% else %}Nothing is waiting. The checks run every Monday{% if entitled("intelligence") %} and optional AI proposals run daily{% endif %}.{% endif %}</p>
+  {% endif %}
+</section>
+{% if previous %}<a href="{{ previous }}">Previous cases</a>{% endif %}
+{% if following %}<a href="{{ following }}">Next cases</a>{% endif %}

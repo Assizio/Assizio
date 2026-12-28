@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
+{% from "_header_more.html" import header_more %}
+{% block title %}{{ template.name }} wording &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head(template.name) %}
+    {% call header_more("email-template-more", template.name) %}
+    <p class="more-menu__group">Go to</p>
+    <a class="more-menu__item" href="/admin/email/templates">All emails</a>
+    <a class="more-menu__item" href="/admin/email">Email settings</a>
+    {% endcall %}
+  {% endcall %}
+
+{{ form_errors(errors) }}
+
+<div class="card">
+  <p>{{ template.description }}</p>
+  {% if customised %}
+  <p><span class="badge warn">Changed</span> This wording is your own. The built-in wording is shown below for reference.</p>
+  {% else %}
+  <p><span class="badge muted">Built-in wording</span> Nothing has been changed for this email yet.</p>
+  {% endif %}
+</div>
+
+<form method="post" action="/admin/email/templates/{{ template.key }}" class="form-sheet">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <fieldset>
+    <legend>Wording</legend>
+    <p class="form-purpose">The subject and text of this email. Placeholders are filled in when it is sent.</p>
+    <div class="form-grid">
+      <div class="wide">
+        <label for="subject">Subject</label>
+        <input type="text" id="subject" name="subject" value="{{ subject }}" maxlength="{{ max_subject }}"{{ invalid(errors, 'subject') }}>
+        {{ field_error(errors, 'subject') }}
+        <div class="help">One line, at most {{ max_subject }} characters.</div>
+      </div>
+      <div class="wide">
+        <label for="body">Text</label>
+        <textarea id="body" name="body" rows="12" maxlength="{{ max_body }}"{{ invalid(errors, 'body') }}>{{ body }}</textarea>
+        {{ field_error(errors, 'body') }}
+        <div class="help">Plain text, at most {{ max_body }} characters. The register builds the HTML copy from this text when it sends.</div>
+      </div>
+    </div>
+  </fieldset>
+  <p class="actions form-actions">
+    <button type="submit" class="btn">Save wording</button>
+    <a class="btn secondary" href="/admin/email/templates">Cancel</a>
+  </p>
+</form>
+
+{% if customised %}
+{# app.js reads data-confirm from the form, so the form carries the question as well as the button. #}
+<form method="post" action="/admin/email/templates/{{ template.key }}/reset" data-confirm="{{ reset_confirm }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <p class="actions">
+    <button type="submit" class="btn secondary" data-confirm="{{ reset_confirm }}">Back to the built-in wording</button>
+  </p>
+</form>
+{% endif %}
+
+<div class="card">
+  <h2>Placeholders this email can use</h2>
+  <ul>
+    {% for name in placeholders %}
+    <li><code>{{ "{{ " ~ name ~ " }}" }}</code> {{ placeholder_help.get(name, "") }}</li>
+    {% endfor %}
+  </ul>
+  <p>Anything else between double braces is refused, so changed wording cannot run code.</p>
+</div>
+
+<div class="card">
+  <h2>Built-in wording</h2>
+  <p class="help">The wording the register ships with. It is not changed when you save your own.</p>
+  <h3>Subject</h3>
+  <pre class="payload">{{ template.subject }}</pre>
+  <h3>Text</h3>
+  <pre class="payload">{{ template.body }}</pre>
+</div>
+
+<div class="card">
+  <h2>Preview</h2>
+  <p class="help">The wording saved so far, filled in with your name and a fixed sample time. The register sends plain text and an HTML copy made from it; only the plain text is shown here.</p>
+  <h3>Subject</h3>
+  <pre class="payload">{{ preview_subject }}</pre>
+  <h3>Text</h3>
+  <pre class="payload">{{ preview_text }}</pre>
+</div>
+{% endblock %}

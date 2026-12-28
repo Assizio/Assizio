@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block title %}Feature requests &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head("Feature requests", purpose="What people in your organisation have asked for. Add your name to a request you want too, rather than writing it again.") %}
+<a class="btn" href="/report?kind=feature">Ask for a feature</a>
+{% endcall %}
+{% if rows %}
+{% for row in rows %}
+<section class="card pr-report" id="request-{{ row.report.id }}">
+  <h2>{{ row.report.title }} <span class="badge {{ 'info' if row.report.status == 'open' else ('ok' if row.report.status == 'answered' else 'muted') }}">{{ status_labels[row.report.status] }}</span></h2>
+  <p class="pr-meta"><span>Asked by {{ row.report.reporter_name }} on {{ row.report.created_at | date }}</span></p>
+  <p class="pr-text">{{ row.report.body }}</p>
+  <p class="pr-count">{{ row.supporters }} {{ "person wants this" if row.supporters == 1 else "people want this" }}</p>
+  {% for reply in row.report.replies %}
+  <div class="pr-reply">
+    <p class="pr-meta"><b>{{ reply.author_label }}, {{ reply.created_at | datetime }}</b></p>
+    <p class="pr-text">{{ reply.body }}</p>
+  </div>
+  {% endfor %}
+  {% if row.asked %}
+  <p class="pr-asked">You asked for this.</p>
+  {% elif row.report.status != "closed" %}
+  <form method="post" action="/feature-requests/{{ row.report.id }}/support">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="btn{% if row.mine %} secondary{% endif %}">{{ "Take my name off" if row.mine else "I want this too" }}</button>
+  </form>
+  {% endif %}
+</section>
+{% endfor %}
+{% else %}
+<div class="empty">
+  <h2>Nobody has asked for a feature yet.</h2>
+</div>
+{% endif %}
+{% endblock %}

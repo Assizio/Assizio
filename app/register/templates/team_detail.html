@@ -1,0 +1,182 @@
+{% extends "base.html" %}
+{% from "_macros.html" import empty_note with context %}
+{% from "_macros.html" import page_head, list_controls, record_header with context %}
+{% block title %}{{ team.name }} &middot; Teams &middot; {{ branding.product_name }}{% endblock %}
+{# 3.0.0: the record's own step in the path bar (base.html), after the area and the list. #}
+{% block crumb_tail %}<li class="path__step path__record path__step--last"><span aria-current="page">{{ team.name }}</span></li>{% endblock %}
+{% block content %}
+{% set facts %}
+<div><dt class="fact">Members</dt><dd>{{ member_count }}</dd></div>
+<div><dt class="fact">Assets</dt><dd>{{ assets }}</dd></div>
+<div><dt class="fact">Where it came from</dt><dd>{{ source_labels.get(team.source, team.source) }}</dd></div>
+<div><dt class="fact">Created</dt><dd>{{ team.created_at | date }}</dd></div>
+{% endset %}
+{# DDR-013: "All teams" is the Teams item in the panel, so the header carries no actions. #}
+{{ record_header(team.name, None, None, None, verdict, facts) }}
+
+<div class="record-sections">
+<div class="card">
+  <h2>Details</h2>
+  <dl class="facts">
+    <dt>Where it came from</dt>
+    <dd>{{ source_labels.get(team.source, team.source) }}</dd>
+    <dt>Created</dt>
+    <dd>{{ team.created_at | datetime }}</dd>
+    <dt>Assets</dt>
+    <dd>{{ assets }} asset{{ '' if assets == 1 else 's' }} name{{ 's' if assets == 1 else '' }} this team as its owner.</dd>
+    {% if notes_open %}
+    <dt>Description</dt>
+    <dd>{{ team.description or "Not set" }}</dd>
+    <dt>Notes</dt>
+    <dd class="notes-text">{{ team.notes or "Not set" }}</dd>
+    {% else %}
+    <dt>Description and notes</dt>
+    <dd>Shown only to the company that wrote them.</dd>
+    {% endif %}
+  </dl>
+</div>
+
+{% if notes_editable %}
+<div class="card" id="notes" aria-labelledby="team-notes-heading">
+  <h2 id="team-notes-heading">Description and notes</h2>
+  <p class="help">Plain text, at most 5,000 characters each.</p>
+  <form method="post" action="/records/team/{{ team.id }}/notes">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-grid">
+      <div>
+        <label for="team-description">Description</label>
+        <textarea id="team-description" name="description" maxlength="5000">{{ team.description }}</textarea>
+      </div>
+      <div>
+        <label for="team-notes">Notes</label>
+        <textarea id="team-notes" name="notes" maxlength="5000">{{ team.notes }}</textarea>
+      </div>
+    </div>
+    <p><button type="submit" class="btn">Save description and notes</button></p>
+  </form>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Members</h2>
+{{ list_controls(controls) }}
+  {% if members %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          {% for column in controls.selected %}
+            {% if column == "name" %}
+              <th scope="col">Name</th>
+            {% elif column == "email" %}
+              <th scope="col">Email</th>
+            {% elif column == "source" %}
+              <th scope="col">How they joined</th>
+            {% endif %}
+          {% endfor %}
+          {% if is_editor %}<th scope="col">Actions</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in members %}
+        <tr>
+          {% for column in controls.selected %}
+            {% if column == "name" %}
+              <td>{{ row.user.display_name or row.user.email }}</td>
+            {% elif column == "email" %}
+              <td>{{ row.user.email }}</td>
+            {% elif column == "source" %}
+              <td>{{ member_source_labels.get(row.source, row.source) }}{% if row.source == "entra" %}<p class="help">The next Entra import adds them back while their department says so.</p>{% endif %}</td>
+            {% endif %}
+          {% endfor %}
+          {% if is_editor %}
+          <td>
+            <div class="row-actions">
+              <form method="post" action="/teams/{{ team.id }}/members/{{ row.user_id }}/delete" data-confirm="Remove {{ row.user.email }} from {{ team.name }}?">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="btn secondary small" aria-label="Remove {{ row.user.display_name or row.user.email }}">Remove</button>
+              </form>
+            </div>
+          </td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  {{ empty_note("No members yet. People appear here once they are added to this team.") }}
+  {% endif %}
+  {% include "_queue_pager.html" %}
+  {% if is_editor %}
+  <h3>Add a member</h3>
+  {% include "_link_picker.html" %}
+  {% if candidates %}
+  <form method="post" action="/teams/{{ team.id }}/members" class="filters">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="search">
+      <label for="add-member-user">Person</label>
+      <select id="add-member-user" name="user_id">
+        <option value="">Choose a person</option>
+        {% for person in candidates %}
+        <option value="{{ person.id }}">{{ person.display_name }} ({{ person.email }})</option>
+        {% endfor %}
+      </select>
+    </div>
+    <button type="submit" class="btn">Add member</button>
+  </form>
+  {% endif %}
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Access limited by tag</h2>
+  <p class="help">Members of this team see only the assets carrying any of these tags, on top of any limit of their own.</p>
+  {% if team_limits %}
+  <ul>
+    {% for t in team_limits %}
+    <li>{{ t.name }}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  {{ empty_note("No limit from this team.") }}
+  {% endif %}
+  {% if can_set_limits %}
+  {% set limit_ids = team_limits | map(attribute='id') | list %}
+  <form method="post" action="/teams/{{ team.id }}/limits">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="cell-forms">
+      {% for t in all_tags %}
+      <label><input type="checkbox" name="tag_id" value="{{ t.id }}"{% if t.id in limit_ids %} checked{% endif %}> {{ t.name }}</label>
+      {% endfor %}
+    </div>
+    <p class="actions"><button type="submit" class="btn">Save limits</button></p>
+  </form>
+  {% endif %}
+</div>
+
+{% if is_editor %}
+<div class="card">
+  <h2>Rename or delete</h2>
+  <form method="post" action="/teams/{{ team.id }}/rename" class="filters">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="search">
+      <label for="rename-team">Rename the team</label>
+      <input type="text" id="rename-team" name="name" value="{{ team.name }}" maxlength="200">
+    </div>
+    <button type="submit" class="btn secondary">Rename</button>
+  </form>
+  <p class="help">Renaming moves the team's assets with it.</p>
+  <form method="post" action="/teams/{{ team.id }}/delete" data-confirm="Delete {{ team.name }}?">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <p><button type="submit" class="btn secondary">Delete team</button></p>
+  </form>
+  <p class="help">A team that still owns assets cannot be deleted. Give them another owner first.</p>
+</div>
+{% endif %}
+</div>
+{% if discussion_open %}
+{% include "_request_chips.html" %}
+{% include "_discussion.html" %}
+{% endif %}
+{% endblock %}

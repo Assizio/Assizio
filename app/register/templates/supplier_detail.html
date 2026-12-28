@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% from "_macros.html" import record_header, empty_note with context %}
+{% from "_header_more.html" import header_more %}
+{% set title = supplier.name if supplier else profile.name %}
+{% block title %}{{ title }} &middot; {{ branding.product_name }}{% endblock %}
+{% block crumb_tail %}<li class="path__step path__record path__step--last"><span aria-current="page">{{ title }}</span></li>{% endblock %}
+{% block content %}
+{% call record_header(title, kind="Supplier" if supplier else "Discovered publisher") %}
+  {% if entitled("intelligence") and ((scope.allowed() and supplier) or profile) %}
+  {% call header_more("supplier-more", title) %}
+  <p class="more-menu__group">Go to</p>
+  {% if scope.allowed() and supplier %}
+  <a class="more-menu__item" href="/explore/supplier/{{ supplier.id }}?company_id={{ scope.company }}&amp;direction=downstream{% if context != 'internal' or delivery != 'installed' %}&amp;context={{ context }}&amp;delivery={{ delivery }}{% endif %}{{ portfolio_suffix }}{% if portfolio_query %}&amp;q={{ portfolio_query|urlencode }}{% endif %}">View impact</a>
+  {% elif profile %}
+  <a class="more-menu__item" href="/explore/publisher/{{ profile.key[2:] }}?company_id={{ scope.company }}&amp;direction=downstream&amp;context={{ context }}&amp;delivery={{ delivery }}{{ portfolio_suffix }}{% if portfolio_query %}&amp;q={{ portfolio_query|urlencode }}{% endif %}">View impact</a>
+  {% endif %}
+  {% endcall %}
+  {% endif %}
+  {% if edit_href %}<a class="btn" href="{{ edit_href }}">Edit</a>{% endif %}
+{% endcall %}
+
+{% if supplier %}
+<div class="record-sections">
+  <div class="card" data-panel-summary>
+    <h2>Supplier</h2>
+    <dl class="facts">
+      {% for label, value in supplier.summary %}
+      {% if label != "Assets" or scope.allowed() %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endif %}
+      {% endfor %}
+    </dl>
+  </div>
+  {% if supplier.details %}
+  <div class="card" data-panel-summary>
+    <h2>Contact and review</h2>
+    <dl class="facts">
+      {% for label, value in supplier.details %}
+      <dt>{{ label }}</dt><dd>{{ value }}</dd>
+      {% endfor %}
+    </dl>
+  </div>
+  {% endif %}
+  {% if scope.allowed() %}
+  {% with svc_kind="supplier", svc_id=supplier.id %}{% include "_affected_services.html" %}{% endwith %}
+  {% endif %}
+</div>
+{% endif %}
+{# The portfolio scope sits below the supplier's own facts. #}
+{% include "_supplier_scope.html" %}
+
+{% if profile %}
+{% if portfolio_filtered %}<p>The selected assets limit the portfolio. Clear the filters to review company-wide decisions.</p>{% endif %}
+{% include "_supplier_decisions.html" %}
+{% if delivery != 'saas' %}{% include "_supplier_links.html" %}{% endif %}
+<section class="card" id="devices">
+  {% if device_controls %}{% from "_macros.html" import list_controls with context %}{{ list_controls(device_controls) }}{% endif %}
+  <h2>{{ 'Linked assets' if delivery == 'saas' else 'Affected devices' }} ({{ device_count }})</h2>
+  <p class="panel-purpose">
+    {% if delivery == 'saas' %}Assets include configured applications. Only measured activity can confirm use.
+    {% elif device_product %}Devices reporting {{ device_product.title }}. <a href="{{ profile_url }}#devices">Show all devices</a>
+    {% else %}Each visible device counts once across all products, versions and sources.{% endif %}
+  </p>
+  <div class="table-wrap">
+    <table class="list supplier-portfolio">
+      {% set selected = device_controls.selected if device_controls else ["asset_tag", "device"] %}
+      <thead><tr>{% for k in selected %}<th scope="col">{{ device_labels[k] }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for device in devices %}
+        <tr>{% for k in selected %}
+          {% if k == "asset_tag" %}<td><a href="/assets/{{ device.id }}">{{ device.asset_tag }}</a></td>
+          {% elif k == "device" %}<td>{{ device.name }}</td>
+          {% else %}<td>{{ dates.get(device.id, {}).get("darktrace") or "No visible observation" }}</td>{% endif %}
+          {% endfor %}</tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "_admin_pager.html" %}
+</section>
+{% elif scope.allowed() %}
+{{ empty_note("No discovered publisher is linked to this supplier on visible devices in " ~ company.name ~ ".") }}
+{% endif %}
+{% endblock %}

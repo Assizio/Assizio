@@ -1,0 +1,20 @@
+{
+  "company": 1,
+  "case": "repair_overdue:asset:101",
+  "assets": [
+    {"id": 101, "name": "APP-01", "asset_tag": "LON-01", "serial_number": "SN001", "lifecycle_stage": "in_use"},
+    {"id": 102, "name": "DB-01", "asset_tag": "LON-02", "serial_number": "SN002", "lifecycle_stage": "retired"}
+  ],
+  "matches": [
+    {"id": 81, "display_id": 501, "serial_number": "SN001", "asset_tag": "OLD-01"},
+    {"id": 82, "display_id": 502, "serial_number": "", "asset_tag": "LON-02"}
+  ],
+  "tickets": [
+    {"reference": "INC-42", "url": "https://desk.example.test/tickets/42", "owner": "Service desk", "state": "open", "at": "2026-12-07T09:00:00Z"},
+    {"reference": "INC-42", "url": "https://desk.example.test/tickets/42", "owner": "Service desk", "state": "closed", "at": "2026-12-10T09:00:00Z"}
+  ],
+  "requests": [
+    {"ticket": "SR-1", "product": "Example Editor", "version": "4", "publisher": "Example", "decision": "approved", "reviews": [{"reviewer": "Software team", "outcome": "approved"}]},
+    {"ticket": "SR-2", "product": "Example Editor", "version": "3", "publisher": "Example", "decision": "denied", "reviews": [{"reviewer": "Software team", "outcome": "denied"}]}
+  ]
+}

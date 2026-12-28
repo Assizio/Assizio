@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, list_controls with context %}
+{% block title %}Search &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% if user.role == "staff" %}
+{{ page_head("Search", purpose="Your own items that match your search.") }}
+{% else %}
+{{ page_head("Search", purpose="Everything in the register that matches your search, grouped by type.") }}
+{% endif %}
+{{ list_controls(controls) }}
+{% if timed_out %}
+<p class="search-note">{{ timeout_message | default("The search took too long to run. Try more specific words.") }}</p>
+{% elif not searched %}
+<p class="search-note">Type at least two characters to search.</p>
+{% elif not results.groups %}
+<p class="search-note">Nothing matches <b>{{ q }}</b>. Check the spelling, or try fewer words.</p>
+{% else %}
+{% if kind %}
+<h2 class="search-kind-line">{{ kind_labels[kind] }} matching {{ q }}</h2>
+<a class="btn secondary" href="{{ page_href(q) }}">Back to every result</a>
+{% else %}
+<p class="search-count">{% if results.count == 1 %}1 result{% else %}{{ results.count }} results{% endif %}</p>
+{% endif %}
+{% for group in results.groups %}
+<section class="card search-group" id="results-{{ group.kind }}" aria-labelledby="results-{{ group.kind }}-title">
+  <h2 id="results-{{ group.kind }}-title">{{ group.label }}</h2>
+  <ul class="search-hits">
+    {% for hit in group.hits %}
+    <li><a href="{{ hit.href }}">{{ hit.label }}</a>{% if hit.detail %}<span class="search-hit__detail">{{ hit.detail }}</span>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% if kind %}
+  <nav class="pager" aria-label="Pages">
+    {% if page > 1 %}<a class="btn secondary" href="{{ page_href(q, kind, page - 1) }}">Previous page</a>{% endif %}
+    {% if group.more %}<a class="btn secondary" href="{{ page_href(q, kind, page + 1) }}">Next page</a>{% endif %}
+  </nav>
+  {% elif group.more %}
+  <a class="btn secondary" href="{{ page_href(q, group.kind) }}">See every match in {{ group.label | lower }}</a>
+  {% endif %}
+</section>
+{% endfor %}
+{% endif %}
+{% endblock %}

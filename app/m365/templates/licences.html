@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, list_controls, empty_note, no_matches with context %}
+{% from "_list_card.html" import card_cells %}
+{# @component
+scope: local
+when_to_use: Offer an authorised Microsoft 365 licence import.
+not_for: An unconnected tenant.
+canonical_example: {{ import_form() }}
+#}{% macro import_form() -%}
+<form method="post" action="/licences/import">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div class="form-actions"><button class="btn" type="submit">Import now</button></div>
+</form>
+{%- endmacro %}
+{% block title %}Licences &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{{ page_head("Licences", purpose="Microsoft 365 licences: each product, who holds it, and people who have left but still hold one.") }}
+
+{% set filtered = controls.q|trim or controls.expr %}
+{% set first_import = not last_import and not queue_total and not filtered %}
+{% if not connected %}
+<div class="notice">Licences come from the Microsoft 365 tenant the People import reads. Set up its Entra connection first.</div>
+{% if is_admin %}<p class="help"><a href="/admin/people-import">Set up the People import</a></p>{% endif %}
+{% elif first_import %}
+<p>Licences have not been imported yet.</p>
+{% endif %}
+{% if connected and can_import and (first_import or not is_admin) %}
+{{ import_form() }}
+{% endif %}
+{% if last_import %}
+<p class="last-import">Last import {{ last_import.at.strftime("%d %b %Y, %H:%M UTC") if last_import.at else "unknown time" }}: {% if not last_import.ok %}<span class="badge warn">Failed</span> {% endif %}{{ last_import.message }}</p>
+{% endif %}
+
+<div class="card">
+  <h2>Leavers who still hold a licence</h2>
+  {% if leaver_licences %}
+  <div class="table-wrap">
+    <table class="list is-cards">
+      <thead>
+        <tr>
+          <th scope="col">Person</th>
+          <th scope="col">Product</th>
+          <th scope="col">Reason</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in leaver_licences %}
+        <tr>
+          <td class="c-title" data-card="title"><div class="licence-person"><span>{{ row.holder.display_name }}</span><span class="help">{{ row.holder.email }}{% if row.holder.user is none %} &middot; not in the register{% endif %}</span></div></td>
+          <td><a href="/licences/{{ row.product.id }}">{{ label(row.product) }}</a></td>
+          <td><span class="badge warn">{{ row.reason_label }}</span></td>
+          {#- DDR-018: on a phone the chip is the Entra account warning; the product is the fact; the address sits under the name. -#}
+          {% set reason_chip %}<span class="badge warn">{{ row.reason_label }}</span>{% endset %}
+          {{ card_cells(sub=row.holder.email ~ (" · not in the register" if row.holder.user is none else ""), lines=[[label(row.product)]], chip=reason_chip | trim) }}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  {{ empty_note("Nobody who has left holds a licence.") }}
+  {% endif %}
+</div>
+
+{{ list_controls(controls) }}
+{% if not queue_total and filtered %}
+{{ no_matches("products", controls.q|trim, controls.all_url) }}
+{% elif products %}
+<div class="card">
+  <h2>Products</h2>
+  <div class="table-wrap">
+    <table class="list is-cards">
+      <thead>
+        <tr>
+          {% for column in controls.selected %}
+            {% if column == "name" %}
+              <th scope="col">Product</th>
+            {% elif column == "part" %}
+              <th scope="col">Part number</th>
+            {% elif column == "status" %}
+              <th scope="col">Status</th>
+            {% endif %}
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in products %}
+        <tr>
+          {% for column in controls.selected %}
+            {% if column == "name" %}
+              <td class="c-title" data-card="title"><a href="/licences/{{ item.id }}">{{ label(item) }}</a></td>
+            {% elif column == "part" %}
+              <td>{{ item.sku_part_number }}</td>
+            {% elif column == "status" %}
+              <td>{% if item.capability_status == "Enabled" %}<span class="quiet">Enabled</span>{% else %}{{ item.capability_status or "Not given" }}{% endif %}</td>
+            {% endif %}
+          {% endfor %}
+          {#- DDR-018: on a phone the chip shows only when Microsoft reports a status other than Enabled. -#}
+          {% set status_chip %}{% if item.capability_status and item.capability_status != "Enabled" %}<span class="badge warn">{{ item.capability_status }}</span>{% endif %}{% endset %}
+          {{ card_cells(sub=item.sku_part_number, chip=status_chip | trim) }}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% elif not gone and connected and not first_import %}
+{{ empty_note("No products are listed for you.") }}
+{% endif %}
+
+{% if gone %}
+<div class="card">
+  <h2>No longer listed by Microsoft</h2>
+  <ul>
+    {% for item in gone %}<li><a href="/licences/{{ item.id }}">{{ label(item) }}</a></li>{% endfor %}
+  </ul>
+  <p class="help">Kept with their description and notes. They come back if Microsoft lists them again.</p>
+</div>
+{% endif %}
+
+{% if connected and can_import and is_admin and not first_import %}
+<div class="card">
+  <h2>Import</h2>
+  {{ import_form() }}
+  <p>The register also runs the import every day at 02:10 in your organisation's time zone.</p>
+</div>
+{% endif %}
+{% include "_queue_pager.html" %}
+{% endblock %}

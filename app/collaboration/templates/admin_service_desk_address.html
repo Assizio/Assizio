@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
+{% block title %}Add a service desk address &middot; {{ branding.product_name }}{% endblock %}
+{% block crumb_tail %}<li class="path__step path__step--last"><span aria-current="page">Add an address</span></li>{% endblock %}
+{% block content %}
+{# DDR-017: the edit page for the addresses. One form, Save changes and Cancel at its end. #}
+{{ page_head("Add a service desk address", purpose="A plain email address that selected records can be sent to.") }}
+{{ form_errors(errors, ids={"address": "sd-address", "label": "sd-label"}, lead="The address was not saved.") }}
+
+<form method="post" action="/admin/service-desk/addresses/add" class="form-stack">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div class="field">
+    <label for="sd-address">Email address</label>
+    <input type="email" id="sd-address" name="address" value="{{ values.get('address', '') }}" maxlength="254" autocomplete="off"{{ invalid(errors, "address") }}>
+    {{ field_error(errors, "address") }}
+  </div>
+  <div class="field">
+    <label for="sd-label">Label</label>
+    <input type="text" id="sd-label" name="label" value="{{ values.get('label', '') }}" maxlength="100"{{ invalid(errors, "label") }}>
+    {{ field_error(errors, "label") }}
+  </div>
+  <p class="settings-save">
+    <button type="submit" class="btn">Save changes</button>
+    <a class="btn secondary" href="/admin/service-desk">Cancel</a>
+  </p>
+</form>
+{% endblock %}

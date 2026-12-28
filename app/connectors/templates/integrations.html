@@ -1,0 +1,233 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% from "_macros.html" import icon %}
+{% from "_data_macros.html" import vendor_mark, timestamp_cell with context %}
+{% from "_list_card.html" import card_cells %}
+{% from "_header_more.html" import header_more with context %}
+
+{% block title %}Connectors &middot; {{ branding.product_name }}{% endblock %}
+
+{# #628: one table of every connection (Source, Access review, Last sync, Actions), then the connectors not set up as
+   compact cards, then the on-site collectors. The header's Add connector menu lists what can still be added. #}
+{# @component
+scope: local
+when_to_use: Show the connector card mark, icon or fallback supplied for the tile.
+not_for: Introducing a Microsoft logo.
+canonical_example: {{ logo_tile(card) }}
+#}{% macro logo_tile(card) -%}
+{% if card.logo or card.icon %}{{ vendor_mark(card.kind) }}
+{%- else %}<span class="conn__logo" aria-hidden="true">{{ card.tile }}</span>{% endif %}
+{%- endmacro %}
+
+{% block content %}
+{% call page_head("Connectors", purpose="The systems the register reads its assets from. Set a connector up and test it, then sync it from here or on a schedule.") %}
+{% if add_new or add_more %}
+<details class="menu conn-add">
+  <summary class="btn">{{ icon("plus") }}Add connector</summary>
+  <div class="menu__list">
+    {% if add_new %}
+    <p class="menu__label">Set up a connector</p>
+    {% for card in add_new %}<a href="/integrations/{{ card.kind }}">{{ card.label }}</a>{% endfor %}
+    {% endif %}
+    {% if add_more %}
+    {% if add_new %}<hr>{% endif %}
+    <p class="menu__label">Add another connection</p>
+    {% for card in add_more %}<a href="/integrations/new/{{ card.kind }}">{{ card.label }}</a>{% endfor %}
+    {% endif %}
+  </div>
+</details>
+{% endif %}
+{% endcall %}
+
+{% set in_use = cards | selectattr("connections") | list %}
+{% set offered = cards | rejectattr("configured") | list %}
+<section class="card conn-active" aria-labelledby="conn-title">
+  <header class="conn-active__head">
+    <h2 id="conn-title">Active connectors</h2>
+    {% if can_filter %}
+    <nav class="conn-seg" aria-label="Filter connections">
+      <a href="{{ filter_links.all }}"{% if not due_only %} aria-current="true"{% endif %}>All ({{ summary.total }})</a>
+      <a href="{{ filter_links.due }}"{% if due_only %} aria-current="true"{% endif %}>Review due ({{ summary.due }})</a>
+    </nav>
+    {% endif %}
+    {% if summary.total %}<span class="aside">{{ summary.healthy }} of {{ summary.total }} healthy</span>{% endif %}
+  </header>
+  {% if in_use %}
+  <div class="table-wrap conn-wrap">
+    <table class="list is-cards conn-table">
+      <thead>
+        <tr>
+          <th scope="col">Source</th>
+          <th scope="col">{{ "Company" if show_company else "Access review" }}</th>
+          <th scope="col">Last sync</th>
+          <th scope="col" class="conn-actions-col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for card in in_use %}
+        {% for item in card.connections %}
+        {% set row = item.row %}
+        {% set last = row.last_status %}
+        {% set rv = review_status(reviews.get(row.id, (none, none))[0], reviews.get(row.id, (none, none))[1], review_today, review_kind) if reviews is defined and not show_company else none %}
+        {% set review_url = "/admin/access-reviews?company_id=" ~ review_company ~ "&kind=" ~ review_kind ~ "&id=" ~ row.id if rv else none %}
+        <tr class="connection{% if last == 'error' %} is-failed{% endif %}" id="connection-{{ row.id }}">
+          <td class="c-wrap" data-card="title">
+            <div class="conn-source">
+              {{ logo_tile(card) }}
+              <div class="conn-source__text">
+                <a class="connection__name" href="/integrations/c/{{ row.id }}">{{ row.name }}</a>
+                <small class="cell-sub conn__brings">{{ card.brings }}</small>
+                {% if item.collector %}<small class="cell-sub connection__when">Runs on {{ item.collector }}</small>{% endif %}
+              </div>
+            </div>
+          </td>
+          {% if show_company %}
+          <td class="c-wrap">{{ item.company or "Not set" }}</td>
+          {% else %}
+          <td class="c-wrap">{% with ident=row.id %}{% include "_review_link.html" %}{% endwith %}</td>
+          {% endif %}
+          <td class="c-wrap">
+            <div class="connection__sync">
+              <span class="conn-badges">
+                <span class="badge {{ item.badge }}">{{ item.status }}</span>
+                {%- if last == 'running' %} <span class="badge info">Syncing now</span>
+                {%- elif row.last_run_at and last == 'error' %} <span class="badge bad">Last run failed</span>
+                {%- elif row.last_run_at and last == 'partial' %} <span class="badge warn">Partial import</span>{% endif %}
+              </span>
+              {%- if last == 'running' %}
+              <span class="syncbar" role="progressbar" aria-label="{{ row.name }} sync in progress"></span>
+              {%- elif row.last_run_at %}
+              <span class="connection__when">{{ timestamp_cell(row.last_run_at) }}</span>
+              {%- else %}
+              <span class="connection__when is-never">Never synced</span>{% endif %}
+            </div>
+          </td>
+          {% set conn_chip %}{% if last == 'error' %}<span class="badge bad">Last run failed</span>{% elif last == 'partial' %}<span class="badge warn">Partial import</span>{% elif last == 'running' %}<span class="badge info">Syncing now</span>{% elif rv and rv[0] == 'warn' %}<span class="badge warn">{{ rv[1] }}</span>{% endif %}{% endset %}
+          {{ card_cells(sub=card.brings, lines=[[rv[2] if rv else None], [item.status, ("Last sync " ~ (row.last_run_at | datetime)) if row.last_run_at else "Never synced", ("Runs on " ~ item.collector) if item.collector else None]], chip=conn_chip | trim) }}
+          <td data-card="actions">
+            <div class="row-actions">
+              <form method="post" action="/integrations/c/{{ row.id }}/sync">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="btn secondary small">Sync now<span class="visually-hidden"> {{ row.name }}</span></button>
+              </form>
+              <form method="post" action="/integrations/c/{{ row.id }}/test">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="btn secondary small">Test<span class="visually-hidden"> {{ row.name }}</span></button>
+              </form>
+              <details class="menu conn-more">
+                <summary class="btn secondary small icon-action" aria-label="More for {{ row.name }}">{{ icon("more") }}</summary>
+                <div class="menu__list">
+                  {% if row.company_id == request.state.user.company_id %}<a href="/integrations/c/{{ row.id }}/runs">Runs<span class="visually-hidden"> {{ row.name }}</span></a>{% endif %}
+                  <a href="/integrations/c/{{ row.id }}">Edit<span class="visually-hidden"> {{ row.name }}</span></a>
+                  {% if item.missing_label %}<a href="/integrations/{{ card.kind }}/missing">{{ item.missing_label }} ({{ item.missing }})</a>{% endif %}
+                  {% if show_company %}<a href="/integrations?company_id={{ row.company_id }}">Review company<span class="visually-hidden"> for {{ row.name }}</span></a>{% endif %}
+                </div>
+              </details>
+            </div>
+            {#- DDR-018: on a phone Runs, Edit and the review page of missing machines sit in the More menu. -#}
+            {% call header_more("connection-more-" ~ row.id, row.name) %}
+              {% if row.company_id == request.state.user.company_id %}<a class="more-menu__item" href="/integrations/c/{{ row.id }}/runs">Runs</a>{% endif %}
+              <a class="more-menu__item" href="/integrations/c/{{ row.id }}">Edit</a>
+              {% if item.missing_label %}<a class="more-menu__item" href="/integrations/{{ card.kind }}/missing">{{ item.missing_label }} ({{ item.missing }})</a>{% endif %}
+              {% if show_company %}<a class="more-menu__item" href="/integrations?company_id={{ row.company_id }}">Review company</a>{% endif %}
+            {%- endcall %}
+          </td>
+          <td class="conn-phone">
+            {% if rv and rv[0] == 'warn' %}<a class="btn secondary small" href="{{ review_url }}">Review access<span class="visually-hidden"> {{ row.name }}</span></a>{% endif %}
+            <form method="post" action="/integrations/c/{{ row.id }}/sync"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn secondary small">Sync now<span class="visually-hidden"> {{ row.name }}</span></button></form>
+            <form method="post" action="/integrations/c/{{ row.id }}/test"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn secondary small">Test<span class="visually-hidden"> {{ row.name }}</span></button></form>
+          </td>
+        </tr>
+        {% endfor %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="conn-none">
+    {%- if controls.error %}These list settings cannot be read. <a href="/integrations">Show every connection</a>.
+    {%- elif due_only %}No connection needs an access review. <a href="{{ filter_links.all }}">Show all</a>.
+    {%- elif controls.q or controls.expr %}No connections match.
+    {%- else %}No connector is set up yet. Choose one below and test it before its first sync.{% endif -%}
+  </p>
+  {% endif %}
+</section>
+
+{% include "_admin_pager.html" %}
+{% if offered and not controls.error %}
+<section class="conn-section" aria-labelledby="conn-offer-title">
+  <div class="conn-section__head">
+    <h2 id="conn-offer-title">Available to set up</h2>
+    <span class="aside">{{ offered | length }} connector{{ '' if offered | length == 1 else 's' }}</span>
+  </div>
+  <ul class="conn-offer">
+    {% for card in offered %}
+    <li class="card conn-offer__item" id="connector-{{ card.kind }}">
+      {{ logo_tile(card) }}
+      <div class="connector__title">
+        <h3>{{ card.label }}</h3>
+        {% if card.brings %}<p class="conn__brings">{{ card.brings }}</p>{% endif %}
+      </div>
+      <div class="conn-offer__foot">
+        {% if card.available %}<span class="badge muted">Not configured</span>
+        <a class="btn secondary small" href="/integrations/{{ card.kind }}">Set up<span class="visually-hidden"> {{ card.label }}</span></a>
+        {%- else %}<span class="badge muted">Unavailable</span><span class="muted-text">This connector is not installed, so it cannot be set up.</span>{% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{# 2.55.0 (docs/COLLECTOR-SPEC.md, Task X1): the on-site collectors. Revoked ones last, marked. #}
+{% if entitled("intelligence") %}
+<section class="conn-section conn-section--collectors" id="collectors" aria-labelledby="collectors-title">
+  {% if collectors %}
+  <div class="conn-section__head">
+    <h2 id="collectors-title">On-site collectors <span class="conn-count">&middot; {{ collectors | length }} configured</span></h2>
+    <a class="btn secondary small" href="/integrations/collectors/new">{{ icon("plus") }}Add collector</a>
+  </div>
+  <p class="form-purpose">A collector runs inside your network and reaches systems the register cannot, such as vCenter behind a firewall. It only connects out to the register.</p>
+  <div class="card">
+    <div class="table-wrap">
+      <table class="list collectors">
+        <thead>
+          <tr>
+            <th scope="col">Collector</th>
+            {% if show_company %}<th scope="col">Company</th>{% endif %}
+            <th scope="col">Status</th>
+            <th scope="col">Version</th>
+            <th scope="col">Platform</th>
+            <th scope="col">Last contact</th>
+            <th scope="col">Update</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in collectors %}
+          <tr class="collector{% if item.revoked %} is-revoked{% endif %}">
+            <td><a class="connection__name" href="/integrations/collectors/{{ item.row.id }}">{{ item.row.name }}</a></td>
+            {% if show_company %}<td>{{ item.company }}</td>{% endif %}
+            <td><span class="badge {{ item.tone }}">{{ item.status }}</span></td>
+            <td>{{ item.version }}</td>
+            <td>{{ item.platform }}</td>
+            <td>{% if item.contact %}<span class="connection__when">{{ timestamp_cell(item.contact) }}</span>{% else %}<span class="connection__when is-never">Never</span>{% endif %}</td>
+            <td>{{ item.update_text }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% else %}
+  <div class="card conn-strip">
+    <div class="conn-strip__text">
+      <h2 id="collectors-title">On-site collectors <span class="conn-count">&middot; 0 configured</span></h2>
+      <p>A collector runs inside your network and reaches systems the register cannot, such as vCenter behind a firewall. It only connects out to the register.</p>
+    </div>
+    <a class="btn secondary small" href="/integrations/collectors/new">{{ icon("plus") }}Add collector</a>
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+<p class="conn-marks">Microsoft, Azure, Defender and Intune are trademarks of the Microsoft group of companies. Tenable, VMware, vCenter, Flexera and Snow are trademarks of their owners. The register works with these products and is not made or endorsed by their owners.</p>
+{% endblock %}

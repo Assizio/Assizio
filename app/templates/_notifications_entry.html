@@ -1,0 +1,13 @@
+{# Task X2 (docs/NOTES-NOTIFY-SPEC.md): the notification centre's top bar entry. The release owner includes it in base.html
+   inside the app bar's end group, before the account menu, for every signed-in person (Staff included). The link
+   goes to /notifications. With script on, notifications.js shows the badge with the unread count (it stays hidden
+   without script, so no false count is shown), keeps it up to date and opens the panel on a click. #}
+<div class="notif-entry" data-notif-entry>
+  <a class="link-btn notif-entry__link" href="/notifications" data-notif-toggle>
+    <svg class="i" aria-hidden="true"><use href="/static/icons/sprite.svg#i-bell"></use></svg>
+    <span class="visually-hidden">Notifications</span>
+    <span class="notif-badge is-zero" role="img" aria-label="0 unread" data-notif-count hidden>0</span>
+  </a>
+  <div class="notif-panel" id="notif-panel" role="region" aria-label="Latest notifications" data-notif-panel hidden></div>
+</div>
+<script src="{{ static_url('js/notifications.js') }}" defer></script>

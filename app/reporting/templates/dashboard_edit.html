@@ -1,0 +1,185 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block title %}{{ title }} &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{{ page_head(title, purpose=purpose) }}
+
+<p class="help">{{ intro }}</p>
+
+{# Issue 325 (3.1.0): a preview of the tiles laid out as Home lays them, in one form with one Save. dashboard-edit.js
+   drags tiles (arrow keys on the grip too) and runs each tile's menu in the page; with script off each menu item is a
+   submit button of this form, so it saves at once. #}
+<section class="card dash-edit" aria-labelledby="dash-tiles-title">
+  <form method="post" action="{{ action_url }}" class="dash-layout" data-dash-layout>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="action" value="layout">
+    <input type="hidden" name="count" value="{{ rows | length }}">
+    <input type="hidden" name="order" value="{{ order }}" data-dash-order>
+    <div class="dash-layout__bar">
+      <h2 id="dash-tiles-title">{% if is_default %}The default's tiles{% else %}Your tiles{% endif %}</h2>
+      <p class="dash-layout__hint muted">Drag tiles to reorder. Each tile's menu has Wide, Normal and Remove.</p>
+      <output class="dash-layout__status" data-dash-status aria-live="polite"></output>
+      {% if not full %}<a class="btn secondary" href="#dash-add-title"><svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-plus"></use></svg>Add tile</a>{% endif %}
+      {% if rows %}<button type="submit" class="btn" data-dash-save>Save</button>{% endif %}
+    </div>
+    {% if rows %}
+    <ol class="dash-preview" data-dash-list>
+      {% for row in rows %}
+      <li class="dash-ptile dash-ptile--{{ row.size }}{% if not row.available %} dash-ptile--off{% endif %}" data-index="{{ row.index }}" data-name="{{ row.name }}" id="edit-tile-{{ row.index }}">
+        <input type="hidden" name="size-{{ row.index }}" value="{{ row.size }}" data-dash-size>
+        <div class="dash-ptile__head">
+          <button type="button" class="dash-ptile__grip" data-dash-grip hidden aria-label="Move {{ row.name }}" aria-describedby="dash-grip-help"><svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-menu"></use></svg></button>
+          <b>{{ row.name }}</b>
+          <details class="menu dash-ptile__menu">
+            <summary class="btn ghost icon-action" aria-label="Options for {{ row.name }}" title="Tile options"><svg class="i" aria-hidden="true"><use href="/static/icons/sprite.svg#i-more"></use></svg></summary>
+            <div class="menu__list">
+              <button type="submit" class="menu__item" name="op" value="up:{{ row.index }}" data-dash-op="up"{% if loop.first %} disabled{% endif %}><svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-arrow-up"></use></svg>Move earlier</button>
+              <button type="submit" class="menu__item" name="op" value="down:{{ row.index }}" data-dash-op="down"{% if loop.last %} disabled{% endif %}><svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-arrow-down"></use></svg>Move later</button>
+              <hr>
+              <button type="submit" class="menu__item" name="op" value="wide:{{ row.index }}" data-dash-op="wide" aria-pressed="{{ 'true' if row.size == 'wide' else 'false' }}"><svg class="i i--sm dash-ptile__on" aria-hidden="true"><use href="/static/icons/sprite.svg#i-check"></use></svg>Wide</button>
+              <button type="submit" class="menu__item" name="op" value="normal:{{ row.index }}" data-dash-op="normal" aria-pressed="{{ 'true' if row.size == 'normal' else 'false' }}"><svg class="i i--sm dash-ptile__on" aria-hidden="true"><use href="/static/icons/sprite.svg#i-check"></use></svg>Normal</button>
+              <hr>
+              <button type="submit" class="menu__item" name="op" value="remove:{{ row.index }}" data-dash-op="remove"><svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-trash"></use></svg>Remove</button>
+            </div>
+          </details>
+        </div>
+        <span class="dash-ptile__kind muted">{% if row.detail %}{{ row.detail }}, {% endif %}<span data-dash-size-label>{{ row.size_label | lower }}</span></span>
+        {% for note in row.notes %}<span class="dash-edit__note">{{ note }}</span>{% endfor %}
+        <span class="dash-ptile__body" aria-hidden="true"></span>
+      </li>
+      {% endfor %}
+    </ol>
+    <p id="dash-grip-help" class="visually-hidden">Press the arrow keys to move the tile earlier or later. Save to keep the order.</p>
+    {% else %}
+    <p class="dash-layout__empty">This dashboard has no tiles yet. Add one below, or start from a ready-made dashboard.</p>
+    {% endif %}
+  </form>
+</section>
+
+<section class="card" aria-labelledby="dash-add-title">
+  <h2 id="dash-add-title">Add a tile</h2>
+  {% if full %}
+  <p class="help">This dashboard has {{ max_tiles }} tiles, the most it can hold. Remove one to add another.</p>
+  {% else %}
+  <form method="post" action="{{ action_url }}" class="dash-add">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="action" value="add">
+    <div class="field">
+      <label for="add-kind">Kind of tile</label>
+      <select id="add-kind" name="kind">
+        {% for value, label in kinds %}
+        <option value="{{ value }}">{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="add-figure">Count</label>
+      <select id="add-figure" name="figure">
+        {% for value, label in options.figures %}
+        <option value="{{ value }}">{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% if entitled("intelligence") %}
+    <div class="field">
+      <label for="add-trend">Trend graph</label>
+      <select id="add-trend" name="trend">
+        {% for value, label in options.trends %}
+        <option value="{{ value }}">{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="add-period">Period for the trend graph</label>
+      <select id="add-period" name="period">
+        {% for days in periods %}
+        <option value="{{ days }}"{% if days == default_period %} selected{% endif %}>{{ days }} days</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="add-report">Saved report</label>
+      {% if options.reports %}
+      <select id="add-report" name="report">
+        {% for value, label in options.reports %}
+        <option value="{{ value }}">{{ label }}</option>
+        {% endfor %}
+      </select>
+      {% else %}
+      <span class="muted">No saved reports are open to you. Make one in the report builder.</span>
+      {% endif %}
+    </div>
+    <div class="field">
+      <label for="add-show">How to show the report</label>
+      <select id="add-show" name="show">
+        {% for value, label in shows %}
+        <option value="{{ value }}">{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% endif %}
+    <div class="field">
+      <label for="add-filter">Saved filter</label>
+      {% if options.filters %}
+      <select id="add-filter" name="filter">
+        {% for value, label in options.filters %}
+        <option value="{{ value }}">{{ label }}</option>
+        {% endfor %}
+      </select>
+      {% else %}
+      <span class="muted">No saved filters are open to you. Save one from the asset list.</span>
+      {% endif %}
+    </div>
+    <div class="field">
+      <label for="add-breakdown">Breakdowns</label>
+      <select id="add-breakdown" name="breakdown">
+        {% for value, label in options.breakdowns %}
+        <option value="{{ value }}">{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="add-size">Size</label>
+      <select id="add-size" name="size">
+        {% for value, label in sizes %}
+        <option value="{{ value }}">{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <button type="submit" class="btn">Add tile</button>
+  </form>
+  <p class="help">Choose the kind of tile, then the choice for that kind. The other choices are ignored.</p>
+  {% endif %}
+</section>
+
+<section class="card" aria-labelledby="dash-ready-title">
+  <h2 id="dash-ready-title">Start from a ready-made dashboard</h2>
+  <form method="post" action="{{ action_url }}" class="dash-ready">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="action" value="ready">
+    <div class="field">
+      <label for="ready-key">Ready-made dashboard</label>
+      <select id="ready-key" name="ready">
+        {% for key, title in ready %}
+        <option value="{{ key }}">{{ title }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <button type="submit" class="btn secondary">Start from this dashboard</button>
+  </form>
+  <p class="help">{{ ready_note }}</p>
+</section>
+
+{% if can_reset %}
+<section class="card" aria-labelledby="dash-reset-title">
+  <h2 id="dash-reset-title">Reset to the organisation's default</h2>
+  <form method="post" action="{{ action_url }}" class="dash-reset">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="action" value="reset">
+    <button type="submit" class="btn secondary">Reset to the organisation's default</button>
+  </form>
+  <p class="help">Resetting deletes your own copy. Home then shows the organisation's default again. Your next change makes a new copy.</p>
+</section>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ static_url('js/dashboard-edit.js') }}" defer></script>{% endblock %}

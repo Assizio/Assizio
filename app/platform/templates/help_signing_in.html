@@ -1,0 +1,89 @@
+{% extends "help_page.html" %}
+{% block article %}
+{% from "_macros.html" import figure, callout, code_block %}
+<p>You can sign in with a password, with your Microsoft work account, or with both. An administrator decides which of these are switched on under Settings, People and sign-in, <a href="/admin/sign-in">Sign-in</a>.</p>
+
+{% call figure("The sign-in page with both methods switched on: Sign in with Microsoft comes first; the password form follows. After a password, people who use an authenticator app type its 6-digit code.") %}
+<div class="mock__chrome"><i></i><i></i><i></i><span>Sign in</span></div>
+<div class="mock__body mock__body--plain">
+  <div class="mock__main">
+    <div class="mock__panel mock__panel--two">
+      <div class="mock__login"><b>Sign in</b><span class="mbtn mbtn--primary">Sign in with Microsoft</span><div class="mock__field"><span>Email</span><div class="inp">alex.morgan@example.org</div></div><div class="mock__field"><span>Password</span><div class="inp">••••••••••••</div></div><span class="mbtn">Sign in</span></div>
+      <div class="mock__login"><b>Enter your code</b><small>Step 2 of 2. Your password was accepted.</small><div class="mock__code"><span>4</span><span>8</span><span>1</span><span>0</span><span>2</span><span>7</span></div><span class="mbtn mbtn--primary">Continue</span></div>
+    </div>
+  </div>
+</div>
+{% endcall %}
+<h2>Signing in with Microsoft</h2>
+<p>Choose Sign in with Microsoft on the sign-in page and sign in as you do for other work apps. The register only accepts Microsoft sign-ins that used multi-factor authentication, unless an administrator has switched that check off. If it turns you away, sign in again and complete the extra step Microsoft asks for.</p>
+<p>The first time you sign in with Microsoft, the register connects your Microsoft account to the account with your email address. If you have no account yet, it creates one at the Staff level, which shows only your own items on My items; an administrator can give you more under Settings, People and sign-in, <a href="/admin/users">Register users</a>. Organisations can switch automatic accounts off, in which case an administrator adds you first.</p>
+<p>The register recognises you by your Microsoft account's permanent identifier, not by your email address, so a change of name or address in Microsoft keeps the same account here.</p>
+
+<h2>Administrator accounts</h2>
+<p>An administrator account is never connected automatically by email address. Sign in with your password, open <a href="/account">Account</a> and choose Connect Microsoft account. Connecting or disconnecting ends your other open sessions.</p>
+
+<h2>Passwords and break-glass accounts</h2>
+<p>An administrator can switch password sign-in off for everyone once Microsoft sign-in works. Admins marked break-glass under Register users can still sign in with a password, so the register stays reachable if Microsoft sign-in fails. Switching password sign-in off also ends existing password sessions, except those of break-glass admins.</p>
+{% call callout(kind="warn") %}Keep at least one break-glass admin with a strong password stored in your password vault.{% endcall %}
+
+<h2>Forgotten password</h2>
+<p>When an administrator has switched it on under Settings, People and sign-in, <a href="/admin/sign-in">Sign-in</a>, the sign-in page shows a link "Forgotten your password?". Open it, type the email address of your account, and the register sends that address an email with a link to choose a new password. The emailed link works once, for 30 minutes. At most three emails an hour are sent for one account.</p>
+<p>The request page always gives the same answer, whether or not the address belongs to an account here, so it never tells anyone which addresses have accounts.</p>
+<p>An administrator can use the reset only once they have set up an authenticator app, and the reset page then asks for its code; anyone else with an authenticator app is asked for it too. A recovery code works as well as a live code. Changing the password this way signs out your other open sessions, and you sign in again on the usual sign-in page with the new password. An email tells you the password was changed; if you did not change it, tell an administrator.</p>
+<p>Accounts without a password cannot use this: people who sign in with Microsoft only, and people who have not been invited yet. Ask an administrator to set a password or send an invitation. If no email arrives when you ask for a reset link, ask an administrator to check Settings, Email and notifications, <a href="/admin/email">Email</a>.</p>
+
+<h2>Invitations</h2>
+<p>When an administrator creates an account they can send an invitation instead of setting a password. The person receives an email with a link to a page where they choose their own password. The link works once, for 72 hours, and only while the account is active and still has no password. If it stops working, an administrator can send a new invitation from the account's page; sending a new one cancels the old one.</p>
+<p>Invitations need email sending set up under Settings, Email and notifications, <a href="/admin/email">Email</a>. Accounts that must sign in with Microsoft are not sent invitations. Opening the link does not sign the person in: after choosing the password they sign in on the usual sign-in page with it.</p>
+<p>For safety the register stores only a fingerprint of the link, never the link itself, and the link never appears in the sent email log.</p>
+
+<h2>Disconnecting</h2>
+<p>You can disconnect your Microsoft account on the Account page if your account has a password you are still allowed to use. Administrators can disconnect anyone's Microsoft account from the user's edit page, for example to fix a wrong connection.</p>
+
+<h2>Authenticator app</h2>
+<p>An authenticator app is a second step for people who sign in with a password. After the password, the register asks for a 6-digit code that an app on your phone shows, such as Microsoft Authenticator, Google Authenticator, Keeper or 1Password. The code changes every 30 seconds. An administrator chooses under Settings, People and sign-in, <a href="/admin/sign-in">Sign-in</a> who must use one: nobody (off), admins (the default), or everyone. Anyone may set one up even when it is not required. Microsoft sign-ins keep their own multi-factor check and are not affected.</p>
+<p>To add the register in Microsoft Authenticator:</p>
+<ol class="steps">
+  <li><div>Open the app and choose "+ Add account", then "Other account (Google, Facebook, etc.)".</div></li>
+  <li><div>Scan the QR code the register shows. If you cannot use the camera, choose "OR ENTER CODE MANUALLY" and type the account name and the key the register shows as text, in groups of four letters and figures, without the spaces.</div></li>
+  <li><div>Type the 6-digit code the app shows into the register to finish.</div></li>
+</ol>
+<p>In 1Password, open the Login item for the register and choose "Add More", then "One-Time Password", and scan the QR code the register shows.</p>
+<p>In Keeper, open the record for the register and choose "Add Two-Factor Code", then scan the QR code, upload the QR code image, or type the key by hand.</p>
+{% call callout("Keep the recovery codes", "warn") %}When the set-up finishes, the register shows ten recovery codes. Write them down or download them and keep them somewhere safe. Each one works once, so you can sign in with it if you lose your phone.{% endcall %}
+<p> You can make new codes under Account, <a href="/account/mfa">Authenticator app</a>, which stops the old ones from working. You can also remove the app there, unless your account has to use one. In that case another administrator can remove it for you. If you are the only administrator, {% if hosted %}contact our support team{% else %}ask the person who looks after this register's server{% endif %}.</p>
+<p>After 100 wrong codes in a row the app is locked until an administrator uses Unlock on the Register users page. An administrator can also remove someone else's app from that person's page under Settings, People and sign-in, <a href="/admin/users">Register users</a>; the person sets it up again at their next sign-in if the requirement covers them.</p>
+<p>If the last admin has lost both the phone and the recovery codes and cannot sign in, {% if hosted %}contact our support team. Once they have checked that the request comes from your organisation, they clear{% else %}ask the person who looks after this register's server, who can clear{% endif %} the app from that account. The admin then signs in with the password and sets up a new app.</p>
+
+<h2>Who can see what: {{ "four" if entitled("intelligence") else "two" }} layers</h2>
+<p>{{ "Four" if entitled("intelligence") else "Two" }} separate things decide what a person can reach. They do different jobs, so it helps to keep them apart.</p>
+<ol>
+<li><strong>Your own server (isolation).</strong> {% if hosted %}In the hosted service every organisation has its own server and its own database. Another organisation's data is never in yours, and nothing in the register can reach across.{% else %}Your register runs on its own server with its own database, which your organisation controls.{% endif %} This is the only layer that separates one organisation from another.</li>
+{% if entitled("intelligence") %}<li><strong>Companies (whose records you can open).</strong> A company groups connections, assets and people inside one register, and keeps connector matching within it. You can open and change only the records of your own company. Lists, counts and exports can still include another company's records, and you can filter them by company. A company does not separate organisations: that is isolation.</li>{% endif %}
+<li><strong>Roles (which areas, and view or edit).</strong> Staff, Viewer, Editor, Admin and Owner{% if entitled("intelligence") %}, or a custom role,{% endif %} decide which parts of the register a person may open and whether they may change them. A role works on whole areas, such as assets, people, contracts or suppliers.</li>
+{% if entitled("intelligence") %}<li><strong>Tag limits (which assets).</strong> A limit on a person or a team narrows the assets they see to those that carry one of the limit's tags. It applies to assets and to the records that belong to an asset (its links, contract lines, check-outs, connector records and security details). People, suppliers, contracts, locations and software requests carry no tags, so they follow the person's role and are not narrowed by a tag limit. A contract page lists only the assets the person may see.</li>{% endif %}
+</ol>
+{% if entitled("intelligence") %}
+<p>Roles and tag limits work together: the role says what a person may do, and the limit says which assets it applies to. A person with no limit sees every asset their role allows. Admins set tags and limits under Settings, Tags and limits. A custom role with Manage tags and rules can manage tags and rules there.</p>
+{% endif %}
+
+{% if entitled("intelligence") %}
+<h2>Companies and Microsoft tenants</h2>
+<p>A company is a part of the organisation that has its own connections, assets and people. Admins add companies and rename them under Settings, People and sign-in, <a href="/admin/companies">Companies</a>. Until there is a second company, the register shows nothing about companies. With two or more companies, people open and change only their own company's assets and people. A direct link to a record of another company answers that it was not found. An Owner can also open the people and accounts of every company, but not another company's assets. A new asset or person joins the company of whoever adds it, and only an Owner can choose another company for an asset.</p>
+<p>Each company lists the Microsoft tenants its people sign in from. To list a tenant, enter its directory (tenant) ID under the company. A person from a tenant that is not listed cannot sign in, and removing a tenant stops its people signing in at once. A tenant belongs to one company only.</p>
+<p>Each listed tenant gives consent once. The Companies page shows an admin consent link beside each tenant; an administrator of that tenant opens it and approves the register for their organisation. The tenant value Microsoft sends back after consent is shown on the page, but the register never uses it to sign anyone in.</p>
+<p>Once a second tenant is listed, the app registration must be set to accept accounts in any organisational directory. Its redirect address is the register's address with <code>/admin/companies/consented</code> added to the end.</p>
+
+<h2>Custom roles</h2>
+<p>An administrator can give a person a custom role instead of a built-in one. Under Settings, People and sign-in, <a href="/admin/roles">Roles</a> each part of the register gets one of three levels: no access, view, or view and edit. The parts are assets with locations, people with teams, contracts with renewals, suppliers, software requests, licences, SharePoint sites, and apps and agents.</p>
+<p>A custom role can also be given up to {{ action_count }} actions. Each is a separate tick, and a new role starts with none of them ticked:</p>
+<ul>
+  {% for row in role_actions %}<li><strong>{{ row.label }}.</strong> {{ row.meaning }}</li>
+  {% endfor %}
+</ul>
+<p>Send records by email and Run stock-takes stay off until an admin ticks them, including on roles made before they existed.</p>
+<p>Some things a custom role can never give. These stay with Admins: users, roles, sign-in, the People import's settings, connector settings, branding, companies, mail, API tokens, the other settings pages, and deleting records. Two more stay with the built-in roles: the export of the whole register (Viewer and above) and the audit log (Editor and above). A custom role can never give itself more, because only Admins change roles.</p>
+<p>A person has one role at a time: a built-in role or one custom role. A tag limit on a person still applies on top of a custom role, so the role shows only the assets the limit allows. A role that people hold cannot be deleted until they have another role.</p>
+<p>A change to a role applies on the person's next page. Someone already signed in does not need to sign in again.</p>
+{% endif %}
+{% endblock %}

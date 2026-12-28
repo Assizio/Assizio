@@ -1,0 +1,74 @@
+{% extends "help_page.html" %}
+{% block article %}
+{% from "_macros.html" import figure, callout %}
+<h2>Stages</h2>
+<p>An asset is in one of {{ stage_count }} stages.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">Stage</th><th scope="col">What it means</th></tr></thead>
+  <tbody>
+    {% for row in stage_rows %}
+    <tr><td>{{ row.label }}</td><td>{{ row.meaning }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+<p>Assets that are retired, disposed, or lost or stolen drop out of the expiry and review alerts, but they stay in the register and the audit log. A person can move an asset only to a stage that follows its current one, and may give a reason. Lost / stolen can follow any stage except Disposed. A connector sync reports what it sees and is not held to that order.</p>
+{% call figure("An asset's stage and its history: each change of stage is in the audit log with who made it and when.") %}
+<div class="mock__chrome"><i></i><i></i><i></i><span>Inventory, HW-0142, History</span></div>
+<div class="mock__body">
+  <div class="mock__side"><span>Home</span><span class="on">Inventory</span><span>Graph</span><span>Governance</span><span>Intelligence</span><span>Settings</span></div>
+  <div class="mock__main">
+    <h3>Finance laptop 14</h3>
+    <div class="mock__track"><span class="done">Planned</span><span class="done">Ordered</span><span class="done">In stock</span><span class="on">In use</span><span>In repair</span><span>Pending disposal</span><span>Disposed</span></div>
+    <div class="mock__timeline">
+      <div><span class="t">12 Nov</span><span class="dot on"></span><span class="what"><b>Stage</b> <s>In stock</s> to In use, by Sam Okafor</span></div>
+      <div><span class="t">3 Nov</span><span class="dot"></span><span class="what"><b>Checked out</b> to Alex Morgan, accepted on My items</span></div>
+      <div><span class="t">28 Oct</span><span class="dot"></span><span class="what"><b>Created</b> by Sam Okafor</span></div>
+    </div>
+  </div>
+</div>
+{% endcall %}
+
+<h2>The yearly review</h2>
+<p>Each asset has a <em>Next review</em> date. When it arrives, the owner checks the record (owner, classification, location, dates) and presses <strong>Confirm still held</strong> on the asset page, or Confirm on My items, which moves the next review on by the confirmation frequency (12 months unless changed under Settings, Ownership and check-out, Owner confirmation). Overdue reviews show on Home, under Needs attention. Regular reviews are how the register stays accurate, which is what ISO 27002 5.9 asks for.</p>
+
+<h2>Warranty, support and end of life</h2>
+<ul>
+  <li><em>Warranty end</em>: hardware cover from the manufacturer or reseller.</li>
+  <li><em>Support end</em>: when the vendor stops security fixes for this version. Running unsupported software or firmware is a risk to record and treat.</li>
+  <li><em>End of life</em>: the vendor's end of life, or when you plan to replace it.</li>
+</ul>
+<p>Home warns {{ WARNING_DAYS }} days ahead of each date.</p>
+
+<h2>Disposal</h2>
+<p>An asset can be set to Disposed only with a disposal date, a disposal method (unless its category leaves the method out) and at least one piece of disposal evidence. Evidence is a reference to a document held elsewhere, such as a certificate number or a waste transfer note, with an optional https link. The register keeps no files. Add evidence in Disposal evidence on the asset's page, then set the stage. ISO 27002 7.14 expects proof that data was removed before equipment leaves {{ branding.organisation_or_default }}.</p>
+{% call callout("A device that reappears", "warn") %}If a connector still reports a device marked disposed or retired, the sync result says it has <em>reappeared</em>. Treat that as a possible incident: the device may not have been wiped or may have been reused without a record.{% endcall %}
+
+<h2>Disposal batches</h2>
+<p>Use a disposal batch when assets leave together under one collection, such as a recycler's job. Editors and Admins open one under Inventory, <a href="/disposals">Disposal batches</a>, with a reference such as the collection number. Viewers can read batches.</p>
+<ol class="steps">
+  <li><div>Add assets by their tag on the batch page. You can also choose Disposal batch in the bar above the asset list after ticking assets, or use the asset's own page. Each asset moves to Pending disposal.</div></li>
+  <li><div>Record the disposal date, the method, the sanitisation level, who did it, where it went, the carrier and the recycler. Add evidence for the whole batch, or for single assets.</div></li>
+  <li><div>Choose Close batch and dispose. The batch needs at least one asset, a date, a method, and evidence on the batch or on each asset. Every asset becomes Disposed with those details, all together. A closed batch cannot be changed.</div></li>
+</ol>
+<p>An asset that is checked out must be returned first, and an asset with a move in transit must be received first. To take an asset out of a batch before it closes, use Remove on the batch page. Moving a Pending disposal asset to another stage also takes it out.</p>
+
+<h2>Checking devices out and back in</h2>
+<p>Editors check a device out to a person on that asset's <em>Check-out</em> tab, and record its return there. The record says who received the device and when it came back, which is the evidence ISO/IEC 27002 control 5.11 (return of assets) asks for. A check-out can also carry an expected return date: the person who has the device and the person who checked it out are reminded a few days before it (an admin sets how many, under Settings, Ownership and check-out, Device check-out) and told once if it is overdue. The return form asks for the device's condition; if it came back Damaged or Not working, a link offers to open a repair.</p>
+<p>Optionally, the person signs in and accepts the device, and {{ branding.organisation_or_default }}'s terms and conditions when they are set, on <em>My items</em>, whether they sign in with a password or with Microsoft, and the record says which. The terms are versioned, so an acceptance always points at the text that was accepted. Admins set the terms under Settings, Ownership and check-out, Device check-out.</p>
+<p>The {% if module_on("checkouts") %}<a href="/reports/checkouts">Device check-outs</a>{% else %}Device check-outs{% endif %} report under Inventory lists every check-out, with a CSV download. It shows while the Check-outs module is on (Settings, Modules and modes).</p>
+
+<h2>Repairs</h2>
+<p>With the Repairs module on, an editor opens a repair from the asset's page: the fault, who repairs it, the supplier, the RMA reference, when it was sent, the cost and whether it is a warranty claim. The asset moves to <em>In repair</em>. If the asset can hold data, the register asks what was done to the data (wiped, encrypted, storage removed, or not needed) before a sent-on date can be saved, and keeps who recorded it and when. Close the repair with an outcome: repaired (back In use, or In stock when no one has it), replaced or unrepairable (Pending disposal or Retired). The {% if module_on("repairs") %}<a href="/repairs">Repairs</a>{% else %}Repairs{% endif %} list shows open repairs first, with the days they have been out.</p>
+
+<h2>Moving an asset</h2>
+<p>Choose <em>Move this asset</em> on an asset's page to change its location, its person or both, with a reason and a date. Tick <em>Send in transit</em> for a move that takes time: the asset shows In transit and keeps its old location and person until an editor, or the person it is going to, confirms receipt, when it returns to the stage it was in. The person it is going to sees it under On the way to you on My items. The <a href="/moves">Moves</a> list has an In transit tab. A device that is checked out cannot be given to someone else until it is returned.</p>
+
+<h2>Lost or stolen</h2>
+<ol class="steps">
+  <li><div>Set the stage to Lost / stolen as soon as it is reported.</div></li>
+  <li><div>Raise a security incident in Freshservice.</div></li>
+  <li><div>Add the incident number to the notes.</div></li>
+</ol>
+{% endblock %}

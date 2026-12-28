@@ -1,0 +1,160 @@
+{# The Repairs card on the asset page (3.13.0, #205). Needs repairs_card (app/register/services/repairs.py card_context);
+   shown only while the repairs module is on. #903: like the Repairs list, it names the supplier only to someone who may
+   view suppliers, and people only to someone who may view them. #}
+{% set rc = repairs_card %}
+{% set can_repair = can("assets", "edit") %}
+{% set data_checks = rc.data_checks %}
+{% set repair_outcomes = rc.outcomes %}
+{% if rc.open or rc.history or can_repair %}
+<div class="card" id="repairs">
+  <h2>Repairs</h2>
+  {% if rc.open %}
+  {% set r = rc.open %}
+  <p><span class="badge warn">In repair</span> opened {{ r.opened_at | date }}{% if can("people") %} by {{ r.opened_by }}{% endif %}.</p>
+  <dl class="facts">
+    <dt>Fault</dt>
+    <dd>{{ r.fault or "Not recorded" }}</dd>
+    {% if can("suppliers") %}
+    <dt>Repaired by</dt>
+    <dd>{{ r.supplier.name if r.supplier else (r.repaired_by or "Not set") }}</dd>
+    {% endif %}
+    {% if r.rma_reference %}<dt>RMA reference</dt><dd>{{ r.rma_reference }}</dd>{% endif %}
+    <dt>Sent</dt>
+    <dd>{{ (r.sent_on | date) or "Not yet" }}</dd>
+    <dt>Data check</dt>
+    <dd>{% if r.data_check %}{{ data_checks.get(r.data_check, r.data_check) }}, recorded{% if can("people") %} by {{ r.data_checked_by }}{% endif %} on {{ r.data_checked_at | date }}{% elif rc.stores_data %}Needed before it leaves{% else %}Not needed{% endif %}</dd>
+    {% if r.cost is not none %}<dt>Cost</dt><dd>{{ r.cost }} {{ r.currency }}</dd>{% endif %}
+    <dt>Warranty claim</dt>
+    <dd>{{ "Yes" if r.warranty_claim else "No" }}</dd>
+    {% if r.notes %}<dt>Notes</dt><dd>{{ r.notes }}</dd>{% endif %}
+  </dl>
+  {% if can_repair %}
+  <h3>Update the repair</h3>
+  <form method="post" action="/repairs/{{ r.id }}/update">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-grid">
+      <div class="wide">
+        <label for="rp_fault">Fault</label>
+        <textarea id="rp_fault" name="fault" maxlength="1000">{{ r.fault }}</textarea>
+      </div>
+      {% if can("suppliers") %}
+      <div>
+        <label for="rp_repaired_by">Repaired by</label>
+        <input type="text" id="rp_repaired_by" name="repaired_by" maxlength="200" value="{{ r.repaired_by }}">
+      </div>
+      <div>
+        <label for="rp_supplier">Supplier</label>
+        <select id="rp_supplier" name="supplier_id">
+          <option value="">None</option>
+          {% for s in rc.suppliers %}<option value="{{ s.id }}"{% if s.id == r.supplier_id %} selected{% endif %}>{{ s.name }}</option>{% endfor %}
+        </select>
+      </div>
+      {% endif %}
+      <div>
+        <label for="rp_rma">RMA reference</label>
+        <input type="text" id="rp_rma" name="rma_reference" maxlength="120" value="{{ r.rma_reference or '' }}">
+      </div>
+      <div>
+        <label for="rp_sent">Sent on</label>
+        <input type="date" id="rp_sent" name="sent_on" value="{{ r.sent_on.isoformat() if r.sent_on else '' }}">
+      </div>
+      <div>
+        <label for="rp_returned">Returned on</label>
+        <input type="date" id="rp_returned" name="returned_on" value="{{ r.returned_on.isoformat() if r.returned_on else '' }}">
+      </div>
+      <div>
+        <label for="rp_cost">Cost</label>
+        <input type="text" id="rp_cost" name="cost" inputmode="decimal" value="{{ r.cost if r.cost is not none else '' }}">
+      </div>
+      <div>
+        <label for="rp_currency">Currency</label>
+        <input type="text" id="rp_currency" name="currency" maxlength="3" value="{{ r.currency }}">
+      </div>
+      <div>
+        <label for="rp_check">Data check</label>
+        <select id="rp_check" name="data_check">
+          <option value="">Not recorded</option>
+          {% for key, label in data_checks.items() %}<option value="{{ key }}"{% if key == r.data_check %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        {% if rc.stores_data %}<div class="help">This asset stores data: record the check before it leaves.</div>{% endif %}
+      </div>
+      <div>
+        <input type="checkbox" id="rp_warranty" name="warranty_claim" value="on"{% if r.warranty_claim %} checked{% endif %}>
+        <label for="rp_warranty">Warranty claim</label>
+      </div>
+      <div class="wide">
+        <label for="rp_notes">Notes</label>
+        <textarea id="rp_notes" name="notes" maxlength="2000">{{ r.notes }}</textarea>
+      </div>
+    </div>
+    <p class="actions"><button type="submit" class="btn secondary">Save</button></p>
+  </form>
+  <h3>Close the repair</h3>
+  <form method="post" action="/repairs/{{ r.id }}/close" data-confirm="Close this repair?">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-grid">
+      <div>
+        <label for="rp_outcome">Outcome</label>
+        <select id="rp_outcome" name="outcome" required>
+          <option value="">Choose the outcome</option>
+          {% for key, label in repair_outcomes.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="rp_close_returned">Returned on</label>
+        <input type="date" id="rp_close_returned" name="returned_on" value="{{ today.isoformat() }}">
+      </div>
+      <div>
+        <label for="rp_next">The asset then goes to</label>
+        <select id="rp_next" name="next_stage">
+          <option value="">The usual choice for the outcome</option>
+          {% for key, label in LIFECYCLE_STAGES.items() if key in ("in_use", "in_stock", "pending_disposal", "retired") %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+        </select>
+        <div class="help">Repaired: In use when it has an assigned person, otherwise In stock. Replaced or unrepairable: Pending disposal or Retired. Only stages the lifecycle allows are accepted.</div>
+      </div>
+    </div>
+    <p class="actions"><button type="submit" class="btn secondary">Close the repair</button></p>
+  </form>
+  {% endif %}
+  {% elif can_repair and rc.can_open %}
+  {% if rc.open_blocked %}
+  <p>{{ rc.open_blocked }}</p>
+  {% else %}
+  <p class="actions"><a class="btn secondary" href="/assets/{{ asset.id }}/repairs/new">Open a repair</a></p>
+  {% endif %}
+  {% endif %}
+  {% if rc.history %}
+  <h3>History</h3>
+  <div class="table-wrap">
+    <table class="list">
+      <thead>
+        <tr>
+          <th scope="col">Opened</th>
+          <th scope="col">Fault</th>
+          {% if can("suppliers") %}<th scope="col">Repaired by</th>{% endif %}
+          <th scope="col">RMA</th>
+          <th scope="col">Outcome</th>
+          <th scope="col">Cost</th>
+          <th scope="col">Closed</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rc.history %}
+        <tr>
+          <td>{{ r.opened_at | date }}</td>
+          <td>{{ r.fault }}</td>
+          {% if can("suppliers") %}<td>{{ r.supplier.name if r.supplier else (r.repaired_by or "Not set") }}</td>{% endif %}
+          <td>{{ r.rma_reference or "None" }}</td>
+          <td>{{ repair_outcomes.get(r.outcome, r.outcome or "Open") }}</td>
+          <td>{% if r.cost is not none %}{{ r.cost }} {{ r.currency }}{% else %}None{% endif %}</td>
+          <td>{{ (r.closed_at | date) or "Open" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% elif not rc.open %}
+  <p>This asset has never been repaired.</p>
+  {% endif %}
+</div>
+{% endif %}

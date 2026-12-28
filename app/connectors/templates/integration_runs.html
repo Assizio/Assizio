@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, list_controls with context %}
+
+{% block title %}{{ label }} runs &middot; Connectors &middot; {{ branding.product_name }}{% endblock %}
+
+{% block content %}
+{% call page_head(label, suffix="sync runs", purpose="Search the latest 50 syncs of this connection and check what changed.") %}
+    <a class="btn secondary" href="{{ config_href }}">Configuration</a>
+  {% endcall %}
+
+<div class="card">
+  {% if inventory_enabled %}
+  <p>{% if inventory_state %}<span class="badge info">{{ inventory_state }}</span>{% endif %}
+    Last complete software import
+    {% if complete %}{{ complete.imported_at | datetime }}{% else %}not yet recorded{% endif %}.
+    Partial imports keep the previous evidence for missed devices.
+  </p>
+  {% endif %}
+  {{ list_controls(controls) }}
+  {% if not controls.error %}
+  <div class="table-wrap">
+    <table class="runs">
+      <thead>
+        <tr>
+          {% for key in controls.selected %}<th scope="col">{{ labels[key] }}</th>{% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in runs %}
+        <tr>
+          {% for key in controls.selected %}
+          <td{% if key in ("fetched", "created", "updated") %} class="num"{% endif %}>
+            {%- if key == "started" %}{{ item.run.started_at | datetime }}
+            {% elif key == "finished" %}{{ item.run.finished_at | datetime if item.run.finished_at else "Still running" }}
+            {% elif key == "duration" %}{{ item.duration or "Not known" }}
+            {% elif key == "status" %}
+            <span class="badge {{ 'ok' if item.run.status == 'ok' else ('bad' if item.run.status == 'error' else 'info') }}">
+              {{ item.run.status }}
+            </span>
+            {% elif key == "error" %}{{ item.run.error or "None" }}
+            {% else %}{{ item.run[key] }}{% endif -%}
+          </td>
+          {% endfor %}
+        </tr>
+        {% else %}
+        <tr><td colspan="{{ controls.selected | length }}">{% if controls.q or controls.expr %}No runs match.{% else %}No runs yet.{% endif %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,20 @@
+/* The fixture exercises ordinary GET navigation, including with scripting disabled.
+   Keep cross-document animations out of the intercepted pages. */
+@view-transition { navigation: none; }
+
+/* Isolated edge and scroll fixtures. Keep these rules out of Aurora. */
+.c5-examples {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  min-height: 100vh;
+  gap: var(--gap);
+  padding: var(--s3);
+}
+.c5-examples h1 { margin: 0; font-size: var(--t-2xl); }
+.c5-room, .c5-store { max-width: 100%; }
+.c5-room { margin-bottom: auto; }
+.c5-store { align-self: flex-end; margin-top: auto; }
+#availability { min-height: 100vh; padding: var(--s3); }
+.c5-examples .actions { margin-top: var(--s3); }

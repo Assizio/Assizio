@@ -1,0 +1,12 @@
+{% from "_macros.html" import empty_note with context %}
+{% if asset_notes %}
+<div class="card" aria-labelledby="asset-notes-heading">
+  <h2 id="asset-notes-heading">Notes</h2>
+  <p class="notes-text">{{ asset_notes }}</p>
+</div>
+{% else %}
+<div class="card" aria-labelledby="asset-notes-heading">
+  <h2 id="asset-notes-heading">Notes</h2>
+  {{ empty_note("No notes on this asset.") }}
+</div>
+{% endif %}

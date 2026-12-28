@@ -1,0 +1,856 @@
+{
+ "checked": "2026-11-19",
+ "note": "Website, privacy and trust links checked to load on 19 Nov 2026 (script plus browser for sites that block scripts). Headquarters country is from vendor sites and public company profiles; Wiz corrected by hand. Certifications are deliberately left empty: confirm them on the vendor's trust page during the supplier review.",
+ "vendors": [
+  {
+   "key": "1password",
+   "name": "1Password",
+   "aliases": [
+    "AgileBits",
+    "1Password Business"
+   ],
+   "website": "https://1password.com/",
+   "privacy_url": "https://1password.com/legal/privacy",
+   "trust_url": "https://1password.com/security",
+   "country": "Canada",
+   "description": "Password manager and secrets management service.",
+   "certifications": []
+  },
+  {
+   "key": "adobe",
+   "name": "Adobe",
+   "aliases": [
+    "Acrobat",
+    "Creative Cloud",
+    "Document Cloud",
+    "Experience Cloud"
+   ],
+   "website": "https://www.adobe.com/",
+   "privacy_url": "https://www.adobe.com/privacy.html",
+   "trust_url": "https://www.adobe.com/trust.html",
+   "country": "United States",
+   "description": "Creative, document and digital experience software.",
+   "certifications": []
+  },
+  {
+   "key": "akamai",
+   "name": "Akamai",
+   "aliases": [
+    "Akamai Technologies",
+    "Kona",
+    "Prolexic",
+    "Linode"
+   ],
+   "website": "https://www.akamai.com/",
+   "privacy_url": "https://www.akamai.com/legal/privacy-statement",
+   "trust_url": "https://trust.akamai.com/",
+   "country": "United States",
+   "description": "Content delivery, edge security and cloud computing.",
+   "certifications": []
+  },
+  {
+   "key": "amazon-web-services",
+   "name": "Amazon Web Services",
+   "aliases": [
+    "AWS",
+    "Amazon",
+    "AWS Cloud"
+   ],
+   "website": "https://aws.amazon.com/",
+   "privacy_url": "https://aws.amazon.com/privacy/",
+   "trust_url": "https://aws.amazon.com/compliance/",
+   "country": "United States",
+   "description": "Cloud computing infrastructure and platform services.",
+   "certifications": []
+  },
+  {
+   "key": "apple",
+   "name": "Apple",
+   "aliases": [
+    "macOS",
+    "iOS",
+    "iCloud",
+    "Apple Business Manager"
+   ],
+   "website": "https://www.apple.com/",
+   "privacy_url": "https://www.apple.com/legal/privacy/",
+   "trust_url": "https://support.apple.com/guide/certifications/apple-internet-services-security-apc34d2c0468b/web",
+   "country": "United States",
+   "description": "Consumer devices, software and cloud services.",
+   "certifications": []
+  },
+  {
+   "key": "arctic-wolf",
+   "name": "Arctic Wolf",
+   "aliases": [
+    "Arctic Wolf Networks"
+   ],
+   "website": "https://arcticwolf.com/",
+   "privacy_url": "https://arcticwolf.com/privacy-policy",
+   "trust_url": "https://trust.arcticwolf.com/",
+   "country": "United States",
+   "description": "Managed detection and response security services.",
+   "certifications": []
+  },
+  {
+   "key": "atlassian",
+   "name": "Atlassian",
+   "aliases": [
+    "Jira",
+    "Confluence",
+    "Bitbucket",
+    "Trello"
+   ],
+   "website": "https://www.atlassian.com/",
+   "privacy_url": "https://www.atlassian.com/legal/privacy-policy",
+   "trust_url": "https://www.atlassian.com/trust",
+   "country": "Australia",
+   "description": "Team collaboration and project management software.",
+   "certifications": []
+  },
+  {
+   "key": "autodesk",
+   "name": "Autodesk",
+   "aliases": [
+    "AutoCAD",
+    "Revit",
+    "Fusion 360",
+    "Maya"
+   ],
+   "website": "https://www.autodesk.com/",
+   "privacy_url": "https://www.autodesk.com/company/legal-notices-trademarks/privacy-statement",
+   "trust_url": "https://www.autodesk.com/trust/overview",
+   "country": "United States",
+   "description": "Design, engineering and construction software.",
+   "certifications": []
+  },
+  {
+   "key": "barracuda",
+   "name": "Barracuda",
+   "aliases": [
+    "Barracuda Networks",
+    "Barracuda Email Security Gateway"
+   ],
+   "website": "https://www.barracuda.com/",
+   "privacy_url": "https://trust.barracuda.com/privacy",
+   "trust_url": "https://trust.barracuda.com/",
+   "country": "United States",
+   "description": "Email, network and application security solutions.",
+   "certifications": []
+  },
+  {
+   "key": "broadcom",
+   "name": "Broadcom",
+   "aliases": [
+    "VMware",
+    "Symantec",
+    "CA Technologies",
+    "Brocade"
+   ],
+   "website": "https://www.broadcom.com/",
+   "privacy_url": "https://www.broadcom.com/company/legal/privacy",
+   "trust_url": "https://www.broadcom.com/support/trust-center",
+   "country": "United States",
+   "description": "Semiconductors and enterprise infrastructure software.",
+   "certifications": []
+  },
+  {
+   "key": "canva",
+   "name": "Canva",
+   "aliases": [
+    "Canva for Enterprise",
+    "Canva Pro"
+   ],
+   "website": "https://www.canva.com/",
+   "privacy_url": "https://www.canva.com/policies/privacy-policy/",
+   "trust_url": "https://trust.canva.com/",
+   "country": "Australia",
+   "description": "Online graphic design and visual communication platform.",
+   "certifications": []
+  },
+  {
+   "key": "check-point",
+   "name": "Check Point",
+   "aliases": [
+    "Check Point Software Technologies",
+    "Quantum",
+    "CloudGuard",
+    "Harmony"
+   ],
+   "website": "https://www.checkpoint.com/",
+   "privacy_url": "https://www.checkpoint.com/privacy/",
+   "trust_url": "https://www.checkpoint.com/trust-center/",
+   "country": "Israel",
+   "description": "Network, cloud and endpoint cyber security solutions.",
+   "certifications": []
+  },
+  {
+   "key": "cisco",
+   "name": "Cisco",
+   "aliases": [
+    "Cisco Systems",
+    "Splunk",
+    "Webex",
+    "Duo",
+    "Umbrella"
+   ],
+   "website": "https://www.cisco.com/",
+   "privacy_url": "https://www.cisco.com/site/us/en/about/legal/privacy.html",
+   "trust_url": "https://trustportal.cisco.com/",
+   "country": "United States",
+   "description": "Networking, security and collaboration technology provider.",
+   "certifications": []
+  },
+  {
+   "key": "citrix",
+   "name": "Citrix",
+   "aliases": [
+    "Citrix Workspace",
+    "NetScaler",
+    "Cloud Software Group"
+   ],
+   "website": "https://www.citrix.com/",
+   "privacy_url": "https://www.cloud.com/privacy",
+   "trust_url": "https://www.cloud.com/trust-center/certifications",
+   "country": "United States",
+   "description": "Virtual desktop, application delivery and networking.",
+   "certifications": []
+  },
+  {
+   "key": "cloudflare",
+   "name": "Cloudflare",
+   "aliases": [
+    "Cloudflare One",
+    "Cloudflare Zero Trust",
+    "WARP"
+   ],
+   "website": "https://www.cloudflare.com/",
+   "privacy_url": "https://www.cloudflare.com/privacypolicy/",
+   "trust_url": "https://www.cloudflare.com/trust-hub/",
+   "country": "United States",
+   "description": "Content delivery, DDoS protection and zero trust.",
+   "certifications": []
+  },
+  {
+   "key": "crowdstrike",
+   "name": "CrowdStrike",
+   "aliases": [
+    "Falcon",
+    "CrowdStrike Falcon"
+   ],
+   "website": "https://www.crowdstrike.com/",
+   "privacy_url": "https://www.crowdstrike.com/en-us/legal/privacy-notice/",
+   "trust_url": "https://trust.crowdstrike.com/",
+   "country": "United States",
+   "description": "Cloud-native endpoint protection and threat intelligence platform.",
+   "certifications": []
+  },
+  {
+   "key": "darktrace",
+   "name": "Darktrace",
+   "aliases": [
+    "Darktrace DETECT",
+    "Darktrace RESPOND",
+    "Cyber AI"
+   ],
+   "website": "https://www.darktrace.com/",
+   "privacy_url": "https://www.darktrace.com/legal/privacy-policy",
+   "trust_url": "https://trust.darktrace.com/",
+   "country": "United Kingdom",
+   "description": "AI-driven cyber security for threat detection.",
+   "certifications": []
+  },
+  {
+   "key": "datadog",
+   "name": "Datadog",
+   "aliases": [
+    "Datadog Monitoring",
+    "Datadog Cloud SIEM"
+   ],
+   "website": "https://www.datadoghq.com/",
+   "privacy_url": "https://www.datadoghq.com/legal/privacy/",
+   "trust_url": "https://www.datadoghq.com/trust/",
+   "country": "United States",
+   "description": "Observability and security monitoring platform.",
+   "certifications": []
+  },
+  {
+   "key": "dell-technologies",
+   "name": "Dell Technologies",
+   "aliases": [
+    "Dell",
+    "Dell EMC",
+    "PowerEdge",
+    "PowerStore"
+   ],
+   "website": "https://www.dell.com/",
+   "privacy_url": "https://www.dell.com/en-us/legal/lp/policies-privacy",
+   "trust_url": "https://www.dell.com/en-us/learn/our-company/lp/security-and-trust-center",
+   "country": "United States",
+   "description": "Enterprise IT infrastructure, servers and storage.",
+   "certifications": []
+  },
+  {
+   "key": "docusign",
+   "name": "DocuSign",
+   "aliases": [
+    "Docusign eSignature",
+    "DocuSign CLM",
+    "Docusign"
+   ],
+   "website": "https://www.docusign.com/",
+   "privacy_url": "https://www.docusign.com/privacy",
+   "trust_url": "https://www.docusign.com/trust",
+   "country": "United States",
+   "description": "Electronic signature and agreement management platform.",
+   "certifications": []
+  },
+  {
+   "key": "flexera",
+   "name": "Flexera",
+   "aliases": [
+    "Snow Software",
+    "Snow License Manager",
+    "Flexera One"
+   ],
+   "website": "https://www.flexera.com/",
+   "privacy_url": "https://www.flexera.com/legal/privacy-policy",
+   "trust_url": "https://trust-center.flexera.com/",
+   "country": "United States",
+   "description": "Software asset management and cloud cost optimisation.",
+   "certifications": []
+  },
+  {
+   "key": "fortinet",
+   "name": "Fortinet",
+   "aliases": [
+    "FortiGate",
+    "FortiOS",
+    "FortiAnalyzer",
+    "FortiEDR"
+   ],
+   "website": "https://www.fortinet.com/",
+   "privacy_url": "https://www.fortinet.com/corporate/about-us/privacy",
+   "trust_url": "https://trust.fortinet.com/",
+   "country": "United States",
+   "description": "Network security appliances and cybersecurity platform.",
+   "certifications": []
+  },
+  {
+   "key": "freshworks",
+   "name": "Freshworks",
+   "aliases": [
+    "Freshdesk",
+    "Freshservice",
+    "Freshsales"
+   ],
+   "website": "https://www.freshworks.com/",
+   "privacy_url": "https://www.freshworks.com/privacy/",
+   "trust_url": "https://trust.freshworks.com/",
+   "country": "United States",
+   "description": "Customer support and IT service management software.",
+   "certifications": []
+  },
+  {
+   "key": "github",
+   "name": "GitHub",
+   "aliases": [
+    "GitHub Enterprise",
+    "GitHub Actions"
+   ],
+   "website": "https://github.com/",
+   "privacy_url": "https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement",
+   "trust_url": "https://github.com/security",
+   "country": "United States",
+   "description": "Code hosting and software development collaboration platform.",
+   "certifications": []
+  },
+  {
+   "key": "google",
+   "name": "Google",
+   "aliases": [
+    "Google Workspace",
+    "Google Cloud",
+    "GCP",
+    "Google Cloud Platform"
+   ],
+   "website": "https://about.google/",
+   "privacy_url": "https://policies.google.com/privacy",
+   "trust_url": "https://cloud.google.com/compliance",
+   "country": "United States",
+   "description": "Cloud, productivity and advertising services.",
+   "certifications": []
+  },
+  {
+   "key": "grammarly",
+   "name": "Grammarly (Superhuman)",
+   "aliases": [
+    "Grammarly",
+    "Superhuman"
+   ],
+   "website": "https://superhuman.com/",
+   "privacy_url": "https://superhuman.com/legal/privacy-policy",
+   "trust_url": "https://www.grammarly.com/security",
+   "country": "United States",
+   "description": "AI writing assistance and productivity tools.",
+   "certifications": []
+  },
+  {
+   "key": "hp-inc",
+   "name": "HP Inc",
+   "aliases": [
+    "Hewlett-Packard",
+    "HP",
+    "HP Wolf Security"
+   ],
+   "website": "https://www.hp.com/",
+   "privacy_url": "https://www.hp.com/us-en/privacy/privacy.html",
+   "trust_url": "https://www.hp.com/us-en/security/cyber-security-center.html",
+   "country": "United States",
+   "description": "Personal computers, printers and imaging products.",
+   "certifications": []
+  },
+  {
+   "key": "ivanti",
+   "name": "Ivanti",
+   "aliases": [
+    "Ivanti Neurons",
+    "Landesk",
+    "Pulse Secure",
+    "MobileIron"
+   ],
+   "website": "https://www.ivanti.com/",
+   "privacy_url": "https://www.ivanti.com/company/legal/privacy-policy",
+   "trust_url": "https://assurance.ivanti.com/",
+   "country": "United States",
+   "description": "IT asset management and endpoint security software.",
+   "certifications": []
+  },
+  {
+   "key": "jamf",
+   "name": "Jamf",
+   "aliases": [
+    "Jamf Pro",
+    "Jamf Now",
+    "Jamf School"
+   ],
+   "website": "https://www.jamf.com/",
+   "privacy_url": "https://www.jamf.com/trust-center/privacy/privacy-policy/",
+   "trust_url": "https://www.jamf.com/trust-center/",
+   "country": "United States",
+   "description": "Apple device management and security.",
+   "certifications": []
+  },
+  {
+   "key": "jetbrains",
+   "name": "JetBrains",
+   "aliases": [
+    "IntelliJ IDEA",
+    "TeamCity",
+    "YouTrack",
+    "ReSharper"
+   ],
+   "website": "https://www.jetbrains.com/",
+   "privacy_url": "https://www.jetbrains.com/legal/docs/privacy/privacy/",
+   "trust_url": "https://www.jetbrains.com/privacy-security/",
+   "country": "Czech Republic",
+   "description": "Integrated development tools for software engineers.",
+   "certifications": []
+  },
+  {
+   "key": "knowbe4",
+   "name": "KnowBe4",
+   "aliases": [
+    "Kevin Mitnick Security Awareness Training",
+    "PhishER",
+    "KnowBe4 PhishER"
+   ],
+   "website": "https://www.knowbe4.com/",
+   "privacy_url": "https://www.knowbe4.com/legal/product-privacy-notice",
+   "trust_url": "https://trust.knowbe4.com/",
+   "country": "United States",
+   "description": "Security awareness training and phishing simulation.",
+   "certifications": []
+  },
+  {
+   "key": "lenovo",
+   "name": "Lenovo",
+   "aliases": [
+    "ThinkPad",
+    "ThinkCentre",
+    "Motorola",
+    "Lenovo XClarity"
+   ],
+   "website": "https://www.lenovo.com/",
+   "privacy_url": "https://www.lenovo.com/us/en/privacy/",
+   "trust_url": "https://www.lenovo.com/us/en/compliance/",
+   "country": "China",
+   "description": "Personal computers, servers and smart devices.",
+   "certifications": []
+  },
+  {
+   "key": "lucid-software",
+   "name": "Lucid Software",
+   "aliases": [
+    "Lucidchart",
+    "Lucidspark",
+    "Lucidscale"
+   ],
+   "website": "https://lucid.co/",
+   "privacy_url": "https://lucid.co/privacy",
+   "trust_url": "https://lucid.co/security",
+   "country": "United States",
+   "description": "Visual collaboration and diagramming software.",
+   "certifications": []
+  },
+  {
+   "key": "microsoft",
+   "name": "Microsoft",
+   "aliases": [
+    "Microsoft 365",
+    "Azure",
+    "Microsoft Defender",
+    "Office 365",
+    "Entra ID"
+   ],
+   "website": "https://www.microsoft.com/",
+   "privacy_url": "https://privacy.microsoft.com/en-us/privacystatement",
+   "trust_url": "https://www.microsoft.com/en-us/trust-center",
+   "country": "United States",
+   "description": "Cloud, productivity and security software and services.",
+   "certifications": []
+  },
+  {
+   "key": "mimecast",
+   "name": "Mimecast",
+   "aliases": [
+    "Mimecast Email Security",
+    "Mimecast Cloud Archive"
+   ],
+   "website": "https://www.mimecast.com/",
+   "privacy_url": "https://www.mimecast.com/legal/privacy-statement/",
+   "trust_url": "https://trust.mimecast.com/",
+   "country": "United Kingdom",
+   "description": "Email security and cyber resilience services.",
+   "certifications": []
+  },
+  {
+   "key": "miro",
+   "name": "Miro",
+   "aliases": [
+    "Miro Board",
+    "RealtimeBoard"
+   ],
+   "website": "https://miro.com/",
+   "privacy_url": "https://miro.com/legal/privacy-policy/",
+   "trust_url": "https://trust.miro.com/",
+   "country": "United States",
+   "description": "Online collaborative whiteboard platform.",
+   "certifications": []
+  },
+  {
+   "key": "netskope",
+   "name": "Netskope",
+   "aliases": [
+    "Netskope ONE",
+    "Security Service Edge",
+    "SSE"
+   ],
+   "website": "https://www.netskope.com/",
+   "privacy_url": "https://www.netskope.com/privacy-policy",
+   "trust_url": "https://trustportal.netskope.com/",
+   "country": "United States",
+   "description": "Cloud security and secure access service edge.",
+   "certifications": []
+  },
+  {
+   "key": "okta",
+   "name": "Okta",
+   "aliases": [
+    "Auth0",
+    "Okta Identity Cloud",
+    "Workforce Identity"
+   ],
+   "website": "https://www.okta.com/",
+   "privacy_url": "https://www.okta.com/legal/privacy-policy/",
+   "trust_url": "https://trust.okta.com/",
+   "country": "United States",
+   "description": "Identity and access management platform.",
+   "certifications": []
+  },
+  {
+   "key": "palo-alto-networks",
+   "name": "Palo Alto Networks",
+   "aliases": [
+    "PANW",
+    "Prisma",
+    "Cortex",
+    "Next-Generation Firewall"
+   ],
+   "website": "https://www.paloaltonetworks.com/",
+   "privacy_url": "https://www.paloaltonetworks.com/legal-notices/privacy",
+   "trust_url": "https://trust.paloaltonetworks.com/",
+   "country": "United States",
+   "description": "Network, cloud and security operations platform vendor.",
+   "certifications": []
+  },
+  {
+   "key": "proofpoint",
+   "name": "Proofpoint",
+   "aliases": [
+    "Proofpoint Email Protection",
+    "Proofpoint Security Awareness"
+   ],
+   "website": "https://www.proofpoint.com/",
+   "privacy_url": "https://www.proofpoint.com/us/legal/privacy-policy",
+   "trust_url": "https://www.proofpoint.com/us/legal/trust",
+   "country": "United States",
+   "description": "Email security, data loss prevention and compliance.",
+   "certifications": []
+  },
+  {
+   "key": "qualys",
+   "name": "Qualys",
+   "aliases": [
+    "QualysGuard",
+    "VMDR",
+    "Qualys Cloud Platform"
+   ],
+   "website": "https://www.qualys.com/",
+   "privacy_url": "https://www.qualys.com/company/privacy",
+   "trust_url": null,
+   "country": "United States",
+   "description": "Cloud-based vulnerability management and compliance platform.",
+   "certifications": []
+  },
+  {
+   "key": "rapid7",
+   "name": "Rapid7",
+   "aliases": [
+    "InsightVM",
+    "Nexpose",
+    "Metasploit",
+    "InsightIDR"
+   ],
+   "website": "https://www.rapid7.com/",
+   "privacy_url": "https://www.rapid7.com/privacy-policy/",
+   "trust_url": "https://www.rapid7.com/trust/",
+   "country": "United States",
+   "description": "Vulnerability management and security analytics.",
+   "certifications": []
+  },
+  {
+   "key": "rubrik",
+   "name": "Rubrik",
+   "aliases": [
+    "Rubrik Security Cloud",
+    "RSC"
+   ],
+   "website": "https://www.rubrik.com/",
+   "privacy_url": "https://www.rubrik.com/legal/privacy-policy",
+   "trust_url": "https://www.rubrik.com/trust",
+   "country": "United States",
+   "description": "Data security and cyber recovery platform.",
+   "certifications": []
+  },
+  {
+   "key": "salesforce",
+   "name": "Salesforce",
+   "aliases": [
+    "Slack",
+    "Sales Cloud",
+    "Service Cloud",
+    "Tableau",
+    "MuleSoft"
+   ],
+   "website": "https://www.salesforce.com/",
+   "privacy_url": "https://www.salesforce.com/company/legal/privacy/",
+   "trust_url": "https://trust.salesforce.com/",
+   "country": "United States",
+   "description": "Customer relationship management and enterprise cloud applications.",
+   "certifications": []
+  },
+  {
+   "key": "sentinelone",
+   "name": "SentinelOne",
+   "aliases": [
+    "Singularity",
+    "Singularity Platform"
+   ],
+   "website": "https://www.sentinelone.com/",
+   "privacy_url": "https://www.sentinelone.com/legal/privacy-notice/",
+   "trust_url": "https://trust.sentinelone.com/",
+   "country": "United States",
+   "description": "AI-powered endpoint protection and extended detection platform.",
+   "certifications": []
+  },
+  {
+   "key": "servicenow",
+   "name": "ServiceNow",
+   "aliases": [
+    "Now Platform",
+    "IT Service Management",
+    "ITSM"
+   ],
+   "website": "https://www.servicenow.com/",
+   "privacy_url": "https://www.servicenow.com/privacy-statement.html",
+   "trust_url": "https://trust.servicenow.com/",
+   "country": "United States",
+   "description": "Digital workflow and IT service management platform.",
+   "certifications": []
+  },
+  {
+   "key": "solarwinds",
+   "name": "SolarWinds",
+   "aliases": [
+    "SolarWinds Orion",
+    "SolarWinds N-central",
+    "SolarWinds Observability"
+   ],
+   "website": "https://www.solarwinds.com/",
+   "privacy_url": "https://www.solarwinds.com/legal/privacy",
+   "trust_url": "https://www.solarwinds.com/trust-center",
+   "country": "United States",
+   "description": "IT management, monitoring and security software.",
+   "certifications": []
+  },
+  {
+   "key": "sophos",
+   "name": "Sophos",
+   "aliases": [
+    "Sophos XG",
+    "Intercept X",
+    "Sophos Central",
+    "Sophos Firewall"
+   ],
+   "website": "https://www.sophos.com/",
+   "privacy_url": "https://www.sophos.com/en-us/legal/sophos-group-privacy-notice",
+   "trust_url": "https://www.sophos.com/en-us/trust",
+   "country": "United Kingdom",
+   "description": "Endpoint, network and managed security services.",
+   "certifications": []
+  },
+  {
+   "key": "splunk",
+   "name": "Splunk",
+   "aliases": [
+    "Splunk Enterprise",
+    "Splunk Cloud",
+    "Splunk Enterprise Security"
+   ],
+   "website": "https://www.splunk.com/",
+   "privacy_url": "https://www.cisco.com/site/us/en/about/legal/privacy.html",
+   "trust_url": "https://customertrust.splunk.com/",
+   "country": "United States",
+   "description": "Data platform for security and observability.",
+   "certifications": []
+  },
+  {
+   "key": "tenable",
+   "name": "Tenable",
+   "aliases": [
+    "Nessus",
+    "Tenable.io",
+    "Tenable One",
+    "Tenable Vulnerability Management"
+   ],
+   "website": "https://www.tenable.com/",
+   "privacy_url": "https://www.tenable.com/privacy-policy",
+   "trust_url": "https://www.tenable.com/trust",
+   "country": "United States",
+   "description": "Vulnerability management and exposure management platform.",
+   "certifications": []
+  },
+  {
+   "key": "trend-micro",
+   "name": "Trend Micro",
+   "aliases": [
+    "TrendAI",
+    "Deep Security",
+    "Vision One",
+    "Trend Micro Vision One"
+   ],
+   "website": "https://www.trendmicro.com/",
+   "privacy_url": "https://www.trendmicro.com/en_us/about/trust-center/privacy/notice.html",
+   "trust_url": "https://www.trendmicro.com/en_us/about/trust-center.html",
+   "country": "Japan",
+   "description": "Cybersecurity platform for cloud, network and endpoints.",
+   "certifications": []
+  },
+  {
+   "key": "veeam",
+   "name": "Veeam",
+   "aliases": [
+    "Veeam Backup & Replication",
+    "Veeam ONE",
+    "Veeam Data Platform"
+   ],
+   "website": "https://www.veeam.com/",
+   "privacy_url": "https://www.veeam.com/legal/privacy-notice.html",
+   "trust_url": "https://www.veeam.com/company/trust-center.html",
+   "country": "United States",
+   "description": "Data backup, recovery and ransomware protection software.",
+   "certifications": []
+  },
+  {
+   "key": "wiz",
+   "name": "Wiz",
+   "aliases": [
+    "Wiz Cloud",
+    "Wiz CNAPP"
+   ],
+   "website": "https://www.wiz.io/",
+   "privacy_url": "https://legal.wiz.io/legal",
+   "trust_url": "https://trust.wiz.io/",
+   "country": "United States",
+   "description": "Cloud security posture and workload protection platform.",
+   "certifications": []
+  },
+  {
+   "key": "zoho",
+   "name": "Zoho",
+   "aliases": [
+    "ManageEngine",
+    "Zoho One",
+    "Zoho CRM"
+   ],
+   "website": "https://www.zoho.com/",
+   "privacy_url": "https://www.zoho.com/privacy.html",
+   "trust_url": "https://www.zoho.com/compliance.html",
+   "country": "India",
+   "description": "Business software suite and IT management tools.",
+   "certifications": []
+  },
+  {
+   "key": "zoom",
+   "name": "Zoom",
+   "aliases": [
+    "Zoom Meetings",
+    "Zoom Video Communications",
+    "Zoom Workplace"
+   ],
+   "website": "https://www.zoom.com/",
+   "privacy_url": "https://www.zoom.com/en/trust/privacy/privacy-statement/",
+   "trust_url": "https://www.zoom.com/en/trust/",
+   "country": "United States",
+   "description": "Video conferencing and collaboration platform.",
+   "certifications": []
+  },
+  {
+   "key": "zscaler",
+   "name": "Zscaler",
+   "aliases": [
+    "Zscaler Internet Access",
+    "ZIA",
+    "Zscaler Private Access",
+    "ZPA"
+   ],
+   "website": "https://www.zscaler.com/",
+   "privacy_url": "https://www.zscaler.com/privacy-compliance/company-privacy-policy",
+   "trust_url": "https://compliance.zscaler.com/",
+   "country": "United States",
+   "description": "Cloud security platform for zero trust access.",
+   "certifications": []
+  }
+ ]
+}

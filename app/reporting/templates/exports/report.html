@@ -1,0 +1,54 @@
+{#- Branded report export, kept out of the page templates folder because it is a downloaded file with its own
+    stylesheet, never a page served under the CSP (2.48.0, docs/REPORTS-DASHBOARDS-SPEC.md design call 10): the downloaded HTML and the PDF made
+    from it. Self-contained: no script, no outside address; the logo is a data URL read from the stored branding file and
+    the PDF's fonts come from the app's own files through report_export.RegisterFetcher. Autoescaped like every page. -#}
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>{{ title }} &middot; {{ branding.product_name }}</title>
+<style>
+{%- if for_pdf %}
+@font-face { font-family: "Host Grotesk"; src: url("{{ static }}fonts/host-grotesk-latin.woff2") format("woff2"); }
+@font-face { font-family: "Host Grotesk"; src: url("{{ static }}fonts/host-grotesk-latin-ext.woff2") format("woff2"); }
+@page { size: A4 landscape; margin: 14mm 12mm; @bottom-right { content: counter(page) " of " counter(pages); font-size: 8pt; color: #555; } }
+{%- endif %}
+:root { --accent: {{ branding.primary }}; }
+body { font-family: "Host Grotesk", system-ui, sans-serif; color: #1d1b26; margin: 24px; font-size: 10.5pt; }
+header { display: flex; align-items: center; gap: 14px; border-bottom: 3px solid var(--accent); padding-bottom: 10px; margin-bottom: 14px; }
+header img { max-height: 40px; max-width: 180px; }
+h1 { font-size: 16pt; margin: 0; }
+.meta { color: #4a4757; font-size: 9pt; margin: 2px 0 0; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid #ddd; vertical-align: top; }
+th { background: #f2f0f7; font-weight: 600; }
+tr.group td { font-weight: 600; background: #faf9fd; }
+tr.subtotal td, tr.total td { font-weight: 600; border-top: 1px solid #999; }
+tr.total td { border-top: 2px solid var(--accent); }
+td.na { color: #4a4757; font-style: italic; }
+</style>
+</head>
+<body>
+<header>
+  {% if logo %}<img src="{{ logo }}" alt="{{ (branding.organisation_name or branding.product_name) if branding.logo_light else branding.product_name }}">{% endif %}
+  <div>
+    <h1>{{ title }}</h1>
+    <p class="meta">{{ branding.organisation_name or branding.product_name }} &middot; {{ result.matched }} record{{ '' if result.matched == 1 else 's' }} &middot; run by {{ viewer_name }} on {{ generated.strftime('%-d %b %Y at %H:%M') }} UTC</p>
+  </div>
+</header>
+<table>
+  <thead><tr>{% for col in result.columns %}<th scope="col">{{ col.label }}</th>{% endfor %}</tr></thead>
+  <tbody>
+  {%- for line in lines %}
+    {%- if line.kind == 'row' %}
+    <tr>{% for col in result.columns %}{% set value = line.cells[loop.index0] %}{% set shown = display(col.kind, value) %}<td{% if shown == 'Not available' %} class="na"{% endif %}>{{ shown }}</td>{% endfor %}</tr>
+    {%- elif line.kind == 'group' %}
+    <tr class="group"><td colspan="{{ result.columns | length }}">{{ line.label }} ({{ line.count }})</td></tr>
+    {%- else %}
+    <tr class="{{ line.kind }}"><td colspan="{{ result.columns | length }}">{{ 'Grand total' if line.kind == 'total' else 'Subtotal: ' ~ line.label }}{% for name in result.total_labels %} &middot; {{ name }}: {{ display('number', line.totals[loop.index0]) }}{% endfor %}{% if not result.total_labels %} &middot; Count: {{ line.count }}{% endif %}</td></tr>
+    {%- endif %}
+  {%- endfor %}
+  </tbody>
+</table>
+</body>
+</html>

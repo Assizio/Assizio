@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, list_controls with context %}
+{% from "_header_more.html" import header_more %}
+{% block title %}Sent email log &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head("Sent email log", purpose="Every email the register tried to send in the last year, and whether it went.") %}
+    {% call header_more("email-log-more", "Sent email log") %}
+    <p class="more-menu__group">Go to</p>
+    <a class="more-menu__item" href="/admin/email">Email settings</a>
+    <a class="more-menu__item" href="/admin/email/templates">Email wording</a>
+    {% endcall %}
+  {% endcall %}
+
+{{ list_controls(controls) }}
+{% if not controls.error %}
+<div class="card">
+  <p>Kept for one year, then deleted automatically. The log never holds the text of an email.</p>
+  <p>{{ total }} email{{ 's' if total != 1 else '' }} kept in this view.</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          {% for key in controls.selected %}<th scope="col">{{ labels[key] }}</th>{% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for entry in entries %}
+        <tr>
+          {% for key in controls.selected %}
+          <td>
+            {% if key == "result" %}<span class="badge {{ 'ok' if entry.result == 'Sent' else 'bad' }}">{{ entry.result }}</span>
+            {% else %}{{ entry[key] or "None" }}{% endif %}
+          </td>
+          {% endfor %}
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="{{ controls.selected | length }}">{% if controls.q or controls.expr %}No emails match.{% else %}No emails have been sent yet.{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="pager">
+    {% if prev_url %}
+    <a class="btn secondary" href="{{ prev_url }}">Previous</a>
+    {% endif %}
+    <span>Page {{ page }} of {{ pages }}</span>
+    {% if next_url %}
+    <a class="btn secondary" href="{{ next_url }}">Next</a>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+{% endblock %}

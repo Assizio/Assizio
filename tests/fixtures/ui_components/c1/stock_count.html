@@ -1,0 +1,121 @@
+<form class="stack" enctype="multipart/form-data" method="post">
+  <fieldset>
+    <legend>Stock count</legend>
+    <p class="form-purpose">Check the location and record the stock on each shelf.</p>
+    <div class="form-grid">
+      <div>
+        <label for="c1-site">Site</label>
+        <input id="c1-site" name="site" value="North store">
+      </div>
+      <div>
+        <label for="c1-room">Room</label>
+        <input id="c1-room" name="room" type="text" value="North store">
+      </div>
+      <div>
+        <label for="c1-date">Count date</label>
+        <input id="c1-date" name="day" type="date" value="2026-12-13">
+      </div>
+      <div>
+        <label for="c1-total">Items counted</label>
+        <input id="c1-total" name="total" type="number" min="0" step="1" value="12">
+      </div>
+      <div>
+        <label for="c1-url">Stock list URL</label>
+        <input id="c1-url" name="url" type="url" value="https://stock.example.test/list">
+      </div>
+      <div>
+        <label for="c1-email">Contact email</label>
+        <input id="c1-email" name="email" type="email" value="store" required
+               aria-invalid="true" aria-describedby="c1-help c1-email-error">
+        <p class="help" id="c1-help">Use the stock team’s address.</p>
+        <p class="field-error" id="c1-email-error">Enter a complete email address.</p>
+      </div>
+      <div>
+        <label for="c1-search">Find a shelf</label>
+        <input id="c1-search" name="search" type="search" placeholder="Shelf number">
+      </div>
+      <div>
+        <label for="c1-aisle">Aisle</label>
+        <select id="c1-aisle" name="aisle">
+          <option value="north">North</option>
+          <option value="rear">Rear storage area beyond the returns desk and collection point</option>
+        </select>
+      </div>
+      <div>
+        <label for="c1-bin">Bin reference</label>
+        <input class="small" id="c1-bin" name="bin" value="A2">
+      </div>
+      <div>
+        <label for="c1-unit">Unit</label>
+        <select class="small" id="c1-unit" name="unit">
+          <option>Box</option>
+          <option>Pack</option>
+        </select>
+      </div>
+      <div>
+        <label for="c1-shelves">Shelves</label>
+        <select id="c1-shelves" name="shelf" multiple size="4">
+          <option selected>A1</option>
+          <option>A2</option>
+          <option selected>B1</option>
+          <option>B2</option>
+          <option>C1</option>
+        </select>
+      </div>
+      <div>
+        <label for="c1-note">Notes</label>
+        <textarea id="c1-note" name="note" rows="4">Check the rear shelf.</textarea>
+      </div>
+      <div class="wide">
+        <label for="c1-file">Count sheet</label>
+        <input id="c1-file" name="sheet" type="file" accept=".csv">
+      </div>
+      <div>
+        <label for="c1-locked">Previous count</label>
+        <input id="c1-locked" name="previous" value="15" disabled>
+      </div>
+      <div>
+        <label for="c1-archive">Archived sheet</label>
+        <input id="c1-archive" name="archive" type="file" disabled>
+      </div>
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend>Checks</legend>
+    <p class="form-purpose">Confirm each check before closing the count.</p>
+    <div><label for="c1-checked"><input id="c1-checked" type="checkbox" name="checked" checked> Shelves checked</label></div>
+    <div>
+      <input id="c1-signed" type="checkbox" name="signed" required aria-invalid="true" aria-describedby="c1-signed-error">
+      <label for="c1-signed">Count verified</label>
+      <p class="field-error" id="c1-signed-error">Confirm the count after verification.</p>
+    </div>
+    <div><label for="c1-sealed"><input id="c1-sealed" type="checkbox" name="sealed" disabled checked> Box sealed</label></div>
+    <div><label for="c1-sent"><input id="c1-sent" type="checkbox" name="sent" disabled> Receipt sent</label></div>
+  </fieldset>
+  <fieldset>
+    <legend>Counting method</legend>
+    <p class="form-purpose">Record how the team counted the items.</p>
+    <div><label for="c1-manual"><input id="c1-manual" type="radio" name="method" value="manual" checked> By hand</label></div>
+    <div><label for="c1-scanned"><input id="c1-scanned" type="radio" name="method" value="scan"> With a scanner</label></div>
+    <div><label for="c1-import"><input id="c1-import" type="radio" name="method" value="import" disabled> From a file</label></div>
+  </fieldset>
+  <fieldset>
+    <legend>Follow-up</legend>
+    <p class="form-purpose">Choose when to repeat the count.</p>
+    <div>
+      <input id="c1-today" type="radio" name="repeat" value="today" required aria-invalid="true" aria-describedby="c1-repeat-error">
+      <label for="c1-today">Today</label>
+    </div>
+    <div>
+      <input id="c1-tomorrow" type="radio" name="repeat" value="tomorrow" required aria-invalid="true" aria-describedby="c1-repeat-error">
+      <label for="c1-tomorrow">Tomorrow</label>
+    </div>
+    <p class="field-error" id="c1-repeat-error">Choose a day for the next count.</p>
+  </fieldset>
+  <fieldset disabled>
+    <legend>Previous shift</legend>
+    <p class="form-purpose">The previous shift has closed.</p>
+    <label for="c1-morning"><input id="c1-morning" type="radio" name="shift" value="am" checked> Morning</label>
+    <label for="c1-evening"><input id="c1-evening" type="radio" name="shift" value="pm"> Evening</label>
+  </fieldset>
+</form>

@@ -1,0 +1,68 @@
+{% from "_data_macros.html" import status_chip with context %}
+{# @component
+when_to_use: Explain the last successful import and listing window for each source.
+not_for: A claim that an individual device is active.
+canonical_example: {{ source_freshness(rows) }}
+#}{% macro source_freshness(rows, dense=false, compact=false) -%}
+{% if rows %}
+<section class="card" aria-labelledby="source-freshness">
+  <h2 id="source-freshness">Source freshness</h2>
+  <p class="help">Import status uses the connection’s last successful import and its listing window. A partial import leaves some data incomplete. Device activity comes from the source and can be older.</p>
+  {% if compact %}
+  {#- compact: four columns, dates short with the full time in the title (the asset page) -#}
+  <div class="table-wrap">
+    <table class="fresh-compact">
+      <thead>
+        <tr>
+          <th scope="col">Source</th>
+          <th scope="col">Status</th>
+          <th scope="col">Last import</th>
+          <th scope="col">Last seen</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          <td><span>{{ row.tool }}{% if row.name != row.tool %} ({{ row.name }}){% endif %}{% if not row.enabled %} (switched off){% endif %}</span></td>
+          <td>{% if row.listed_at or row.attempted_at %}<span title="{% if row.attempted_at %}Latest attempt {{ row.attempted_at | datetime }}. {% endif %}{% if row.listed_at %}Last listed {{ row.listed_at | datetime }}{% if row.listed_at < row.cutoff %} (outside window){% endif %}.{% endif %}">{{ status_chip(row.state) }}</span>{% else %}{{ status_chip(row.state) }}{% endif %}</td>
+          <td>{% if row.success_at %}<time datetime="{{ row.success_at.isoformat() }}" title="{{ row.success_at | datetime }}">{{ (row.success_at | datetime_dense).replace(" UTC", "") }}</time>{% else %}None recorded{% endif %}{% if row.success_at and row.success_at < row.cutoff %} <span class="help">(outside window)</span>{% endif %}</td>
+          <td>{% if row.activity_at %}<time datetime="{{ row.activity_at.isoformat() }}" title="{{ row.activity_at | datetime }}">{{ (row.activity_at | datetime_dense).replace(" UTC", "") }}</time>{% else %}Unknown{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Source</th>
+          <th scope="col">Import status</th>
+          <th scope="col">Last successful import</th>
+          <th scope="col">Latest attempt</th>
+          <th scope="col">Last listed</th>
+          <th scope="col">Latest device activity</th>
+          <th scope="col">Listing window</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          <td><span>{{ row.tool }}{% if row.name != row.tool %} ({{ row.name }}){% endif %}{% if not row.enabled %} (switched off){% endif %}</span></td>
+          <td>{% if dense and row.state == "current" %}<span class="badge quiet">{{ row.label }}</span>{% else %}{{ status_chip(row.state) }}{% endif %}</td>
+          <td>{{ (row.success_at | datetime_dense if dense else row.success_at | datetime) or "None recorded" }}{% if row.success_at and row.success_at < row.cutoff %} (outside window){% endif %}</td>
+          <td>{{ (row.attempted_at | datetime_dense if dense else row.attempted_at | datetime) or "None recorded" }}</td>
+          <td>{{ (row.listed_at | datetime_dense if dense else row.listed_at | datetime) or "Unknown" }}{% if row.listed_at and row.listed_at < row.cutoff %} (outside window){% endif %}</td>
+          <td>{{ (row.activity_at | datetime_dense if dense else row.activity_at | datetime) or "Unknown" }}</td>
+          <td>{{ row.period_days }} {{ "day" if row.period_days == 1 else "days" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  <p class="help">Last listed and latest device activity show the most recent dates on visible records. They can come from different devices.</p>
+</section>
+{% endif %}
+{%- endmacro %}

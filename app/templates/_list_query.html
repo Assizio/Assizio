@@ -1,0 +1,223 @@
+{# Query ribbon (DDR-009 rendered refinement, #673). One list toolbar in two rows: a control row (a bookmark Views
+   menu that also holds Save view, Quick search, Share and export, Columns), then one full-width ribbon that reads and
+   edits the applied query as pills. The table below keeps the full page width. The results go in the caller block.
+
+   Without script every remove, AND/OR switch and quick filter link is a GET link, the Views menu is a native
+   disclosure and + Filter opens a native popover. With script (list-controls.js, list-query.js and control-popover.js)
+   + Filter opens an anchored popover (DDR-006 popover_menu) to add a condition directly; Edit all filters, existing
+   pills and group + buttons open the full grouped editor sheet.
+
+   `m` is the list_controls model. `tree` is list_filters.query_tree(m). `views` are dicts with label, href,
+   current and shared. A paused view (m.error) shows only the notice and the results block. `other` are legacy chips with label and remove_href. #}
+{% from "_control_macros.html" import popover_menu %}
+{% set x_icon %}<svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-x"></use></svg>{% endset %}
+{% set plus_icon %}<svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-plus"></use></svg>{% endset %}
+
+{# @component
+when_to_use: One condition as a ribbon pill, with its change button and remove link.
+not_for: Lists without a list_controls query ribbon.
+canonical_example: {{ query_pill(node) }}
+#}{% macro query_pill(node, inner=false) -%}
+<span class="qry-pill{% if inner %} qry-pill--inner{% endif %}">
+  <span class="qry-pill__text" data-query-static><span>{{ node.field }}</span> <span>{{ node.op }}</span>{% if node.value %} <b>{{ node.value }}</b>{% endif %}</span>
+  <button type="button" class="qry-pill__text qry-pill__edit" data-query-edit="{{ node.path|join('.') }}" hidden aria-label="Change filter: {{ node.sentence }}"><span>{{ node.field }}</span> <span>{{ node.op }}</span>{% if node.value %} <b>{{ node.value }}</b>{% endif %}</button>
+  <a class="qry-x" href="{{ node.remove_href }}" aria-label="Remove filter: {{ node.sentence }}">{{ x_icon }}</a>
+</span>
+{%- endmacro %}
+
+{# @component
+when_to_use: A nested All or Any group inside the ribbon, with its mode switch and its conditions.
+not_for: Lists without a list_controls query ribbon.
+canonical_example: {{ query_group_pill(group) }}
+#}{% macro query_group_pill(node) -%}
+<span class="qry-group" data-match="{{ node.match }}" role="group" aria-label="Group matching {{ node.match }}: {{ node.sentence }}">
+  <a class="qry-group__mode" href="{{ node.toggle_href }}" aria-label="Match {{ node.match }}. Switch this group to match {{ 'any' if node.match == 'all' else 'all' }}">{{ node.match|upper }}:</a>
+  {%- for child in node.children %}
+  {%- if not loop.first %}<span class="qry-word" aria-hidden="true">{{ 'and' if node.match == 'all' else 'or' }}</span>{% endif %}
+  {%- if child.kind == "group" %}{{ query_group_pill(child) }}{% else %}{{ query_pill(child, inner=true) }}{% endif %}
+  {%- endfor %}
+  <button type="button" class="qry-group__add" data-query-add="{{ node.path|join('.') }}" hidden aria-haspopup="dialog" aria-label="Add a condition to this group">{{ plus_icon }}</button>
+</span>
+{%- endmacro %}
+
+{# @component
+when_to_use: The list toolbar for a list that supplies a list_controls model, with results in the caller block.
+not_for: Lists still on the legacy filter_builder only.
+canonical_example: {% call list_query(controls, tree, views) %}<table></table>{% endcall %}
+#}{% macro list_query(m, tree, views=(), other=(), all_label="All", rule_href=None, legacy=None, plain_href=None, use_query=None) -%}
+{#- plain_href is the bare list; it is only safe for All when no default view would apply to it. #}
+{% set all_href = plain_href if plain_href and not m.defaulted else (m.all_url or (m.action ~ ('&' if '?' in m.action else '?') ~ 'all=1' if m.save_url else m.action)) %}
+{% set conditions = (tree.count if tree else 0) + (other|length) %}
+{% set filtered = conditions or m.q %}
+{% set current = (views|selectattr("current")|list)[:1] %}
+{% set view_label = current[0].label if current else (all_label if not filtered else "Unsaved view") %}
+{% set describe_id = "query-" ~ m.key %}
+{% set bookmark %}<svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-bookmark"></use></svg>{% endset %}
+{#- DDR-019 (Brief 7, option A): a list with nothing in it yet shows no toolbar, since there is nothing to search,
+    filter, export or arrange. Any query parameter beyond paging, sorting and columns (a tab, a kind, a company)
+    keeps the toolbar, so a scope that happens to be empty never strands the person; so do saved views. #}
+{% set _quiet = ["page", "columns", "sort", "dir", "direction", "order", "all"] %}
+{% set _scoped = (request.query_params.keys()|reject("in", _quiet)|list) if request is defined and request else [] %}
+{% set nothing_yet = m.count == 0 and not filtered and not views and not m.error and not m.defaulted and not _scoped %}
+{% if nothing_yet %}
+{{ caller() if caller is defined }}
+{% else %}
+{#- The no-script fallback sits outside the toolbar so the list keeps one search form. #}
+{{ legacy if legacy }}
+<div class="qry" data-list-controls data-query-ribbon data-query-key="{{ m.key }}">
+  {% if m.error %}
+  <p role="alert" class="notice">View paused. {{ m.error }} <a href="{{ all_href }}">Start again</a></p>
+  {% endif %}
+
+  {% if not m.error %}
+  <div class="qry-bar">
+    <details class="menu qry-views">
+      <summary class="btn secondary"{% if filtered and not current %} data-unsaved{% endif %}>{{ bookmark }}<span class="visually-hidden">View: </span><span class="qry-views__current">{{ view_label }}</span><svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-chev-down"></use></svg></summary>
+      <nav class="menu__list qry-views__menu{{ ' views' if views }}" aria-label="Saved views">
+        <p class="menu__label">Views</p>
+        <a href="{{ all_href }}"{% if not filtered and not current %} aria-current="page"{% endif %}>{{ all_label }}</a>
+        {%- for v in views %}
+        <a href="{{ v.href }}"{% if v.current %} aria-current="page"{% endif %}>{{ bookmark }}<span class="qry-views__name">{{ v.label }}</span>{% if v.shared %}<span class="menu__aside">Shared</span>{% endif %}</a>
+        {%- endfor %}
+        {% if m.save_url and not m.error %}<button type="button" class="menu__item qry-views__save" data-list-save hidden aria-haspopup="dialog">{{ plus_icon }}Save {{ 'changes as a new view' if current and filtered else 'this view' }}</button>{% endif %}
+      </nav>
+    </details>
+    <form method="get" action="{{ m.action }}" data-list-form role="search" aria-label="Search {{ m.key|replace('_', ' ') }}" class="qry-search">
+      {% for name, value in m.hidden if name not in ('q','page','expr','columns') %}
+      <input type="hidden" name="{{ name }}" value="{{ value }}">
+      {% endfor %}
+      <input type="hidden" name="expr" {% if m.expr %}value="{{ m.expr|tojson|forceescape }}"{% else %}disabled{% endif %}>
+      <input type="hidden" name="columns" value="{{ (m.selected or [])|join(',') }}" {% if not m.columns %}disabled{% endif %}>
+      <div class="qry-search__field">
+        <svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-search"></use></svg>
+        {% set search_label = m.search_label or ('Asset or person' if m.key == 'explorer_start' else 'Quick search') %}
+        <label class="visually-hidden" for="q-{{ m.key }}">{{ search_label }}</label>
+        <input id="q-{{ m.key }}" type="search" name="q" value="{{ m.q or '' }}" placeholder="{{ m.search_placeholder or search_label }}">
+      </div>
+      <button type="submit" class="btn">Search</button>
+    </form>
+    {#- #873: Copy link needs script. With no export to offer either, the menu waits for the script to show it. #}
+    <details class="menu qry-share"{% if not (m.visible_export_url or m.full_export_url) %} hidden data-list-share{% endif %}>
+      <summary class="btn secondary"><svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-download"></use></svg><span class="qry-label">Share and export</span><svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-chev-down"></use></svg></summary>
+      <div class="menu__list">
+        <button type="button" class="menu__item" data-list-link hidden aria-haspopup="dialog">Copy link to this view</button>
+        {% if m.visible_export_url %}<a href="{{ m.visible_export_url }}">Export visible columns</a>{% endif %}
+        {% if m.full_export_url %}<a href="{{ m.full_export_url }}">Full export</a>{% endif %}
+      </div>
+    </details>
+    {% if m.columns %}<button type="button" class="btn secondary qry-columns" data-list-columns hidden aria-haspopup="dialog"><svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-density"></use></svg><span class="qry-label">Columns</span> <span class="qry-columns__n">{{ (m.selected or [])|length }}/{{ m.columns|length }}</span></button>{% endif %}
+  </div>
+
+  <div class="qry-ribbon" role="region" aria-label="Filters" aria-describedby="{{ describe_id }}">
+    <p class="visually-hidden" id="{{ describe_id }}">{% if tree %}Showing items where {{ tree.sentence }}{% if other %}, and {{ other|map(attribute="label")|join(", and ") }}{% endif %}.{% elif other %}Showing items where {{ other|map(attribute="label")|join(", and ") }}.{% elif m.q %}Showing items that match the search “{{ m.q }}”.{% else %}No filters.{% endif %}</p>
+    <div class="qry-ribbon__query">
+      <span class="result__count qry-matches"><output aria-live="polite" data-matches>{{ m.count|thousands }} {{ 'match' if m.count == 1 else 'matches' }}</output></span>
+      {%- if tree %}
+      {%- for child in tree.children %}
+      {%- if not loop.first %}<a class="qry-join" data-match="{{ tree.match }}" href="{{ tree.toggle_href }}" aria-label="Joined by {{ 'and' if tree.match == 'all' else 'or' }}. Switch to {{ 'or' if tree.match == 'all' else 'and' }}">{{ 'AND' if tree.match == 'all' else 'OR' }}</a>{% endif %}
+      {%- if child.kind == "group" %}{{ query_group_pill(child) }}{% else %}{{ query_pill(child) }}{% endif %}
+      {%- endfor %}
+      {%- endif %}
+      {%- for chip in other %}
+      {%- if tree or not loop.first %}<span class="qry-join qry-join--fixed">AND</span>{% endif %}
+      <span class="qry-pill"><span class="qry-pill__text">{{ chip.label }}</span><a class="qry-x" href="{{ chip.remove_href }}" aria-label="Remove filter: {{ chip.label }}">{{ x_icon }}</a></span>
+      {%- endfor %}
+      {%- if not conditions %}<span class="qry-none">{% if m.q %}Search: “{{ m.q }}”{% else %}No filters{% endif %}</span>{% endif %}
+      {% if m.fields %}
+      <div class="qry-add-wrap" data-list-add data-filter-popover>
+        {% call popover_menu("qry-filter-" ~ m.key, "Filter") %}
+          <div class="qry-popover__body" data-filter-popover-body>
+            {% set quick = m.quick_filters if m.quick_filters is defined else () %}
+            {% if quick %}
+            <p class="qry-popover__hint">Quick filters</p>
+            {% for group in quick %}
+            <div class="qry-quick-group">
+              <p class="qry-quick-group__label">{{ group.label }}</p>
+              <ul class="qry-quick-links">
+                {% for opt in group.options %}
+                <li><a href="{{ opt.href }}">{{ opt.label }}</a></li>
+                {% endfor %}
+              </ul>
+            </div>
+            {% endfor %}
+            {% else %}
+            <p class="qry-popover__hint">Use <a href="#q-{{ m.key }}">Quick search</a> above to filter this list without JavaScript.</p>
+            {% endif %}
+          </div>
+          <div class="qry-popover__actions" data-filter-popover-actions hidden>
+            <button type="button" class="btn small" data-filter-apply>Apply</button>
+            <button type="button" class="qry-end-link qry-popover__advanced" data-filter-advanced aria-haspopup="dialog">Edit all filters</button>
+          </div>
+        {% endcall %}
+      </div>
+      {% endif %}
+    </div>
+    <div class="qry-ribbon__end">
+      {% if use_query %}
+      {% call popover_menu("qry-use-" ~ m.key, "Use query") %}
+      <div class="qry-use">
+        <form method="post" action="{{ use_query.pin_url }}" class="qry-use__form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="list_key" value="{{ use_query.list_key }}">
+          <input type="hidden" name="query" value="{{ use_query.query }}">
+          <input type="hidden" name="next" value="{{ use_query.next_url }}">
+          <label for="pin-query-name-{{ m.key }}">Pin count to Home</label>
+          <div class="qry-use__row">
+            <input id="pin-query-name-{{ m.key }}" type="text" name="name" value="{{ use_query.default_name }}" maxlength="100" required>
+            <button type="submit" class="btn small">Pin</button>
+          </div>
+        </form>
+        {% set alerts_on = entitled("intelligence") %}
+        {% if (alerts_on and (use_query.email_alert_href or use_query.coverage_alert_href)) or use_query.evidence_pack_href %}
+        <div class="qry-use__links">
+          {% if alerts_on and use_query.email_alert_href %}<a href="{{ use_query.email_alert_href }}">Create email alert rule</a>{% endif %}
+          {% if alerts_on and use_query.coverage_alert_href %}<a href="{{ use_query.coverage_alert_href }}">Create coverage gap alert</a>{% endif %}
+          {% if use_query.evidence_pack_href %}<a href="{{ use_query.evidence_pack_href }}">Export evidence pack (CSV)</a>{% endif %}
+        </div>
+        {% endif %}
+      </div>
+      {% endcall %}
+      {% endif %}
+      {% if rule_href %}<a class="qry-end-link" href="{{ rule_href }}">Make a rule</a>{% endif %}
+      {% if filtered %}<a class="qry-end-link" href="{{ m.clear_url or all_href }}">Clear all</a>{% endif %}
+    </div>
+  </div>
+  <div data-summary hidden></div>
+  {% endif %}
+  {{ caller() if caller is defined }}
+  {% if not m.error %}
+
+  <dialog class="sheet" aria-labelledby="edit-{{ m.key }}"
+          data-fields="{{ (m.fields or [])|tojson|forceescape }}"
+          data-columns="{{ (m.columns or [])|tojson|forceescape }}"
+          data-defaults="{{ (m.defaults or [])|tojson|forceescape }}">
+    <div class="sheet__head"><h2 id="edit-{{ m.key }}"></h2></div>
+    <div class="sheet__body"></div>
+    <div class="sheet__foot">
+      <button type="button" class="btn secondary" data-cancel>Cancel</button>
+      <button type="button" class="btn" data-apply>Apply</button>
+    </div>
+  </dialog>
+  {% if m.save_url %}
+  <form method="post" action="{{ m.save_url }}" data-save-view hidden>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="key" value="{{ m.key }}">
+    <input type="hidden" name="query">
+    <input type="hidden" name="preference" value="1" disabled>
+    <div data-save-fields>
+      <label>View name <input name="name" required maxlength="100"></label>
+      {% if m.teams and m.can_share|default(true) %}
+      <label>Share with
+        <select name="team_id"><option value="">Only you</option>
+          {% for team in m.teams %}<option value="{{ team.value|default(team.id) }}">{{ team.label|default(team.name) }}</option>{% endfor %}
+        </select>
+      </label>
+      {% endif %}
+      <label><input type="checkbox" name="default" value="1"> Use as your default</label>
+    </div>
+  </form>
+  {% endif %}
+  {% endif %}
+</div>
+{% endif %}
+{%- endmacro %}

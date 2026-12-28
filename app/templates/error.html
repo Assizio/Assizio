@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block title %}Error {{ status_code }} &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{{ page_head("Error " ~ status_code) }}
+{% set staff_portal_page = user and user.role == "staff" %}
+<div class="card">
+  {% if staff_portal_page and status_code == 403 %}
+  <h2>{{ status_code }} &mdash; This page is not part of your access. Your items are on My items.</h2>
+  {% elif refusal %}
+  <h2>{{ status_code }} &mdash; You do not have access to this page</h2>
+  <p>{{ refusal.needs }}</p>
+  <p>{{ refusal.has }}</p>
+  <p>{{ refusal.who }}</p>
+  {% else %}
+  <h2>{{ status_code }} &mdash; {{ message or "Something went wrong." }}</h2>
+  {% endif %}
+  {% if staff_portal_page %}
+  <p><a class="btn" href="/my-assets">Go to My items</a></p>
+  {% else %}
+  <p><a class="btn" href="/">Go to Home</a></p>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% from "_settings_summary.html" import settings_panel, setting_row %}
+{% block title %}Service desk &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{# DDR-017: read first. Addresses and templates are the two topics, each with its own edit page. Removing an
+   address or a template acts now, so its button sits on the row. #}
+{{ page_head("Service desk", purpose="Where selected records are emailed, and the templates for those emails. Only Admins change these.") }}
+
+{% if error %}
+<div class="errors" role="alert"><p>{{ error }}</p></div>
+{% endif %}
+
+{% call settings_panel("addresses", "Addresses", "/admin/service-desk/addresses/add", "Add an address", purpose="The addresses a selection of records can be sent to. Records cannot be sent until one is added.") %}
+  {% for a in addresses %}
+  <div class="settings-row"><dt>{{ a.label or "No label" }}</dt>
+    <dd>{{ a.address }}
+      <form method="post" action="/admin/service-desk/addresses/{{ a.id }}/remove">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="btn secondary small">Remove <span class="visually-hidden">{{ a.address }}</span></button>
+      </form></dd></div>
+  {% else %}
+  {{ setting_row("Addresses", "", empty="None yet") }}
+  {% endfor %}
+{% endcall %}
+
+{% call settings_panel("builtin-templates", "Built-in templates", purpose="These come with the register and cannot be changed or removed.") %}
+  {% for t in templates if t.built_in %}
+  <div class="settings-row"><dt>{{ t.name }}</dt>
+    <dd><b>Subject:</b> {{ t.subject }}
+      <details>
+        <summary>Show the text</summary>
+        <div class="mail-preview__text">{{ t.body }}</div>
+      </details></dd></div>
+  {% endfor %}
+{% endcall %}
+
+{% call settings_panel("custom-templates", "Custom templates", "/admin/service-desk/templates/add", "Add a template", purpose="Your own wording. {count} is the number of records and {sender} the sender's name.") %}
+  {% for t in custom %}
+  <div class="settings-row"><dt>{{ t.name }}</dt>
+    <dd><b>Subject:</b> {{ t.subject }}
+      <details>
+        <summary>Show the text</summary>
+        <div class="mail-preview__text">{{ t.body }}</div>
+      </details>
+      <a class="btn secondary small" href="/admin/service-desk/templates/{{ t.id }}/edit">Change<span class="visually-hidden"> {{ t.name }}</span></a>
+      <form method="post" action="/admin/service-desk/templates/{{ t.id }}/remove">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="btn secondary small">Remove <span class="visually-hidden">{{ t.name }}</span></button>
+      </form></dd></div>
+  {% else %}
+  {{ setting_row("Custom templates", "", empty="None yet") }}
+  {% endfor %}
+{% endcall %}
+{% endblock %}

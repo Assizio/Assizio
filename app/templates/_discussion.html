@@ -1,0 +1,118 @@
+{% from "_macros.html" import empty_note with context %}
+{# The Discussion panel on the five record pages (X1, docs/NOTES-NOTIFY-SPEC.md). Context from discussion.thread_context.
+   Every action is a plain POST form; the services decide what the reader may do, and the flags say which buttons show. #}
+<section class="card discussion" id="discussion" aria-labelledby="discussion-heading">
+  <h2 id="discussion-heading">Discussion</h2>
+
+  {% if history_card %}
+  <p class="discussion__tools">
+    {%- if history_on %}<a href="{{ discussion_link }}?tab=history">Hide comments in History</a>
+    {%- else %}<a href="{{ discussion_link }}?tab=history&amp;history=comments">Show comments in History</a>{% endif %}
+  </p>
+  {% endif %}
+
+  <div class="discussion__follow">
+    {% if discussion_following %}
+    <form method="post" action="/records/{{ discussion_kind }}/{{ discussion_id }}/unfollow">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="btn secondary small">Unfollow</button>
+    </form>
+    {% else %}
+    <form method="post" action="/records/{{ discussion_kind }}/{{ discussion_id }}/follow">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="btn secondary small">Follow</button>
+    </form>
+    {% endif %}
+    <p class="help">Commenting follows the record. Followers are told about new comments.</p>
+  </div>
+
+  {% if resolved_count or show_resolved %}
+  <p class="discussion__resolved"><a href="{{ resolved_href }}">{% if show_resolved %}Hide resolved{% else %}Show resolved ({{ resolved_count }}){% endif %}</a></p>
+  {% endif %}
+
+  {% if thread %}
+  <ul class="thread">
+    {% for item in thread %}
+    {% set c = item.comment %}
+    <li class="comment{% if c.pinned %} comment--pinned{% endif %}{% if c.resolved_at %} comment--resolved{% endif %}" id="comment-{{ c.id }}">
+      <p class="comment__meta">
+        <strong>{{ item.author }}</strong>
+        <time datetime="{{ c.created_at.isoformat() }}">{{ c.created_at | datetime }}</time>
+        {% if item.edited %}<span class="badge muted">edited</span>{% endif %}
+        {% if c.pinned %}<span class="badge info">Pinned</span>{% endif %}
+        {% if c.resolved_at %}<span class="badge muted">Resolved</span>{% endif %}
+      </p>
+      {% if item.removed %}
+      <p class="comment__text help">comment removed</p>
+      {% else %}
+      <p class="comment__text">{% for piece_kind, value in item.pieces %}{% if piece_kind == "link" %}<a href="{{ value }}" rel="noopener noreferrer">{{ value }}</a>{% else %}{{ value }}{% endif %}{% endfor %}</p>
+      {% endif %}
+
+      {% if item.can_edit or item.can_resolve or item.can_pin or item.can_delete %}
+      <div class="comment__actions">
+        {% if item.can_edit %}
+        <details class="comment__edit"{% if item.edit_text is not none %} open{% endif %}>
+          <summary>Edit</summary>
+          <form method="post" action="/comments/{{ c.id }}/edit">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <label for="edit-{{ c.id }}">Comment</label>
+            <textarea id="edit-{{ c.id }}" name="body" maxlength="{{ max_body }}" required data-mentions="{{ mentions_url }}" aria-describedby="edit-{{ c.id }}-help">{{ item.edit_text if item.edit_text is not none else c.body }}</textarea>
+            <p class="help" id="edit-{{ c.id }}-help">You can change this comment for {{ edit_minutes }} minutes after posting it. Mention someone who can see this record with @ and their email address.</p>
+            <button type="submit" class="btn small">Save changes</button>
+          </form>
+        </details>
+        {% endif %}
+        {% if item.can_resolve %}
+          {% if c.resolved_at %}
+          <form method="post" action="/comments/{{ c.id }}/reopen">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="btn secondary small">Reopen</button>
+          </form>
+          {% else %}
+          <form method="post" action="/comments/{{ c.id }}/resolve">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="btn secondary small">Resolve</button>
+          </form>
+          {% endif %}
+        {% endif %}
+        {% if item.can_pin %}
+          {% if c.pinned %}
+          <form method="post" action="/comments/{{ c.id }}/unpin">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="btn secondary small">Unpin</button>
+          </form>
+          {% else %}
+          <form method="post" action="/comments/{{ c.id }}/pin">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="btn secondary small">Pin</button>
+          </form>
+          {% endif %}
+        {% endif %}
+        {% if item.can_delete %}
+        <form method="post" action="/comments/{{ c.id }}/delete" data-confirm="Remove this comment? Its text is removed for everyone. The record keeps a line saying it was removed.">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit" class="btn danger small">Delete</button>
+        </form>
+        {% endif %}
+      </div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  {{ empty_note("No comments yet." ~ (" Add the first one below." if can_write else "")) }}
+  {% endif %}
+
+  {% if can_write %}
+  <form method="post" action="/records/{{ discussion_kind }}/{{ discussion_id }}/comments" class="discussion__compose">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="comment-body">Add a comment</label>
+    <textarea id="comment-body" name="body" maxlength="{{ max_body }}" required data-mentions="{{ mentions_url }}" aria-describedby="comment-body-help">{{ compose_draft }}</textarea>
+    <p class="help" id="comment-body-help">Mention someone who can see this record with @ and their email address. At most {{ max_body | string }} characters.</p>
+    <p><button type="submit" class="btn secondary">Post comment</button></p>
+  </form>
+  <script src="{{ static_url('js/mentions.js') }}" defer></script>
+  {% else %}
+  <p class="help">You can read this thread. Editors can add comments.</p>
+  {% endif %}
+</section>

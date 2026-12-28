@@ -1,0 +1,282 @@
+{% extends "base.html" %}
+{% from "_macros.html" import no_matches with context %}
+{% from "_macros.html" import page_head, list_controls, empty_state with context %}
+{% block title %}My items &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{# My items (2.30.0, DESIGN.md section 8): a card per device under each job, most urgent job first. The tables keep
+   their cells (tests and smokes read them); with script on, app.js marks them stackable and the CSS lays each row
+   out as a card at every width. A Staff user sees each device's summary in a disclosure instead of a link. #}
+{# @component
+scope: local
+when_to_use: Identify a device on the personal items page according to viewer access.
+not_for: Granting access to its record.
+canonical_example: {{ asset_title(asset) }}
+#}{% macro asset_title(asset) -%}
+<span class="item__title">{% if not can("assets") %}<span class="tag">{{ asset.asset_tag }}</span>{% else %}<a href="/assets/{{ asset.id }}" class="tag">{{ asset.asset_tag }}</a>{% endif %}<span class="item__sep" aria-hidden="true"> &middot; </span><span class="item__name">{{ asset.name }}</span></span>
+{%- endmacro %}
+{# @component
+scope: local
+when_to_use: Show the personal device summary and role-specific details.
+not_for: The general inventory table.
+canonical_example: {{ asset_shown(asset) }}
+#}{% macro asset_shown(asset) %}
+  {{ asset_title(asset) }}
+  {% if is_staff %}
+  <details class="item__facts">
+    <summary>Device details</summary>
+    <dl class="facts">
+      {% for label, text in summaries[asset.id] %}
+      {% if text %}
+      <dt>{{ label }}</dt>
+      <dd>{{ text }}</dd>
+      {% endif %}
+      {% endfor %}
+    </dl>
+  </details>
+  {% endif %}
+{% endmacro %}
+{% call page_head("My items", "Assets you own, yourself or through a team. Confirm each one you still hold when it falls due.") %}
+{% if due_count %}
+<form method="post" action="/my-assets/confirm-all" data-confirm="Confirm that you still hold every asset that is due?">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <button type="submit" class="btn">Confirm all due ({{ due_count }})</button>
+</form>
+{% endif %}
+{% endcall %}
+{% if teams %}
+<p class="help my-teams">Your teams: {{ teams | map(attribute="name") | join(", ") }}.</p>
+{% endif %}
+
+<div class="my-items">
+{{ list_controls(controls) }}
+{% if subset %}<p class="help">Filters apply to your items. Deliveries awaiting receipt are always shown separately. Confirm each item individually in a filtered or paged list.</p>{% endif %}
+{% set has_any = rows or in_name or to_accept or held or deliveries %}
+{% set quiet = todo | length == 1 and todo[0].tone == "ok" %}
+{% if not has_any and subset %}
+{{ no_matches("items", controls.q if controls else "", request.url.path) }}
+{% elif not has_any %}
+{{ empty_state("Nothing in your name yet", "You do not own any active assets. When an asset names you, or a team you are in, as its owner, it appears here.", art="register") }}
+{% elif deliveries %}
+<p class="help">Confirm receipt only when the asset has arrived.</p>
+{% elif quiet and subset %}
+<p class="help">No items on this page need confirmation or acceptance.</p>
+{% elif quiet %}
+{{ empty_state("Nothing needs you now", "No asset is due for confirmation, and no device is waiting for you to accept it.", art="crystal") }}
+{% else %}
+{%- set tones = todo | map(attribute="tone") | list %}
+{%- set worst = "bad" if "bad" in tones else ("warn" if "warn" in tones else "info") %}
+<div class="verdict verdict--{{ worst }} my-todo">
+  <svg class="i" aria-hidden="true"><use href="/static/icons/sprite.svg#{{ {'bad': 'i-crit', 'warn': 'i-warn', 'info': 'i-info'}[worst] }}"></use></svg>
+  <p>{% for s in todo %}<span class="verdict__s verdict__s--{{ s.tone }}">{{ s.text }}</span>{% if not loop.last %} {% endif %}{% endfor %}</p>
+</div>
+{% endif %}
+
+{% if deliveries or deliveries_page > 1 %}
+<section class="card" id="deliveries">
+  <h2>On the way to you</h2>
+  {% for move in deliveries %}
+  <form method="post" action="/moves/{{ move.id }}/receive" class="cell-forms">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {{ asset_title(move.asset) }}
+    <span>Sent {{ move.moved_on | date }}{% if move.to_location_name %} to {{ move.to_location_name }}{% endif %}</span>
+    <button class="btn secondary" type="submit" aria-label="Confirm receipt of {{ move.asset.asset_tag }}">Confirm receipt</button>
+  </form>
+  {% endfor %}
+  {% if deliveries_page > 1 %}<a href="/my-assets?deliveries={{ deliveries_page - 1 }}#deliveries">Previous deliveries</a>{% endif %}
+  {% if more %}<a href="/my-assets?deliveries={{ deliveries_page + 1 }}#deliveries">Next deliveries</a>{% endif %}
+</section>
+{% endif %}
+
+{% if to_accept %}
+<section class="items-section">
+  <h2>Devices to accept</h2>
+  <p class="section-purpose">{% if terms %}Read the terms, then tick the box on each device you have received.{% else %}Tick the box on each device you have received.{% endif %}</p>
+  {% if terms %}
+  <div class="terms">
+    <h3>Terms and conditions</h3>
+    <div class="terms__box" tabindex="0" role="region" aria-label="Terms and conditions">
+      <pre class="payload">{{ terms.text }}</pre>
+    </div>
+  </div>
+  {% endif %}
+  <div class="items">
+    {% for row in to_accept %}
+    <article class="item item--accept">
+      <div class="item__head">
+        {{ asset_title(row.asset) }}
+        <span class="badge warn">Waiting for you</span>
+      </div>
+      <p class="item__meta">Checked out on {{ row.checked_out_at | date }} by {{ row.checked_out_by }}.</p>
+      {% if is_staff %}
+      <details class="item__facts">
+        <summary>Device details</summary>
+        <dl class="facts">
+          {% for label, text in summaries[row.asset.id] %}
+          {% if text %}
+          <dt>{{ label }}</dt>
+          <dd>{{ text }}</dd>
+          {% endif %}
+          {% endfor %}
+        </dl>
+      </details>
+      {% endif %}
+      <form method="post" action="/checkouts/{{ row.id }}/accept" data-confirm="Accept this device and record your acceptance?">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="terms_id" value="{{ terms.id if terms else '' }}">
+        <div class="item__agree">
+          <input type="checkbox" id="agree-{{ row.id }}" name="agree" value="yes">
+          <label for="agree-{{ row.id }}">{% if terms %}I have received this device and accept the terms and conditions{% else %}I have received this device{% endif %}</label>
+        </div>
+        <div class="item__foot">
+          <button type="submit" class="btn{% if due_count or to_accept | length > 1 %} secondary{% endif %}">Accept</button>
+        </div>
+      </form>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if rows %}
+<section class="items-section">
+  <h2>Assets you own</h2>
+  <p class="section-purpose">Due soon means within {{ due_soon_days }} days. Your organisation sets how often each asset is confirmed.</p>
+  <div class="table-wrap items-wrap">
+    <table class="items-table items-table--own">
+      <thead>
+        <tr>
+          {% for column in controls.selected %}
+            {% if column == "asset" %}
+              <th scope="col">Asset</th>
+            {% elif column == "category" %}
+              <th scope="col">Category</th>
+            {% elif column == "owned" %}
+              <th scope="col">Owned</th>
+            {% elif column == "status" %}
+              <th scope="col">Status</th>
+            {% elif column == "due" %}
+              <th scope="col">Next due</th>
+            {% elif column == "last" %}
+              <th scope="col">Last confirmed</th>
+            {% endif %}
+          {% endfor %}
+          <th scope="col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          {% for column in controls.selected %}
+            {% if column == "asset" %}
+              <td>{{ asset_shown(row.asset) }}</td>
+            {% elif column == "category" %}
+              <td>{{ category_registry.label(row.asset.category) }}</td>
+            {% elif column == "owned" %}
+              <td>{% if row.team %}{{ row.team.name }}{% else %}Yourself{% endif %}</td>
+            {% elif column == "status" %}
+              <td><span class="badge {{ 'warn' if row.status == 'due' else ('warn' if row.status == 'due_soon' else 'ok') }}">{{ status_labels[row.status] }}</span></td>
+            {% elif column == "due" %}
+              <td>{{ (row.asset.next_review | date) or "Now" }}</td>
+            {% elif column == "last" %}
+              <td>{{ (row.asset.last_reviewed | date) or "Never" }}</td>
+            {% endif %}
+          {% endfor %}
+          <td>
+            {% if row.status != "confirmed" %}
+            <div class="cell-forms">
+              <form method="post" action="/assets/{{ row.asset.id }}/review?next=/my-assets">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="btn small" aria-label="Confirm {{ row.asset.asset_tag }} {{ row.asset.name }}">Confirm</button>
+              </form>
+            </div>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% elif has_any and not subset %}
+<section class="items-section">
+  <h2>Assets you own</h2>
+  <p class="section-purpose">You do not own any active assets. When an asset names you, or a team you are in, as its owner, it appears here.</p>
+</section>
+{% endif %}
+
+{% if held %}
+<section class="items-section">
+  <h2>Devices checked out to you</h2>
+  <p class="section-purpose">Devices handed to you, with the date of each handover.</p>
+  <div class="table-wrap items-wrap">
+    <table class="items-table items-table--held">
+      <thead>
+        <tr>
+          {% for column in controls.selected %}
+            {% if column == "asset" %}
+              <th scope="col">Asset</th>
+            {% elif column == "since" %}
+              <th scope="col">Since</th>
+            {% elif column == "acceptance" %}
+              <th scope="col">Acceptance</th>
+            {% endif %}
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in held %}
+        <tr>
+          {% for column in controls.selected %}
+            {% if column == "asset" %}
+              <td>{{ asset_shown(row.asset) }}</td>
+            {% elif column == "since" %}
+              <td>{{ row.checked_out_at | date }}</td>
+            {% elif column == "acceptance" %}
+              <td>{% if row.accepted_at %}<span class="badge ok">Accepted on {{ row.accepted_at | date }}</span>{% elif row.acceptance_required %}<span class="badge warn">Waiting for you</span>{% else %}<span class="badge muted">Not asked</span>{% endif %}</td>
+            {% endif %}
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+{% if in_name %}
+<section class="items-section">
+  <h2>Devices in your name</h2>
+  <p class="section-purpose">Devices that name you as their assigned user or custodian.</p>
+  <div class="table-wrap items-wrap">
+    <table class="items-table items-table--name">
+      <thead>
+        <tr>
+          {% for column in controls.selected %}
+            {% if column == "asset" %}
+              <th scope="col">Asset</th>
+            {% elif column == "role" %}
+              <th scope="col">Your role</th>
+            {% endif %}
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for entry in in_name %}
+        <tr>
+          {% for column in controls.selected %}
+            {% if column == "asset" %}
+              <td>{{ asset_shown(entry.asset) }}</td>
+            {% elif column == "role" %}
+              <td>{{ entry.roles | join(", ") }}</td>
+            {% endif %}
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+</div>
+{% include "_queue_pager.html" %}
+{% endblock %}

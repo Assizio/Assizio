@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% from "_settings_summary.html" import settings_panel, setting_row %}
+{% from "_page_intro.html" import page_intro %}
+{% block title %}Warranty lookups &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{# DDR-017: read first. The saved settings as facts with Change to the edit page; Test connection and Look up now act
+   now, so each has a panel of its own and says why in words when it cannot run yet. The client ID shows only as Set
+   or Not set. #}
+{{ page_head("Warranty lookups", purpose="Look up each Lenovo device's warranty dates with Lenovo, by its serial number only. The dates feed the warranty alerts.") }}
+
+{% call page_intro("How lookups work", "Serial numbers only, rechecked every " ~ recheck_days ~ " days") %}
+<p>Devices are checked again {{ recheck_days }} days after their last lookup, {{ batch }} serial numbers to a request. Only the serial number is sent.</p>
+{% endcall %}
+
+{% call settings_panel("warranty-lenovo", "Lenovo lookups", "/admin/warranty/edit", "Change warranty lookup settings", purpose="Lenovo issues a client ID to customers through their account manager.") %}
+  {{ setting_row("Look up Lenovo devices", "On" if config.lenovo_enabled else "Off") }}
+  {{ setting_row("Client ID", "Set" if config.has_key.lenovo else "") }}
+  {{ setting_row("Replace dates people typed", "On" if config.replace_typed else "Off") }}
+{% endcall %}
+{% if not encryption_ready %}
+<div class="callout callout--warn" role="note">The client ID cannot be saved until the encryption key is set on the server (ENCRYPTION_KEY).</div>
+{% endif %}
+
+<section class="card settings-panel" aria-labelledby="warranty-test-title">
+  <div class="settings-panel__head"><h2 id="warranty-test-title">Check the Lenovo connection</h2></div>
+  <p class="panel-purpose">Asks Lenovo to accept the saved client ID.</p>
+  {% if config.has_key.lenovo %}
+  <form method="post" action="/admin/warranty/test">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="panel__foot">
+      <button class="btn secondary" type="submit">Test connection</button>
+    </div>
+  </form>
+  {% else %}
+  <p>The connection can be tested once a Lenovo client ID is saved.</p>
+  {% endif %}
+</section>
+
+<section class="card settings-panel" aria-labelledby="warranty-run-title">
+  <div class="settings-panel__head"><h2 id="warranty-run-title">Look up warranty dates</h2></div>
+  {% if last_run %}
+  <p>Last run {{ last_run.at | datetime }}: {{ last_run.message }}{% if not last_run.ok %} <span class="badge warn">Failed</span>{% endif %}</p>
+  {% else %}
+  <p>Not run yet.</p>
+  {% endif %}
+  {% if config.ready %}
+  <form method="post" action="/admin/warranty/run">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="panel__foot">
+      <button class="btn secondary" type="submit">Look up now</button>
+    </div>
+  </form>
+  {% else %}
+  <p>A lookup can be run once Lenovo is switched on and its client ID is saved.</p>
+  {% endif %}
+</section>
+
+<p class="notice">{{ makers_not_built | join(" and ") }} keep the documentation for their warranty services behind a partner sign-in, so they are not offered yet.</p>
+{% endblock %}

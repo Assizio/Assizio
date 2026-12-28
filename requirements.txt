@@ -1,0 +1,18 @@
+# Runtime dependencies, pinned to the versions the test suite ran against (19 Nov 2026).
+fastapi==0.168.4
+starlette==1.11.2
+uvicorn==0.58.0
+SQLAlchemy==2.1.10
+Jinja2==3.1.6
+python-multipart==0.0.37
+itsdangerous==2.2.0
+cryptography==51.0.1
+httpx==0.29.0
+alembic==1.20.1
+Mako==1.4.3
+psycopg[binary]==3.3.11  # PostgreSQL (1.6.0); SQLAlchemy 2.1 uses psycopg 3 for postgresql:// URLs
+msal==1.40.0  # Microsoft Entra ID sign-in (2.2.0); brings requests and PyJWT
+pyspnego==0.13.0  # NTLMv2 sign-in to the Configuration Manager administration service (2.5.0); needs only cryptography on Linux
+segno==1.6.6  # QR codes for authenticator app set-up (2.18.0)
+weasyprint==70.0  # PDF exports of reports (2.48.0); needs Pango, see the Dockerfile; brings Pillow, fontTools, pydyf and others
+XlsxWriter==3.3.7  # XLSX exports of reports (2.48.0); no dependencies

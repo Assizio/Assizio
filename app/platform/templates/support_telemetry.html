@@ -1,0 +1,199 @@
+{% extends "support_base.html" %}
+{% block title %}Telemetry{% endblock %}
+{% block content %}
+<h1>Telemetry</h1>
+<nav class="tabs" aria-label="Reports and telemetry">
+  <a href="/support/reports">Reports</a>
+  <a href="/support/telemetry" class="active" aria-current="page">Telemetry</a>
+</nav>
+<nav class="tabs" aria-label="Period">
+  {% for period in periods %}
+  <a href="/support/telemetry?days={{ period }}"{% if period == days %} class="active" aria-current="page"{% endif %}>{{ period }} days</a>
+  {% endfor %}
+</nav>
+<p class="panel-purpose"><a href="/support/telemetry.csv?days={{ days }}">Download the daily totals as CSV</a></p>
+
+<section class="card">
+  <h2>Use by feature</h2>
+  <p class="panel-purpose">The last {{ days }} days. People counts the distinct people, never their codes.</p>
+  {% if use %}
+  <div class="table-wrap">
+    <table>
+      <caption>Use per feature in the last {{ days }} days</caption>
+      <thead>
+        <tr><th scope="col">Feature</th><th scope="col">Requests</th><th scope="col">People</th><th scope="col">Share denied</th><th scope="col">Share error</th></tr>
+      </thead>
+      <tbody>
+        {% for row in use %}
+        <tr>
+          <th scope="row">{{ row.feature }}</th>
+          <td>{{ row.requests }}</td>
+          <td>{{ row.people }}</td>
+          <td>{{ row.share_denied }}</td>
+          <td>{{ row.share_error }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="panel-purpose">No feature was used in the last {{ days }} days.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Errors</h2>
+  <p class="panel-purpose">Unhandled errors in the last {{ days }} days, by feature and version, newest first. The stack shows file, line and function names only.</p>
+  {% if errors %}
+  <div class="table-wrap">
+    <table>
+      <caption>Errors per feature and version in the last {{ days }} days</caption>
+      <thead>
+        <tr><th scope="col">Feature</th><th scope="col">Version</th><th scope="col">Error type</th><th scope="col">Count</th><th scope="col">Newest</th><th scope="col">Stack</th></tr>
+      </thead>
+      <tbody>
+        {% for row in errors %}
+        <tr>
+          <th scope="row">{{ row.feature }}</th>
+          <td>{{ row.version }}</td>
+          <td>{{ row.error_type }}</td>
+          <td>{{ row.count }}</td>
+          <td>{{ row.newest | datetime }}</td>
+          <td>
+            <details>
+              <summary>Stack for {{ row.error_type }}</summary>
+              {% if row.stack %}
+              <ol>
+                {% for line in row.stack %}<li><code>{{ line }}</code></li>{% endfor %}
+              </ol>
+              {% else %}
+              <p>No stack was kept.</p>
+              {% endif %}
+            </details>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="panel-purpose">No errors in the last {{ days }} days.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Slowest actions</h2>
+  <p class="panel-purpose">Durations of the last 7 days, slowest at the 95th percentile first.</p>
+  {% if slow %}
+  <div class="table-wrap">
+    <table>
+      <caption>Action durations in the last 7 days, in milliseconds</caption>
+      <thead>
+        <tr><th scope="col">Action</th><th scope="col">Count</th><th scope="col">Median</th><th scope="col">95th percentile</th></tr>
+      </thead>
+      <tbody>
+        {% for row in slow %}
+        <tr>
+          <th scope="row">{{ row.action }}</th>
+          <td>{{ row.count }}</td>
+          <td>{{ row.median_ms }} ms</td>
+          <td>{{ row.p95_ms }} ms</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="panel-purpose">No action was timed in the last 7 days.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Sync durations</h2>
+  <p class="panel-purpose">Successful connector syncs in the last 30 days.</p>
+  {% if syncs %}
+  <div class="table-wrap">
+    <table>
+      <caption>Connector syncs in the last 30 days</caption>
+      <thead>
+        <tr><th scope="col">Connector kind</th><th scope="col">Runs</th><th scope="col">Median minutes</th><th scope="col">Last run</th></tr>
+      </thead>
+      <tbody>
+        {% for row in syncs %}
+        <tr>
+          <th scope="row">{{ row.kind }}</th>
+          <td>{{ row.runs }}</td>
+          <td>{{ row.median_minutes }}</td>
+          <td>{{ row.last_run | datetime }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="panel-purpose">No connector has finished a successful sync in the last 30 days.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>This release against the previous one</h2>
+  {% if release.newest and release.previous %}
+  <p class="panel-purpose">Error share per feature under the two newest versions in the data.</p>
+  {% if release.rows %}
+  <div class="table-wrap">
+    <table>
+      <caption>Error share per feature, version {{ release.newest }} against version {{ release.previous }}</caption>
+      <thead>
+        <tr><th scope="col">Feature</th><th scope="col">Version {{ release.newest }} error share</th><th scope="col">Version {{ release.newest }} requests</th><th scope="col">Version {{ release.previous }} error share</th><th scope="col">Version {{ release.previous }} requests</th></tr>
+      </thead>
+      <tbody>
+        {% for row in release.rows %}
+        <tr>
+          <th scope="row">{{ row.feature }}</th>
+          <td>{{ row.new_share }}</td>
+          <td>{{ row.new_requests }}</td>
+          <td>{{ row.old_share }}</td>
+          <td>{{ row.old_requests }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="panel-purpose">No requests are recorded under the two newest versions yet.</p>
+  {% endif %}
+  {% elif release.newest %}
+  <p class="panel-purpose">Only version {{ release.newest }} is in the data, so there is no earlier release to compare with.</p>
+  {% else %}
+  <p class="panel-purpose">No release is in the data yet.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Early warnings</h2>
+  <p class="panel-purpose">Warnings raised by the daily check, newest first. The intake is sent the numbers only.</p>
+  {% if warnings %}
+  <div class="table-wrap">
+    <table>
+      <caption>Early warnings raised</caption>
+      <thead>
+        <tr><th scope="col">Rule</th><th scope="col">Subject</th><th scope="col">Week</th><th scope="col">Numbers</th><th scope="col">Sent</th></tr>
+      </thead>
+      <tbody>
+        {% for row in warnings %}
+        <tr>
+          <th scope="row">{{ row.rule }}</th>
+          <td>{{ row.subject }}</td>
+          <td>{{ row.week }}</td>
+          <td>{% for pair in row.numbers %}{{ pair }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+          <td><span class="badge {{ 'ok' if row.sent else 'warn' }}">{{ "Sent" if row.sent else "Not sent" }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="panel-purpose">No early warning has been raised.</p>
+  {% endif %}
+</section>
+{% endblock %}

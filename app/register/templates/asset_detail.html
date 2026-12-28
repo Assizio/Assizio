@@ -1,0 +1,696 @@
+{% extends "base.html" %}
+{% from "_macros.html" import form_errors, empty_note with context %}
+{% from "_macros.html" import page_head, record_header with context %}
+{% from "_header_more.html" import header_more %}
+{% from "_freshness.html" import source_freshness %}
+{% block title %}{{ asset.asset_tag }} &middot; {{ branding.product_name }}{% endblock %}
+{# 3.0.0: the record's own step in the path bar (base.html), after the area and the list. #}
+{% block crumb_tail %}<li class="path__step path__record path__step--last"><span class="tag" aria-current="page">{{ asset.asset_tag }}</span></li>{% endblock %}
+{% block content %}
+{% set stage_tones = {"planned": "info", "ordered": "info", "in_stock": "info", "in_use": "ok", "in_repair": "info", "in_transit": "info", "pending_disposal": "warn", "retired": "muted", "disposed": "muted", "lost_stolen": "bad"} %}
+{% set facts %}
+{% if checkout_open %}<div><dt class="fact">Checked out to</dt><dd>{{ checkout_open.recipient_name }}<small>Since {{ checkout_open.checked_out_at | date }}</small></dd></div>{% endif %}
+<div><dt class="fact">Owner</dt><dd>{% if asset.owner_id %}{{ asset.owner.display_name }}{% if asset.owner_group %}<small>{{ asset.owner_group }}</small>{% endif %}{% elif asset.owner_group %}{{ asset.owner_group }}<small>Team</small>{% else %}No owner{% endif %}</dd></div>
+<div><dt class="fact">Location</dt><dd>{{ asset.location.name if asset.location_id and asset.location else "Not set" }}</dd></div>
+<div><dt class="fact">Classification</dt><dd>{{ asset.classification or "Not set" }}{% if RATING_LABELS.get(asset.criticality) %}<small>{{ RATING_LABELS.get(asset.criticality) }} criticality</small>{% endif %}</dd></div>
+{% if not checkout_open %}<div><dt class="fact">Next review</dt><dd>{{ asset.next_review | date if asset.next_review else "Not set" }}{% if asset.last_reviewed %}<small>Last confirmed {{ asset.last_reviewed | date }}</small>{% endif %}</dd></div>{% endif %}
+{% endset %}
+{% set kind = category_registry.label(asset.category) ~ (" · " ~ asset.subtype if asset.subtype else "") %}
+{# DDR-013: one primary (Edit) and More. Views of this asset sit in its tabs: the Explorer links open the
+   Relationships tab and Installed software heads the software card (More keeps it when that card is hidden). #}
+{% set installed_href = "/software?company_id=" ~ asset.company_id ~ "&asset_id=" ~ asset.id if can("assets") and asset.category in ("hardware", "virtual") and (user.company_id == asset.company_id or (user.role == "admin" and user.is_owner)) else "" %}
+{% set software_card_on = software_card.shown or posture_tools %}
+{# DDR-025: on the Overview the summary and Needs attention replace the verdict box and the four facts. #}
+{% set overview = tab == "overview" %}
+{% set asset_layout = asset_layout | default("summary") %}
+{% call record_header(asset.name, asset.asset_tag, asset.hostname, (stage_tones.get(asset.lifecycle_stage, 'muted'), LIFECYCLE_STAGES.get(asset.lifecycle_stage, asset.lifecycle_stage)), () if overview else verdict, None if overview else facts, kind) %}
+    {% call header_more("asset-more", asset.name) %}
+    {% if asset.discovered and can("assets", "edit") %}
+    <form method="post" action="/discovered/{{ asset.id }}/accept">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="next" value="/assets/{{ asset.id }}">
+      <button type="submit" class="more-menu__item">Mark triaged</button>
+    </form>
+    {% endif %}
+    {% if can("assets", "edit") and not asset.merged_into_asset_id %}
+    <a class="more-menu__item" href="/assets/{{ asset.id }}/merge">Merge into another asset</a>
+    {% endif %}
+    {# X4: the labels for this asset (services/labels, the designer at /labels) #}
+    <a class="more-menu__item" href="/labels?asset={{ asset.id }}">Print labels</a>
+    {% if installed_href and not software_card_on %}
+    <p class="more-menu__group">Go to</p>
+    <a class="more-menu__item" href="{{ installed_href }}">Installed software</a>
+    {% endif %}
+    {% if user and user.role == "admin" %}
+    <hr>
+    <a class="more-menu__item more-menu__item--danger" href="/assets/{{ asset.id }}/delete">Delete asset</a>
+    {% endif %}
+    {% endcall %}
+    {% if can("assets", "edit") %}
+    <a class="btn" href="/assets/{{ asset.id }}/edit">Edit</a>
+    {% endif %}
+  {% endcall %}
+{% if overview %}
+{% from "_asset_overview_parts.html" import summary_text, attention_panel with context %}
+{{ summary_text(overview_summary) }}
+{{ attention_panel(attention, "Needs attention") }}
+{% elif verdict_links %}
+<ul class="verdict-links" aria-label="Links for the verdict above">
+  {%- for label, href in verdict_links %}
+  <li><a href="{{ href }}">{{ label }}</a></li>
+  {%- endfor %}
+</ul>
+{% endif %}
+
+{# DDR-031 (#963): Curated 5-part triage summary extracted by panels.js into dialog.sheet#sheet. Hidden on the full page. #}
+<section class="triage-panel" data-triage-summary hidden
+         {% if entitled("intelligence") %}data-explore-href="/explore/asset/{{ asset.id }}"{% endif %}
+         {% if triage_can_assign %}data-can-assign="1" data-assign-action="/assets/{{ asset.id }}/quick-owner" data-current-owner-id="{{ asset.owner_id or '' }}"{% endif %}
+         aria-label="Triage summary">
+  <div class="triage-block">
+    <h3 class="triage-block__title">Verdict and risk drivers</h3>
+    {% if verdict %}
+    <ul class="triage-drivers">
+      {% for s in verdict %}
+      <li><span class="badge {{ s.tone }}">{{ s.text }}</span></li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="quiet">No active findings on this asset.</p>
+    {% endif %}
+  </div>
+  <div class="triage-block">
+    <h3 class="triage-block__title">Ownership</h3>
+    <dl class="facts triage-facts">
+      <dt>Owner</dt>
+      <dd data-triage-owner>{% if asset.owner_id %}{{ asset.owner.display_name }}{% elif asset.owner_group %}{{ asset.owner_group }}{% else %}<span class="badge warn">No owner</span>{% endif %}</dd>
+      {% if asset.owner_group %}<dt>Team</dt><dd>{{ asset.owner_group }}</dd>{% endif %}
+      <dt>Stage</dt><dd>{{ LIFECYCLE_STAGES.get(asset.lifecycle_stage, asset.lifecycle_stage) }}</dd>
+      <dt>Last confirmed</dt><dd>{{ (asset.last_reviewed | date) or "Never" }}</dd>
+    </dl>
+  </div>
+  {% if tool_rows %}
+  <div class="triage-block">
+    <h3 class="triage-block__title">Connector sightings</h3>
+    <ul class="triage-tools">
+      {% for row in tool_rows %}
+      <li><span class="badge {{ 'ok' if row.sighting.seen else ('warn' if row.sighting.state == 'not_recent' else 'muted') }}">{{ row.sighting.label }}</span> <span class="quiet">{{ "Seen" if row.sighting.seen else ("Not recent" if row.sighting.state == "not_recent" else "Never seen") }}</span></li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+  <div class="triage-block">
+    <h3 class="triage-block__title">Blast radius</h3>
+    {% if mini_graph and mini_graph.total_neighbours %}
+    <p>{{ mini_graph.upstream | length }} upstream &middot; {{ mini_graph.downstream | length }} downstream{% if mini_graph.affected_services_count %} &middot; <span class="badge warn">{{ mini_graph.affected_services_count }} affected service{{ 's' if mini_graph.affected_services_count != 1 }}</span>{% endif %}</p>
+    {% else %}
+    <p class="quiet">No recorded 1-hop links in your access scope.</p>
+    {% endif %}
+  </div>
+  <div class="triage-block">
+    <h3 class="triage-block__title">Identifiers</h3>
+    <dl class="facts triage-facts">
+      <dt>Tag</dt><dd><span class="tag">{{ asset.asset_tag }}</span></dd>
+      <dt>Category</dt><dd>{{ kind }}</dd>
+      {% if asset.hostname %}<dt>Hostname</dt><dd class="mono">{{ asset.hostname }}</dd>{% endif %}
+      {% if asset.os_name %}<dt>OS</dt><dd>{{ asset.os_name }}{% if asset.os_version %} {{ asset.os_version }}{% endif %}</dd>{% endif %}
+      {% if asset.warranty_end %}<dt>Warranty ends</dt><dd>{{ asset.warranty_end | date }}</dd>{% endif %}
+    </dl>
+  </div>
+</section>
+
+{% if error %}
+{{ form_errors([error], lead=False) }}
+{% endif %}
+{% if asset.merged_into_asset_id %}
+<div class="notice" role="note"><p>This record was merged into another asset and is kept retired, so its tag and history still resolve.</p></div>
+{% endif %}
+
+{# The sections sit above both columns; the Overview's facts are the rail beside the work (#628, DDR-025). #}
+{% if overview %}<div class="tabrow">{% endif %}
+<nav class="tabs secnav" aria-label="Sections of this asset">
+  {%- for key, label in (("overview", "Overview"), ("relationships", "Relationships"), ("contracts", "Contracts"), ("checkout", "Check-out"), ("discovery", "Discovery"), ("history", "History")) if (key != "checkout" or module_on("checkouts")) and (key != "contracts" or can("contracts")) %}
+  <a href="/assets/{{ asset.id }}?tab={{ key }}" {% if tab == key %}class="active" aria-current="page"{% endif %}>{{ label }}</a>
+  {%- endfor %}
+</nav>
+{% if overview %}
+{% from "_asset_overview_parts.html" import layout_switch with context %}
+{{ layout_switch(asset_layout) }}
+</div>
+{% endif %}
+
+<div class="{{ 'rec-body' if overview else 'asset-layout' }}">
+<div class="asset-layout__main {{ 'rec-main rec-main--split' if overview else 'record-sections' }}">
+
+{% set can_review = confirm_role is not none %}
+
+{% if tab == "overview" %}
+{% if asset_layout == "timeline" %}{% include "_asset_overview_timeline.html" %}{% else %}{% include "_asset_overview_summary.html" %}{% endif %}
+
+{% elif tab == "relationships" %}
+
+{% if entitled("intelligence") %}
+<ul class="tab-links" aria-label="Explore this asset">
+  <li><a href="/explore/asset/{{ asset.id }}">Explore relationships</a></li>
+  <li><a href="/explore/asset/{{ asset.id }}?direction=upstream">What this depends on</a></li>
+  <li><a href="/explore/asset/{{ asset.id }}?direction=downstream">What depends on this</a></li>
+</ul>
+{% endif %}
+
+<div class="card">
+  <h2>Outgoing links</h2>
+  {% if links_out %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Relation</th>
+          <th scope="col">Asset</th>
+          {% if can("assets", "edit") %}<th scope="col">Action</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for link in links_out %}
+        <tr>
+          <td>{{ LINK_RELATIONS.get(link.relation, link.relation) }}</td>
+          <td>
+            <a href="/assets/{{ link.to_asset.id }}">{{ link.to_asset.asset_tag }}</a>
+            &middot; {{ link.to_asset.name }}
+            {% if link.made_by %} <span class="badge muted">Made by {{ connector_labels.get(link.made_by, link.made_by) }}</span>{% endif %}
+          </td>
+          {% if can("assets", "edit") %}
+          <td>
+            {% if not link.made_by %}
+            <form method="post" action="/assets/{{ asset.id }}/links/{{ link.id }}/delete" data-confirm="Remove this relationship?">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn secondary" aria-label="Remove {{ link.to_asset.asset_tag }} {{ link.to_asset.name }}, {{ LINK_RELATIONS.get(link.relation, link.relation) | lower }}">Remove</button>
+            </form>
+            {% else %}
+            <span class="muted">Kept in step by {{ connector_labels.get(link.made_by, link.made_by) }}</span>
+            {% endif %}
+          </td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  {{ empty_note("No outgoing links. This asset does not point to any other record.") }}
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Incoming links</h2>
+  {% if links_in %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Relation</th>
+          <th scope="col">Asset</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for link in links_in %}
+        <tr>
+          <td>{{ LINK_RELATIONS.get(link.relation, link.relation) }}</td>
+          <td>
+            <a href="/assets/{{ link.from_asset.id }}">{{ link.from_asset.asset_tag }}</a>
+            &middot; {{ link.from_asset.name }}
+            {% if link.made_by %} <span class="badge muted">Made by {{ connector_labels.get(link.made_by, link.made_by) }}</span>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  {{ empty_note("No incoming links. No other record points to this asset.") }}
+  {% endif %}
+</div>
+
+{% if can("assets", "edit") %}
+<div class="card">
+  <h2>Add a link</h2>
+  {% include "_link_picker.html" %}
+  <form method="post" action="/assets/{{ asset.id }}/links">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-grid">
+      <div>
+        <label for="to_asset_id">Link to asset</label>
+        <select id="to_asset_id" name="to_asset_id">
+          <option value="">Choose an asset</option>
+          {% for other in candidates %}
+          <option value="{{ other.id }}">{{ other.asset_tag }} &middot; {{ other.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="relation">Relation</label>
+        <select id="relation" name="relation">
+          <option value="">Choose a relation</option>
+          {% for key, label in LINK_RELATIONS.items() %}
+          <option value="{{ key }}">{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <p><button type="submit" class="btn secondary">Add link</button></p>
+  </form>
+</div>
+{% endif %}
+
+{% elif tab == "contracts" %}
+
+<div class="card">
+  <h2>Linked contracts</h2>
+  {% if contracts %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Contract</th>
+          <th scope="col">Kind</th>
+          <th scope="col">Renewal status</th>
+          <th scope="col">End date</th>
+          <th scope="col">Expiry status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {#- #861: the countdown and status tones the contract list uses, so one contract reads the same on both. #}
+        {% set contract_tones = {"upcoming": "quiet", "in_review": "warn", "renewed": "quiet", "cancelled": "muted", "lapsed": "bad"} %}
+        {% for contract in contracts %}
+        {% set end_badge = countdown_badge(contract.end_date, kind="expiry") %}
+        <tr>
+          <td>{{ contract.name }}</td>
+          <td>{{ CONTRACT_KINDS.get(contract.kind, contract.kind) }}</td>
+          <td>
+            <span class="badge {{ contract_tones.get(contract.status, 'muted') }}">{{ RENEWAL_STATUSES.get(contract.status, contract.status) }}</span>
+          </td>
+          <td>{{ (contract.end_date | date) or "Not set" }}</td>
+          <td>{% if contract.end_date %}<span class="badge {{ end_badge.tone }}">{{ end_badge.text }}</span>{% else %}<span class="quiet">Not set</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  {{ empty_note("No linked contracts. Link a contract from its own page.") }}
+  {% endif %}
+</div>
+
+{% elif tab == "checkout" %}
+
+{% set via_labels = checkout_via_labels %}
+{% set can_checkout = can("assets", "edit") %}
+
+<div class="card">
+  {% if checkout_open %}
+  <h2>Checked out</h2>
+  <dl class="facts">
+    <dt>To</dt>
+    <dd>{{ checkout_open.recipient_name }} &middot; {{ checkout_open.recipient_email }}</dd>
+    <dt>Since</dt>
+    <dd>{{ checkout_open.checked_out_at | date }}</dd>
+    <dt>By</dt>
+    <dd>{{ checkout_open.checked_out_by }}</dd>
+    {% if checkout_open.notes %}
+    <dt>Notes</dt>
+    <dd>{{ checkout_open.notes }}</dd>
+    {% endif %}
+    <dt>Due back</dt>
+    <dd>{% if checkout_open.expected_return_date %}{{ checkout_open.expected_return_date | date }}{% set late = (today - checkout_open.expected_return_date).days %}{% if late > 0 %} <span class="badge bad">{{ late }} day{{ "" if late == 1 else "s" }} overdue</span>{% endif %}{% else %}No date set{% endif %}</dd>
+    <dt>Acceptance</dt>
+    <dd>{% if not checkout_open.acceptance_required %}Not asked{% elif checkout_open.accepted_at %}Accepted on {{ checkout_open.accepted_at | date }} ({{ via_labels.get(checkout_open.accepted_via, checkout_open.accepted_via or "unknown") }}){% if checkout_open.terms_id %}, terms version {{ checkout_open.terms_id }}{% endif %}{% else %}Waiting for the recipient{% endif %}</dd>
+  </dl>
+  {% if can_checkout %}
+  <h3>Expected return date</h3>
+  <form method="post" action="/assets/{{ asset.id }}/checkout/expected-return">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-grid">
+      <div>
+        <label for="expected_return_on">Due back</label>
+        <input type="date" id="expected_return_on" name="expected_return_on" value="{{ checkout_open.expected_return_date.isoformat() if checkout_open.expected_return_date else '' }}">
+        <div class="help">Not before the check-out date. Leave blank for no date. Moving the date later sends the reminder again.</div>
+      </div>
+    </div>
+    <p class="actions">
+      <button type="submit" class="btn secondary">Save the date</button>
+    </p>
+  </form>
+  <h3>Record the return</h3>
+  <form method="post" action="/assets/{{ asset.id }}/return" data-confirm="Record that this device has come back?">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-grid">
+      <div>
+        <label for="returned_on">Return date</label>
+        <input type="date" id="returned_on" name="returned_on" value="{{ today.isoformat() }}">
+        <div class="help">Blank or today records the return as now. An earlier day is recorded as a late entry.</div>
+      </div>
+      <div>
+        <label for="return_condition">Condition</label>
+        <select id="return_condition" name="return_condition">
+          <option value="">Not recorded</option>
+          {% for key, label in return_conditions.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+        </select>
+        <div class="help">Damaged or Not working: you can open a repair afterwards.</div>
+      </div>
+      <div class="wide">
+        <label for="return_notes">Notes</label>
+        <textarea id="return_notes" name="return_notes" maxlength="1000"></textarea>
+      </div>
+    </div>
+    <p class="actions">
+      <button type="submit" class="btn secondary">Record return</button>
+    </p>
+  </form>
+  {% endif %}
+  {% else %}
+  <p><strong>Not checked out.</strong></p>
+  {% if can_checkout and asset.lifecycle_stage not in ("retired", "disposed", "lost_stolen") %}
+  <h3>Check out</h3>
+  <form method="post" action="/assets/{{ asset.id }}/checkout">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-grid">
+      <div>
+        <label for="checkout_user">To</label>
+        <select id="checkout_user" name="user_id">
+          <option value="">Choose a person</option>
+          {% for person in checkout_people %}
+          <option value="{{ person.id }}">{{ person.display_name or person.email }} &middot; {{ person.email }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="checked_out_on">Check-out date</label>
+        <input type="date" id="checked_out_on" name="checked_out_on" value="{{ today.isoformat() }}">
+        <div class="help">Blank or today records the check-out as now.</div>
+      </div>
+      <div>
+        <label for="expected_return_on">Expected return date</label>
+        <input type="date" id="expected_return_on" name="expected_return_on">
+        <div class="help">Optional. A reminder goes out before it and an overdue notice after it.</div>
+      </div>
+      <div class="wide">
+        <label for="checkout_notes">Notes</label>
+        <textarea id="checkout_notes" name="notes" maxlength="1000"></textarea>
+      </div>
+      <div class="wide">
+        <input type="checkbox" id="ask_acceptance" name="ask_acceptance" value="on" {% if checkout_ask_default %}checked{% endif %}>
+        <label for="ask_acceptance">Ask the recipient to accept the device and the terms on My items</label>
+      </div>
+    </div>
+    <p class="actions">
+      <button type="submit" class="btn secondary">Check out</button>
+    </p>
+  </form>
+  {% endif %}
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>History</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">To</th>
+          <th scope="col">Checked out</th>
+          <th scope="col">By</th>
+          <th scope="col">Returned</th>
+          <th scope="col">Returned by</th>
+          <th scope="col">Due back</th>
+          <th scope="col">Condition</th>
+          <th scope="col">Accepted</th>
+          <th scope="col">Notes</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in checkout_history %}
+        <tr>
+          <td>{{ row.recipient_name }} &middot; {{ row.recipient_email }}</td>
+          <td>{{ row.checked_out_at | date }}</td>
+          <td>{{ row.checked_out_by }}</td>
+          <td>{{ (row.returned_at | date) or "Not yet" }}</td>
+          <td>{{ row.returned_by or "Not yet" }}</td>
+          <td>{{ (row.expected_return_date | date) or "None" }}</td>
+          <td>{% if row.return_condition %}{{ return_conditions.get(row.return_condition, row.return_condition) }}{% if row.return_condition in ("damaged", "not_working") and module_on("repairs") and can_checkout %} &middot; <a href="/assets/{{ asset.id }}/repairs/new?condition={{ row.return_condition }}" aria-label="Open a repair for the return from {{ row.recipient_name }}">Open a repair</a>{% endif %}{% else %}Not recorded{% endif %}</td>
+          <td>{% if not row.acceptance_required %}Not asked{% elif row.accepted_at %}{{ row.accepted_at | date }} ({{ via_labels.get(row.accepted_via, row.accepted_via or "unknown") }}){% else %}No{% endif %}</td>
+          <td>{% if row.notes %}Out: {{ row.notes }}{% endif %}{{ " " if row.notes and row.return_notes else "" }}{% if row.return_notes %}Returned: {{ row.return_notes }}{% endif %}{% if not row.notes and not row.return_notes %}None{% endif %}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="9">This asset has never been checked out.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<p class="help">Check-out records who received a device and when it came back, as evidence for ISO/IEC 27002 control 5.11 (return of assets).</p>
+
+{% elif tab == "discovery" %}
+{% include "_asset_separation.html" %}
+{{ source_freshness(freshness_rows) }}
+
+{% set seen_tones = {"seen": "ok", "not_recent": "warn", "retired": "muted", "never": "warn"} %}
+<div class="card">
+  <h2>Seen by</h2>
+  {% if tool_rows %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Tool</th>
+          <th scope="col">Status</th>
+          <th scope="col">Last listed by a sync</th>
+          <th scope="col">Last activity the tool reported</th>
+          <th scope="col">Counts as seen for</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in tool_rows %}
+        <tr>
+          <td><a href="/assets?seen_by={{ row.sighting.kind }}">{{ row.sighting.label }}</a>{% if row.configured and not row.enabled %} (switched off){% elif not row.configured %} (not set up){% endif %}</td>
+          <td><span class="badge {{ seen_tones.get(row.sighting.state, 'muted') }}">{{ row.sighting.state_label }}</span></td>
+          <td>{{ row.sighting.listed_at | date or "Never" }}</td>
+          <td>{{ row.sighting.activity_at | date or "Not reported" }}</td>
+          <td>{{ row.sighting.period_days }} days</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="help">Seen means the tool's last sync that listed this asset is within the period set on that connector. The last activity date is the tool's own record, shown for information; it does not decide whether the asset counts as seen.</p>
+  {% else %}
+  {{ empty_note("No connected tool has reported this asset.") }}
+  {% endif %}
+</div>
+
+{% if entitled("intelligence") %}
+<div class="card">
+  <h2>Coverage gap alerts</h2>
+  <p class="panel-purpose">An asset kept out of a tool on purpose can be excluded from that tool. Every alert leaves it out of that tool's gaps.</p>
+  {% if coverage_exclusions %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Tool</th>
+          <th scope="col">Reason</th>
+          <th scope="col">Review by</th>
+          <th scope="col">Excluded</th>
+          <th scope="col"></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for exclusion in coverage_exclusions %}
+        <tr>
+          <td>{{ exclusion.tool_label }}</td>
+          <td>{{ exclusion.row.reason or "No reason given" }}</td>
+          <td>
+            {% if exclusion.row.review_on %}{{ exclusion.row.review_on | date }}{% else %}No review date{% endif %}
+            {% if exclusion.lapsed %}<span class="badge warn">Review date passed</span>{% endif %}
+          </td>
+          <td>{{ exclusion.row.created_by }} on {{ exclusion.row.created_at | date }}</td>
+          <td>
+            {% if can("assets", "edit") %}
+            <form method="post" action="/assets/{{ asset.id }}/coverage-exclusion/{{ exclusion.row.tool }}/delete" data-confirm="Include {{ asset.asset_tag }} in coverage gap alerts for {{ exclusion.tool_label }} again?">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn secondary small" aria-label="Include again in alerts for {{ exclusion.tool_label }}">Include again</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if coverage_exclusions | selectattr("lapsed") | list %}
+  <p class="help">The review date has passed for an exclusion above. It no longer counts, and a later alert run removes it.</p>
+  {% endif %}
+  {% else %}
+  <p>Not excluded from any tool.</p>
+  {% endif %}
+  {% if can("assets", "edit") %}
+  <form method="post" action="/assets/{{ asset.id }}/coverage-exclusion">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-grid">
+      <div class="wide">
+        <label for="coverage-tool">Tool it is kept out of</label>
+        <select id="coverage-tool" name="tool">
+          {% for kind, label in coverage_tools %}
+          <option value="{{ kind }}">{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="wide">
+        <label for="coverage-reason">Reason (optional)</label>
+        <input type="text" id="coverage-reason" name="reason" maxlength="300">
+        <div class="help">Why this asset should stay out of that tool's gaps.</div>
+      </div>
+      <div class="wide">
+        <label for="coverage-review">Review by (optional)</label>
+        <input type="date" id="coverage-review" name="review_on">
+        <div class="help">After this date the exclusion ends and the asset is alerted again.</div>
+      </div>
+    </div>
+    <p class="actions"><button type="submit" class="btn secondary">Exclude from this tool</button></p>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if vcenter_missing_since %}
+<div class="errors">
+  <p>vCenter has not reported this machine since {{ vcenter_missing_since | date }}.
+     {%- if vcenter_missing_review and entitled("intelligence") %} <a href="/integrations/vcenter/missing">Review machines no longer in vCenter</a>.{% endif %}</p>
+</div>
+{% endif %}
+
+{% if configmgr_missing_since %}
+<div class="errors">
+  <p>Configuration Manager has not reported this device since {{ configmgr_missing_since | date }}.
+     {%- if configmgr_missing_review and entitled("intelligence") %} <a href="/integrations/configmgr/missing">Review devices no longer in Configuration Manager</a>.{% endif %}</p>
+</div>
+{% endif %}
+
+{% if azure_missing_since %}
+<div class="errors">
+  <p>Azure has not reported this machine since {{ azure_missing_since | date }}.
+     {%- if azure_missing_review and entitled("intelligence") %} <a href="/integrations/azure/missing">Review machines no longer in Azure</a>.{% endif %}</p>
+</div>
+{% endif %}
+
+{% if records %}
+{% for record in records %}
+<div class="card">
+  <h2>{{ record.source }} &middot; {{ record.external_id }}</h2>
+  <dl class="facts">
+    <dt>Source</dt>
+    <dd>{{ record.source }}</dd>
+    <dt>External ID</dt>
+    <dd>{{ record.external_id }}</dd>
+    {% if matched_on_labels.get(record.matched_on) %}
+    <dt>Matched on</dt>
+    <dd>{{ matched_on_labels[record.matched_on] }}</dd>
+    <dt>First listed</dt>
+    <dd>{{ record.first_listed_at | datetime }}</dd>
+    {% endif %}
+    <dt>Device activity reported by the source</dt>
+    <dd>{{ record.last_seen | datetime or "Unknown" }}</dd>
+    <dt>Last listed by a successful import</dt>
+    <dd>{{ record.synced_at | datetime }}</dd>
+    {% if record.source == "vcenter" %}
+    {% set extra = (record.payload or {}).get("extra") or {} %}
+    {% if extra.get("power_state") %}
+    <dt>Power state</dt>
+    <dd>{{ extra.get("power_state") }}</dd>
+    {% endif %}
+    {% if extra.get("cpu_count") is not none %}
+    <dt>Processors</dt>
+    <dd>{{ extra.get("cpu_count") }}</dd>
+    {% endif %}
+    {% if extra.get("memory_mib") is not none %}
+    <dt>Memory</dt>
+    <dd>{{ (extra.get("memory_mib") / 1024) | round(1) }} GiB</dd>
+    {% endif %}
+    {% if extra.get("esxi_host") %}
+    <dt>ESXi host</dt>
+    <dd>{{ extra.get("esxi_host") }}</dd>
+    {% endif %}
+    {% if extra.get("name") %}
+    <dt>Inventory name</dt>
+    <dd>{{ extra.get("name") }}</dd>
+    {% endif %}
+    {% endif %}
+    {% for label, value in configmgr_facts.get(record.id) or [] %}
+    <dt>{{ label }}</dt>
+    <dd>{{ value }}</dd>
+    {% endfor %}
+    {% for label, value in azure_facts.get(record.id) or [] %}
+    <dt>{{ label }}</dt>
+    <dd>{{ value }}</dd>
+    {% endfor %}
+    {% for key, value in (record.payload or {}).items() %}
+    <dt>{{ key }}</dt>
+    <dd>{{ value }}</dd>
+    {% endfor %}
+  </dl>
+</div>
+{% endfor %}
+{% else %}
+<div class="card">
+  <h2>Discovery</h2>
+  {{ empty_note("No source records for this asset yet. Connector syncs will populate this tab.") }}
+</div>
+{% endif %}
+
+{% elif tab == "history" %}
+{% include "_asset_separation.html" %}
+
+<div class="card">
+  <h2>History</h2>
+  {% if events_total > events | length %}
+  <p class="help">Showing the newest {{ events | length }} of {{ events_total }} changes. The Audit page has them all.</p>
+  {% endif %}
+  {% include "_timeline.html" %}
+</div>
+
+{% endif %}
+{% include "_missing_clear.html" %}
+{% include "_request_chips.html" %}
+{% include "_discussion.html" %}
+</div>
+{% if overview %}
+<aside class="rec-rail rec-rail--mid" aria-label="Facts about {{ asset.name }}">
+{% include "_asset_overview_fields.html" %}
+</aside>
+{% else %}
+<aside class="card health-panel" aria-labelledby="health-title">
+  <h2 id="health-title">Health</h2>
+  <ul class="hlist">
+    {%- for row in tool_rows if row.enabled or row.sighting.records %}
+    {%- set s = row.sighting %}
+    <li><span class="hlist__tool"><span class="tool{{ {'seen': '', 'not_recent': ' is-missing'}.get(s.state, ' is-off') }}" aria-hidden="true">{{ tool_letters.get(s.kind, s.label[:1]) }}</span>{{ s.label }}{% if not row.enabled %} (switched off){% endif %}</span>{% if not row.expected and s.state != "seen" %}<span class="badge muted">Not expected</span>{% else %}<span class="badge {{ {'seen': 'ok', 'not_recent': 'warn', 'retired': 'muted', 'never': 'warn' if row.enabled else 'muted'}.get(s.state, 'muted') }}">{{ s.state_label }}</span>{% endif %}
+      {%- if s.state == "not_recent" and s.listed_at and row.expected %}<span class="why">Last listed {{ s.listed_at | date }}, past its {{ s.period_days }}-day period</span>{% endif %}</li>
+    {%- endfor %}
+    {%- set vt = security_summary.get("tenable") %}
+    {%- if vt %}
+    <li><span>Vulnerabilities</span><span class="chips">
+      {%- if (vt.counts.critical or 0) > 0 %}<span class="badge bad">Critical {{ vt.counts.critical }}</span>{% endif %}
+      {%- if (vt.counts.high or 0) > 0 %}<span class="badge warn">High {{ vt.counts.high }}</span>{% endif %}
+      {%- if not (vt.counts.critical or 0) and not (vt.counts.high or 0) %}<span class="badge ok">None critical or high</span>{% endif %}
+    </span></li>
+    {%- endif %}
+    {%- set vd = security_summary.get("defender") %}
+    {%- if vd %}
+    <li><span>End of support</span>{% if (vd.counts.eos or 0) > 0 %}<span class="badge warn">{{ vd.counts.eos }} past</span>{% else %}<span class="badge ok">None past</span>{% endif %}</li>
+    {%- endif %}
+    {%- set review_days = days_until(asset.next_review) %}
+    <li><span>Review</span>{% if review_days is none %}<span class="badge muted">Not set</span>{% elif review_days < 0 %}<span class="badge warn">Overdue</span>{% elif review_days <= due_soon_days %}<span class="badge warn">Due {{ asset.next_review | date }}</span>{% else %}<span>{{ asset.next_review | date }}</span>{% endif %}</li>
+  </ul>
+</aside>
+{% endif %}
+</div>
+{% endblock %}

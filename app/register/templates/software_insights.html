@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, empty_state, no_matches with context %}
+{% from "_list_card.html" import card_cells %}
+{% block title %}Installed software usage · {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head("Installed software usage", "Review installations with zero reported activity before changing licences.") %}
+<a class="btn secondary" href="/software/reports/usage.csv?{{ query }}">Export CSV</a>
+{% endcall %}
+{% set qp = request.query_params %}
+{% set filtered = qp.get("q") or qp.get("expr") or qp.get("product") or qp.get("asset_id") %}
+{% if rows or filtered %}
+<p>{{ count }} installation{{ "s" if count != 1 }}. A zero applies only to the named metric and period.
+Missing telemetry leaves usage unknown. Reporting periods are in UTC and may overlap.</p>
+{% if controls %}{% from "_macros.html" import list_controls with context %}{{ list_controls(controls) }}{% endif %}
+{% endif %}
+{% set selected = controls.selected if controls else labels %}
+{% if rows %}
+<div class="table-wrap"><table class="list is-cards">
+<thead><tr>{% for k in selected %}<th scope="col">{{ labels[k] }}</th>{% endfor %}</tr></thead>
+<tbody>{% for r in rows %}<tr>
+{% for k in selected %}<td{% if k == "title" %} class="c-title" data-card="title"{% endif %}>{% if k == "title" %}<a href="{{ r.href }}">{{ r.title }}</a>{% else %}{{ r[k] }}{% endif %}</td>{% endfor %}
+{#- DDR-018: on a phone the chip shows only for a zero the reader should check; the facts are built from the row, not from the chosen columns. -#}
+{% set zero_chip %}{% if r.status == "Zero reported" %}<span class="badge warn">Zero reported</span>{% endif %}{% endset %}
+{% set measure_text = (r.metric ~ ": " ~ r.value ~ ((" " ~ r.unit) if r.unit else "")) if r.metric else None %}
+{% set last_text = ("Last activity " ~ r.last) if r.last else "No activity recorded" %}
+{{ card_cells(sub=("Asset " ~ r.device) if r.device else None, lines=[[r.status, r.source], [measure_text, last_text]], chip=zero_chip | trim) }}
+</tr>{% endfor %}</tbody></table></div>
+{% elif filtered %}
+{{ no_matches("installations", qp.get("q") or "", "/software/reports/usage" ~ (("?company_id=" ~ qp.get("company_id")) if qp.get("company_id") else "")) }}
+{% else %}
+{{ empty_state("No installations to report on", "Installed software appears here once a connector has reported what is installed and how much it was used.", art="reports") }}
+{% endif %}
+{% if page > 1 %}<a rel="prev" href="?{{ query }}&amp;page={{ page-1 }}">Previous</a>{% endif %}
+{% if more %}<a rel="next" href="?{{ query }}&amp;page={{ page+1 }}">Next</a>{% endif %}
+{% endblock %}

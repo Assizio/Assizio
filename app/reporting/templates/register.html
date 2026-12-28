@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, empty_note with context %}
+{% from "_header_more.html" import header_more %}
+{% block title %}Asset register &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head("Information asset register (ISO/IEC 27001:2022 Annex A 5.9)", purpose="Every asset by category with its owner, classification and next review, ready to print as evidence.") %}
+    {% call header_more("register-more", "Information asset register") %}
+    <a class="more-menu__item" href="{{ register_csv }}">Assets CSV</a>
+    <a class="more-menu__item" href="/export/contracts.csv">Contracts CSV</a>
+    {% endcall %}
+  {% endcall %}
+{% from "_macros.html" import list_controls with context %}
+<div class="register-controls">{{ list_controls(controls) }}</div>
+
+<p class="help">
+  Generated {{ generated | date }} &middot; {{ total }} asset{{ "s" if total != 1 }} listed.
+  Use your browser&rsquo;s print function to print this register; the navigation and
+  buttons are hidden in print.
+</p>
+{#- #870: the filter pills are controls, so print gets the same facts as a sentence. #}
+{% if controls.tree or controls.q %}
+<p class="help register-filtered">Filtered{% if controls.tree %} to items where {{ controls.tree.sentence }}{% endif %}{% if controls.q %}{{ ", " if controls.tree else " to items " }}matching the search “{{ controls.q }}”{% endif %}.</p>
+{% endif %}
+
+{% if estate %}
+<section class="card estate-panel" aria-labelledby="estate-title">
+  <div class="panel__head">
+    <h2 id="estate-title">By category</h2>
+  </div>
+  <div class="estate">
+    <div class="estate__total">{{ total | thousands }}<span>asset{{ "s" if total != 1 }}</span></div>
+    <svg class="estate__bar" viewBox="0 0 100 14" preserveAspectRatio="none" aria-hidden="true" focusable="false">{% for piece in estate %}<rect class="{{ piece.shade }}" x="{{ piece.x }}" y="-1" width="{{ piece.width }}" height="16" vector-effect="non-scaling-stroke"/>{% endfor %}{% for piece in estate[1:] %}<line class="sep" x1="{{ piece.x }}" x2="{{ piece.x }}" y1="0" y2="14" vector-effect="non-scaling-stroke"/>{% endfor %}</svg>
+    <ul class="estate__legend">
+      {% for piece in estate %}
+      <li><i class="{{ piece.shade }}" aria-hidden="true"></i>{{ piece.label }}<b>{{ piece.count | thousands }}</b></li>
+      {% endfor %}
+    </ul>
+  </div>
+</section>
+{% endif %}
+
+{% for section in sections %}
+<section>
+  <h2>{{ section.label }} <span class="badge muted">{{ section.assets | length }}</span></h2>
+  <div class="table-wrap">
+    <table class="register">
+      <thead>
+        <tr>
+          {% for k in controls.selected %}<th scope="col">{{ labels[k] }}</th>{% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for asset in section.assets %}
+        <tr>
+          {% for k in controls.selected %}
+          {% if k == "asset_tag" %}<td><a href="/assets/{{ asset.id }}">{{ asset.asset_tag }}</a></td>{% endif %}
+          {% if k == "name" %}<td>{{ asset.name }}</td>{% endif %}
+          {% if k == "owner" %}<td>
+            {% if asset.owner_id %}
+            {{ asset.owner.display_name }}
+            {% elif asset.owner_group %}
+            {{ asset.owner_group }}
+            {% else %}
+            <span class="badge warn">No owner</span>
+            {% endif %}
+          </td>{% endif %}
+          {% if k == "classification" %}<td>{{ asset.classification or "Unclassified" }}</td>{% endif %}
+          {% if k == "ratings" %}<td>{% if asset.criticality or asset.confidentiality or asset.availability %}{{ [asset.criticality or "?", asset.confidentiality or "?", asset.availability or "?"] | join(" / ") }}{% else %}Not set{% endif %}</td>{% endif %}
+          {% if k == "stage" %}<td>{{ LIFECYCLE_STAGES.get(asset.lifecycle_stage, asset.lifecycle_stage) }}</td>{% endif %}
+          {% if k == "location" %}<td>{{ asset.location.name if asset.location else "Not set" }}</td>{% endif %}
+          {% if k == "next_review" %}<td>{{ asset.next_review | date or "Not set" }}</td>{% endif %}
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {#- On a phone each category shows its first ten rows (app.css); the full register is a download, and print shows all. #}
+  {% if section.assets | length > 10 %}<p class="help register-phone-note">Showing 10 of {{ section.assets | length }} on a phone. <a href="{{ register_csv }}">Download every asset (CSV)</a></p>{% endif %}
+</section>
+{% else %}
+<div class="card">
+  {{ empty_note("No assets to show.") }}
+</div>
+{% endfor %}
+{% endblock %}

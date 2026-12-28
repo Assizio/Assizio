@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block title %}Dismiss &middot; Suggestions &middot; {{ branding.product_name }}{% endblock %}
+{% block crumb_tail %}<li class="path__step path__step--last"><span aria-current="page">Dismiss</span></li>{% endblock %}
+{% block content %}
+{# DDR-015: a live check's Dismiss form as a page of its own; it posts to POST /suggestions/dismiss as before. #}
+{% call page_head("Dismiss a suggestion", purpose=s.label ~ ": " ~ s.name) %}
+    <a class="btn secondary" href="{{ back }}">Cancel</a>
+  {% endcall %}
+<section class="card sugg-page">
+  <p>{{ s.why }}</p>
+  <form method="post" action="/suggestions/dismiss" class="form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="check" value="{{ s.check }}">
+    <input type="hidden" name="kind" value="{{ s.kind }}">
+    <input type="hidden" name="record_id" value="{{ s.record_id }}">
+    {% if subject %}<input type="hidden" name="subject" value="{{ subject }}">{% endif %}
+    <input type="hidden" name="back" value="{{ back }}">
+    <div class="field">
+      <label for="reason">Why are you dismissing it?</label>
+      <input type="text" id="reason" name="reason" maxlength="300" required>
+      <p class="help">One line, at most 300 characters.</p>
+    </div>
+    <fieldset>
+      <legend>Keep it hidden</legend>
+      <label class="check"><input type="radio" name="mode" value="change" checked> Until something changes</label>
+      <label class="check"><input type="radio" name="mode" value="30"> Snooze for 30 days</label>
+      <label class="check"><input type="radio" name="mode" value="90"> Snooze for 90 days</label>
+    </fieldset>
+    <p><button type="submit" class="btn danger">Dismiss this suggestion</button></p>
+  </form>
+</section>
+{% endblock %}

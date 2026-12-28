@@ -1,0 +1,15 @@
+{# Timeline layout (#628, DDR-025): the asset's life line, then Protection, the working cards and Notes in
+   the main column; every fact is in the rail beside it. What needs doing sits above the tabs (asset_detail.html). #}
+{% from "_asset_overview_parts.html" import life_line, protection_body with context %}
+{% from "_freshness.html" import source_freshness %}
+<section class="card ov-life rec-health" aria-labelledby="ov-q-life">
+  <div class="ov-life__head"><span class="badge {{ stage_tones.get(asset.lifecycle_stage, 'muted') }}">{{ LIFECYCLE_STAGES.get(asset.lifecycle_stage, asset.lifecycle_stage) }}</span><h2 id="ov-q-life">Where is it in its life?</h2></div>
+  <p class="help">Events are evenly spaced; each gap shows the time between them.</p>
+  {{ life_line(life_events) }}
+</section>
+
+<section class="card rec-health" aria-labelledby="ov-q-protected"><h2 id="ov-q-protected">Is it protected?</h2>{{ protection_body() }}</section>
+
+{% include "_asset_notes.html" %}
+{% include "_asset_overview_activity.html" %}
+{{ source_freshness(freshness_rows, compact=true) }}

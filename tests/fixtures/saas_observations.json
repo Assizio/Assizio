@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "records": [
+    {
+      "record_id": "report-1",
+      "product_ref": "studio",
+      "tenant_id": "11111111-1111-4111-8111-111111111111",
+      "workspace_id": "studio-east",
+      "ownership": "customer",
+      "purpose": "internal",
+      "ai": "feature",
+      "risk": "medium",
+      "sanction": "unsanctioned",
+      "kind": "activity",
+      "confidence": "high",
+      "observed_at": "2026-12-10T12:00:00Z",
+      "window_start": "2026-12-01T00:00:00Z",
+      "window_end": "2026-12-08T00:00:00Z",
+      "last_activity": "2026-12-07T14:21:00Z",
+      "metric": "active_users",
+      "unit": "users",
+      "value": 12
+    },
+    {
+      "record_id": "report-2",
+      "product_ref": "studio",
+      "tenant_id": "11111111-1111-4111-8111-111111111111",
+      "workspace_id": "studio-east",
+      "ownership": "customer",
+      "purpose": "internal",
+      "ai": "feature",
+      "risk": "medium",
+      "sanction": "unsanctioned",
+      "kind": "activity",
+      "confidence": "high",
+      "observed_at": "2026-12-10T12:00:00Z",
+      "window_start": "2026-12-04T00:00:00Z",
+      "window_end": "2026-12-10T00:00:00Z",
+      "last_activity": "2026-12-07T14:21:00Z",
+      "metric": "active_users",
+      "unit": "users",
+      "value": 10
+    },
+    {
+      "record_id": "network-1",
+      "product_ref": "studio",
+      "tenant_id": "11111111-1111-4111-8111-111111111111",
+      "workspace_id": "studio-east",
+      "ownership": "customer",
+      "purpose": "customer",
+      "ai": "feature",
+      "kind": "network",
+      "device_ref": "pc-a",
+      "observed_at": "2026-12-10T12:00:00Z"
+    },
+    {
+      "record_id": "install-1",
+      "product_ref": "studio-client",
+      "delivery": "installed",
+      "kind": "installation",
+      "device_ref": "pc-a",
+      "observed_at": "2026-12-10T12:00:00Z"
+    }
+  ]
+}

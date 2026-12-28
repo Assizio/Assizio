@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block title %}Delete {{ asset.asset_tag }} &middot; {{ branding.product_name }}{% endblock %}
+{% block crumb_tail %}<li class="path__step path__record"><a href="/assets/{{ asset.id }}">{{ asset.asset_tag }}</a></li><li class="path__step path__record path__step--last"><span aria-current="page">Delete</span></li>{% endblock %}
+{% block content %}
+{# DDR-013: Delete asset is the destructive item in the asset header's More menu and opens this confirmation page. #}
+{% call page_head("Delete " ~ asset.asset_tag, "The audit log keeps the history, but the asset cannot be restored.") %}
+    <a class="btn secondary" href="/assets/{{ asset.id }}">Cancel</a>
+  {% endcall %}
+
+{% if error %}
+<div class="errors" role="alert"><p>{{ error }}</p></div>
+{% endif %}
+
+<div class="card">
+  <h2>{{ asset.name }}</h2>
+  <p class="help">Only disposed or retired assets can be deleted without the force option.</p>
+  <form method="post" action="/assets/{{ asset.id }}/delete" data-confirm="Delete {{ asset.asset_tag }} permanently? The audit log keeps the history, but the asset cannot be restored.">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-grid">
+      <div>
+        <label for="force">Force delete</label>
+        <input type="checkbox" id="force" name="force" value="1">
+      </div>
+    </div>
+    <p><button type="submit" class="btn danger">Delete asset</button></p>
+  </form>
+</div>
+{% endblock %}

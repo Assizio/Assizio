@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, empty_state with context %}
+{% block title %}{{ "Tags and limits" if rules_template else "Tags" }} &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% if rules_template %}
+{{ page_head("Tags and limits", purpose="Tags you can put on assets, and rules that add a tag to every asset a filter matches. Limit a person or a team to some tags on their own page. A tag limit narrows which assets a person sees, and the records that belong to an asset; people, suppliers, contracts and locations follow the person's role instead.") }}
+{% else %}
+{{ page_head("Tags", purpose="Tags you can put on assets, to group them and find them again. Tick them on an asset's own form.") }}
+{% endif %}
+
+<div class="card">
+  <h2>Tags</h2>
+  <form method="post" action="/admin/tags/new" class="filters">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="search">
+      <label for="new-tag">New tag</label>
+      <input type="text" id="new-tag" name="name" maxlength="100" required>
+    </div>
+    <button type="submit" class="btn">Add tag</button>
+  </form>
+
+  {% if tags %}
+  <div class="table-wrap">
+    <table class="list">
+      <thead>
+        <tr>
+          <th scope="col">Tag</th>
+          <th scope="col">On assets</th>
+          <th scope="col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for t in tags %}
+        {% set count = counts.get(t.id, {}) %}
+        <tr>
+          <td>{{ t.name }}</td>
+          <td>{{ count.get('hand', 0) }}{% if rules_template or rule_tag_ids %} by hand, {{ count.get('rule', 0) }} by rules{% endif %}</td>
+          <td>
+            <div class="cell-forms">
+              <form method="post" action="/admin/tags/{{ t.id }}/rename" class="cell-forms tag-rename">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <label class="visually-hidden" for="rename-{{ t.id }}">New name for {{ t.name }}</label>
+                <input type="text" id="rename-{{ t.id }}" name="name" value="{{ t.name }}" maxlength="100" required>
+                <button type="submit" class="btn secondary small" aria-label="Rename {{ t.name }}">Rename</button>
+              </form>
+              {% if t.id in rule_tag_ids %}
+              <span class="help">Used by a rule</span>
+              {% else %}
+              <form method="post" action="/admin/tags/{{ t.id }}/delete" data-confirm="Delete the tag {{ t.name }}? It comes off every asset.">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="btn danger small" aria-label="Delete {{ t.name }}">Delete</button>
+              </form>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  {{ empty_state("No tags yet", "Add the first tag above.") }}
+  {% endif %}
+</div>
+
+{% if rules_template %}{% include rules_template %}{% endif %}
+{% endblock %}

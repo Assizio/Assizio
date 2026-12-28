@@ -1,0 +1,254 @@
+{# #628: everything recorded about the asset, grouped as before, as one ruled sheet in the Overview's rail (both layouts): a
+   tinted heading row per group. The wide Source freshness table is drawn by the Overview's main column. #}
+{% set hidden = hidden_fields(asset.category) %}
+{% set details = (asset.attributes or {}).get('details') or {} %}
+{% from "_data_macros.html" import field_provenance, timestamp_cell with context %}
+
+<section class="card rec-card rec-sheet" data-panel-summary aria-labelledby="rail-details">
+  <div class="rec-card__head"><h2 id="rail-details">Details</h2>{% if can("assets", "edit") and not asset.merged_into_asset_id %}<a href="/assets/{{ asset.id }}/edit">Edit<span class="visually-hidden"> details</span></a>{% endif %}</div>
+  {#- The edit form's groups have no ids to link to, so the card has one Edit link. -#}
+  <h3 class="rec-sec">Identity</h3>
+  <dl class="facts rec-facts">
+    <dt>Tag</dt>
+    <dd>{{ asset.asset_tag }}</dd>
+    <dt>Name</dt>
+    <dd>{{ asset.name }}</dd>
+    <dt>Category</dt>
+    <dd>
+      {{ category_registry.label(asset.category) }}
+      {% if asset.subtype %}&middot; {{ asset.subtype }}{% endif %}
+    </dd>
+    {% if company_name %}
+    <dt>Company</dt>
+    <dd>{{ company_name }}</dd>
+    {% endif %}
+    <dt>Description</dt>
+    <dd>{{ asset.description or "Not set" }}</dd>
+  </dl>
+
+{% if details %}
+<h3 class="rec-sec">Type details</h3>
+  <dl class="facts rec-facts">
+    {% for key, label, kind, options, help in CATEGORY_DETAIL_FIELDS.get(asset.category, []) %}
+    {% if details.get(key) %}
+    <dt>{{ label }}</dt>
+    <dd>
+      {% if kind == 'select' and options %}
+      {% set display_value = details[key] %}
+      {% for opt_value, opt_label in options.items() %}
+      {% if opt_value == details[key] %}{% set display_value = opt_label %}{% endif %}
+      {% endfor %}
+      {{ display_value }}
+      {% elif kind == 'url' %}
+      <a href="{{ details[key] }}">{{ details[key] }}</a>
+      {% else %}
+      {{ details[key] }}
+      {% endif %}
+    </dd>
+    {% endif %}
+    {% endfor %}
+  </dl>
+{% endif %}
+
+{% if custom_rows %}
+<h3 class="rec-sec">Additional fields</h3>
+  <dl class="facts rec-facts">
+    {% for row in custom_rows %}
+    <dt>{{ row.label }}</dt>
+    <dd{% if row.multiline %} class="multiline"{% endif %}>
+      {% if row.url %}
+      <a href="{{ row.url }}" rel="noopener noreferrer">{{ row.url }}</a>
+      {% elif row.text %}
+      {{ row.text }}
+      {% else %}
+      Not set
+      {% endif %}
+    </dd>
+    {% endfor %}
+  </dl>
+{% endif %}
+
+<h3 class="rec-sec">Ownership</h3>
+  <dl class="facts rec-facts">
+    <dt>Owner</dt>
+    <dd>
+      {% if asset.owner_id %}
+        {{ asset.owner.display_name }}
+      {% elif asset.owner_group %}
+        {{ asset.owner_group }}
+      {% else %}
+        <span class="badge warn">No owner</span>
+      {% endif %}
+      {{ field_provenance(field_provenance_map, "owner") }}
+    </dd>
+    <dt>Owner group</dt>
+    <dd>{{ asset.owner_group or "Not set" }}{{ field_provenance(field_provenance_map, "owner_group") }}</dd>
+    <dt>Custodian</dt>
+    <dd>{{ asset.custodian.display_name if asset.custodian_id else "Not set" }}</dd>
+    {% if 'assigned_user_id' not in hidden %}
+    <dt>{{ field_label(asset.category, 'assigned_user_id', 'Assigned user') }}</dt>
+    <dd>{{ asset.assigned_user.display_name if asset.assigned_user_id else "Not set" }}</dd>
+    {% endif %}
+    <dt>Department</dt>
+    <dd>{{ asset.department or "Not set" }}{{ field_provenance(field_provenance_map, "department") }}</dd>
+    <dt>Contains personal data</dt>
+    <dd>{{ "Yes" if asset.contains_personal_data else "No" }}</dd>
+    {% if checkout_open %}
+    <dt>Checked out to</dt>
+    <dd>{{ checkout_open.recipient_name }}<div class="help">Since {{ checkout_open.checked_out_at | date }}</div></dd>
+    {% endif %}
+  </dl>
+
+<h3 class="rec-sec">Classification</h3>
+  <dl class="facts rec-facts">
+    <dt>Classification</dt>
+    <dd>{{ asset.classification or "Not set" }}</dd>
+    <dt>Criticality</dt>
+    <dd>{{ RATING_LABELS.get(asset.criticality) or "Not rated" }}</dd>
+    <dt>Confidentiality</dt>
+    <dd>{{ RATING_LABELS.get(asset.confidentiality) or "Not rated" }}</dd>
+    <dt>Integrity</dt>
+    <dd>{{ RATING_LABELS.get(asset.integrity) or "Not rated" }}</dd>
+    <dt>Availability</dt>
+    <dd>{{ RATING_LABELS.get(asset.availability) or "Not rated" }}</dd>
+  </dl>
+
+<h3 class="rec-sec">Lifecycle and dates</h3>
+  <dl class="facts rec-facts">
+    <dt>Stage</dt>
+    <dd>
+      <span class="badge {{ stage_tones.get(asset.lifecycle_stage, 'muted') }}">
+        {{ LIFECYCLE_STAGES.get(asset.lifecycle_stage, asset.lifecycle_stage) }}
+      </span>
+    </dd>
+    {% if 'location_id' not in hidden %}
+    <dt>{{ field_label(asset.category, 'location_id', 'Location') }}</dt>
+    <dd>{{ asset.location.name if asset.location_id else "Not set" }}{{ field_provenance(field_provenance_map, "location_id") }}</dd>
+    {% endif %}
+    {% if 'supplier_id' not in hidden %}
+    <dt>{{ field_label(asset.category, 'supplier_id', 'Supplier') }}</dt>
+    <dd>
+      {% if asset.supplier_id and can("suppliers") %}<a href="/suppliers/{{ asset.supplier_id }}">{{ asset.supplier.name }}</a>
+      {% elif asset.supplier_id %}{{ asset.supplier.name }}{% else %}Not set{% endif %}
+    </dd>
+    {% endif %}
+    {% if 'purchase_date' not in hidden and 'purchase_cost' not in hidden %}
+    <dt>Purchased</dt>
+    <dd>
+      {{ (asset.purchase_date | date) or "Not set" }}
+      {% if asset.purchase_cost is not none %}&middot; {{ asset.purchase_cost }} {{ asset.currency or '' }}{% endif %}
+    </dd>
+    {% endif %}
+    {% if 'purchase_order' not in hidden %}
+    <dt>Purchase order</dt>
+    <dd>{{ asset.purchase_order or "Not set" }}</dd>
+    {% endif %}
+    {% if 'deployed_date' not in hidden %}
+    <dt>{{ field_label(asset.category, 'deployed_date', 'Deployed') }}</dt>
+    <dd>{{ (asset.deployed_date | date) or "Not set" }}</dd>
+    {% endif %}
+    {% if 'warranty_start' not in hidden and 'warranty_end' not in hidden %}
+    {% set warranty_badge = expiry_badge(asset.warranty_end) %}
+    <dt>Warranty</dt>
+    <dd>
+      {#- #628 recheck: a missing value is plain "Not set"; the chip is for an expiry state only. #}
+      {%- if asset.warranty_end %}
+      {% if asset.warranty_start %}{{ asset.warranty_start | date }} to {% endif %}{{ asset.warranty_end | date }}
+      <span class="badge {{ warranty_badge.tone }}">{{ warranty_badge.text }}</span>
+      {%- elif asset.warranty_start %}From {{ asset.warranty_start | date }}{% else %}Not set{% endif %}
+      {{ field_provenance(field_provenance_map, "warranty_end") }}
+    </dd>
+    {% if warranty_lookup %}{% include "_warranty_lookup.html" %}{% endif %}
+    {% endif %}
+    {% if 'support_end' not in hidden %}
+    {% set support_badge = expiry_badge(asset.support_end) %}
+    <dt>{{ field_label(asset.category, 'support_end', 'Support ends') }}</dt>
+    <dd>{% if asset.support_end %}{{ asset.support_end | date }} <span class="badge {{ support_badge.tone }}">{{ support_badge.text }}</span>{% else %}Not set{% endif %}</dd>
+    {% endif %}
+    {% if 'end_of_life' not in hidden %}
+    {% set eol_badge = expiry_badge(asset.end_of_life) %}
+    <dt>{{ field_label(asset.category, 'end_of_life', 'End of life') }}</dt>
+    <dd>{% if asset.end_of_life %}{{ asset.end_of_life | date }} <span class="badge {{ eol_badge.tone }}">{{ eol_badge.text }}</span>{% else %}Not set{% endif %}</dd>
+    {% endif %}
+    {% set review_badge = expiry_badge(asset.next_review) %}
+    <dt>Next review</dt>
+    <dd>{% if asset.next_review %}{{ asset.next_review | date }} <span class="badge {{ review_badge.tone }}">{{ review_badge.text }}</span>{% else %}Not set{% endif %}</dd>
+    <dt>Last reviewed</dt>
+    <dd>{{ (asset.last_reviewed | date) or "Never" }}</dd>
+    {% if 'disposal_date' not in hidden and 'disposal_method' not in hidden %}
+    <dt>{{ field_label(asset.category, 'disposal_date', 'Disposed') }}</dt>
+    <dd>
+      {{ (asset.disposal_date | date) or ("" if asset.disposal_method else "Not set") }}
+      {% if asset.disposal_method %}({{ DISPOSAL_METHODS.get(asset.disposal_method, asset.disposal_method) }}){% endif %}
+    </dd>
+    {% endif %}
+    {% if 'disposal_method' not in hidden %}
+    {% if asset.sanitisation_level %}<dt>Sanitisation level</dt><dd>{{ SANITISATION_LEVELS.get(asset.sanitisation_level, asset.sanitisation_level) }}</dd>{% endif %}
+    {% if asset.disposal_performed_by %}<dt>Disposal done by</dt><dd>{{ asset.disposal_performed_by }}</dd>{% endif %}
+    {% if asset.disposal_destination %}<dt>Disposal destination</dt><dd>{{ asset.disposal_destination }}</dd>{% endif %}
+    {% if asset.disposal_carrier %}<dt>Disposal carrier</dt><dd>{{ asset.disposal_carrier }}</dd>{% endif %}
+    {% if asset.disposal_recycler %}<dt>Disposal recycler</dt><dd>{{ asset.disposal_recycler }}</dd>{% endif %}
+    {% endif %}
+  </dl>
+
+<h3 class="rec-sec">Identifiers</h3>
+  <dl class="facts rec-facts">
+    {% if 'serial_number' not in hidden %}
+    <dt>{{ field_label(asset.category, 'serial_number', 'Serial number') }}</dt>
+    <dd>{{ asset.serial_number or "Not set" }}{{ field_provenance(field_provenance_map, "serial_number") }}</dd>
+    {% endif %}
+    {% if 'hostname' not in hidden %}
+    <dt>{{ field_label(asset.category, 'hostname', 'Hostname') }}</dt>
+    <dd>{{ asset.hostname or "Not set" }}{{ field_provenance(field_provenance_map, "hostname") }}</dd>
+    {% endif %}
+    {% if 'entra_device_id' not in hidden %}
+    <dt>{{ field_label(asset.category, 'entra_device_id', 'Entra device ID') }}</dt>
+    <dd>{{ asset.entra_device_id or "Not set" }}</dd>
+    {% endif %}
+    {% if 'mac_addresses' not in hidden %}
+    <dt>{{ field_label(asset.category, 'mac_addresses', 'MAC addresses') }}</dt>
+    <dd>{% if asset.mac_addresses %}{{ asset.mac_addresses | join(", ") }}{% else %}Not set{% endif %}{{ field_provenance(field_provenance_map, "mac_addresses") }}</dd>
+    {% endif %}
+    {% if 'ip_addresses' not in hidden %}
+    <dt>{{ field_label(asset.category, 'ip_addresses', 'IP addresses') }}</dt>
+    <dd>{% if asset.ip_addresses %}{{ asset.ip_addresses | join(", ") }}{% else %}Not set{% endif %}{{ field_provenance(field_provenance_map, "ip_addresses") }}</dd>
+    {% endif %}
+    {% if 'manufacturer' not in hidden %}
+    <dt>{{ field_label(asset.category, 'manufacturer', 'Manufacturer') }}</dt>
+    <dd>{{ asset.manufacturer or "Not set" }}{{ field_provenance(field_provenance_map, "manufacturer") }}</dd>
+    {% endif %}
+    {% if 'model' not in hidden %}
+    <dt>{{ field_label(asset.category, 'model', 'Model') }}</dt>
+    <dd>{{ asset.model or "Not set" }}{{ field_provenance(field_provenance_map, "model") }}</dd>
+    {% endif %}
+    {% if 'os_name' not in hidden or 'os_version' not in hidden %}
+    <dt>{{ field_label(asset.category, 'os_name', 'Operating system') }}</dt>
+    <dd>
+      {% if asset.os_name %}{{ asset.os_name }}{% if asset.os_version %} {{ asset.os_version }}{% endif %}{% else %}Not set{% endif %}
+      {{ field_provenance(field_provenance_map, "os_name") }}
+    </dd>
+    {% endif %}
+    <dt>Tags</dt>
+    <dd>{% if asset.tags %}{{ asset.tags | join(", ") }}{% else %}Not set{% endif %}
+      {% for row in rule_tags %}
+      <div class="help">{{ row.tag }} added by the rule {{ row.rule }}</div>
+      {% endfor %}
+    </dd>
+  </dl>
+
+<h3 class="rec-sec">Provenance</h3>
+  <dl class="facts rec-facts">
+    <dt>Source</dt>
+    <dd>{{ asset.source }}</dd>
+    <dt>Discovered</dt>
+    <dd>{{ "Yes" if asset.discovered else "No" }}</dd>
+    <dt>Last seen</dt>
+    <dd>{{ timestamp_cell(asset.last_seen) }}</dd>
+    <dt>Seen by</dt>
+    <dd>{{ tool_rows | selectattr("sighting.seen") | map(attribute="sighting.label") | list | join(", ") or "No connected tool" }}</dd>
+    <dt>Created</dt>
+    <dd>{{ timestamp_cell(asset.created_at) }}</dd>
+    <dt>Updated</dt>
+    <dd>{{ timestamp_cell(asset.updated_at) }}</dd>
+  </dl>
+</section>

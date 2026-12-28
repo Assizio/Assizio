@@ -1,0 +1,28 @@
+{% if scope.allowed() %}
+<form method="get" action="{{ request.url.path }}" class="card">
+  <fieldset>
+    <legend>Software portfolio</legend>
+    <p class="form-purpose">Decisions apply to the selected company, use context and delivery type. Supplier reviews are shared.</p>
+    {% if tab is defined %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}
+    {% if q %}<input type="hidden" name="q" value="{{ q }}">{% endif %}
+    {% for k in ("expr", "columns") if request.query_params.get(k) %}<input type="hidden" name="{{ k }}" value="{{ request.query_params.get(k) }}">{% endfor %}
+    <div class="form-grid">
+      <div>
+        <label for="portfolio-company">Company</label>
+        <select name="company_id" id="portfolio-company">
+          {% for c in companies %}<option value="{{ c.id }}"{% if c.id == scope.company %} selected{% endif %}>{{ c.name }}</option>{% endfor %}
+        </select>
+      </div>
+      {% for name, label, values, current in [("context", "Use context", policy.CONTEXTS, context), ("delivery", "Delivery type", policy.DELIVERIES, delivery)] %}
+      <div>
+        <label for="portfolio-{{ name }}">{{ label }}</label>
+        <select name="{{ name }}" id="portfolio-{{ name }}">
+          {% for key, text in values.items() %}<option value="{{ key }}"{% if key == current %} selected{% endif %}>{{ text }}</option>{% endfor %}
+        </select>
+      </div>
+      {% endfor %}
+      <div class="actions"><button class="btn secondary" type="submit">Show portfolio</button></div>
+    </div>
+  </fieldset>
+</form>
+{% endif %}

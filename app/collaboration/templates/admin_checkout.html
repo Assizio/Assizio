@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% from "_settings_summary.html" import settings_panel, setting_row %}
+{% from "_page_intro.html" import page_intro %}
+{% block title %}Device check-out &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{# DDR-017: read first. The saved terms and reminder as facts with Change to its edit page. #}
+{{ page_head("Device check-out", purpose="The terms people accept when they take a device on My items.") }}
+
+{% call page_intro("How check-out works", "Where devices are checked out and where the record is") %}
+  <p>Editors check devices out and record their returns on the asset's Check-out tab. The terms are shown to people when they accept a device on <a href="/my-assets">My items</a>. The record of every check-out is on the {% if module_on("checkouts") %}<a href="/reports/checkouts">Device check-outs</a>{% else %}Device check-outs{% endif %} report.</p>
+{% endcall %}
+
+{% call settings_panel("checkout-terms", "Terms and reminders", "/admin/checkout/edit", "Change check-out settings") %}
+  {{ setting_row("Terms and conditions", terms, multiline=True) }}
+  {{ setting_row("Ask recipients to accept by default", "On" if acceptance_default else "Off") }}
+  {{ setting_row("Reminder before the return date", (reminder_days ~ (" day" if reminder_days == 1 else " days") ~ " before") if reminder_days is not none and reminder_days != "" else "") }}
+  {{ setting_row("Saved versions of the terms", versions.count ~ " (newest: " ~ ((versions.newest | date) or "never") ~ ")") }}
+{% endcall %}
+{% endblock %}

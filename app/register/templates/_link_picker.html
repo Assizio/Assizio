@@ -1,0 +1,11 @@
+<form method="get" class="filters" action="#link-search" id="link-search">
+  {% if tab == "relationships" %}<input type="hidden" name="tab" value="relationships">{% endif %}
+  <div class="search">
+    <label for="pick-q">{{ "Search by name or email" if team else "Search by asset ID, name, serial number or host name" }}</label>
+    <input id="pick-q" name="pick_q" type="search" value="{{ pick_q }}" maxlength="{{ 254 if team else 300 }}">
+  </div>
+  <button class="btn secondary" type="submit">Search</button>
+  {% if pick_page and pick_page > 1 %}<button class="btn secondary" name="pick_page" value="{{ pick_page - 1 }}">Previous matches</button>{% endif %}
+  {% if pick_more %}<button class="btn secondary" name="pick_page" value="{{ pick_page + 1 }}">Next matches</button>{% endif %}
+</form>
+{% if not candidates %}<p class="help">No available matches. Try another search.</p>{% endif %}

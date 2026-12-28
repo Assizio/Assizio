@@ -1,0 +1,128 @@
+{# DDR-025: the pieces both asset Overview layouts share. Import with context: they read the asset page's context. #}
+
+{# The sentences under the title (Summary): parts from services/asset_overview.summary; people link when allowed. #}
+{# @component
+when_to_use: The asset Overview's two plain sentences under the title (Summary layout).
+not_for: Any other record header or a verdict.
+canonical_example: {{ summary_text(overview_summary) }}
+#}{% macro summary_text(sentences) -%}
+<p class="ov-summary">
+  {%- for parts in sentences %}{% for part in parts %}{% if part.person_id and can("people") %}<a href="/people/{{ part.person_id }}">{{ part.text }}</a>{% else %}{{ part.text }}{% endif %}{% endfor %}{% if not loop.last %} {% endif %}{% endfor -%}
+</p>
+{%- endmacro %}
+
+{# Needs attention (Summary) or What needs doing (Timeline): problems, then warnings, each with one action. #}
+{# @component
+when_to_use: The asset Overview's list of what needs doing, one action per row.
+not_for: Warnings outside the asset Overview.
+canonical_example: {{ attention_panel(attention, "Needs attention") }}
+#}{% macro attention_panel(rows, heading) -%}
+{%- set problems = rows | selectattr("tone", "equalto", "bad") | list %}
+{%- set warnings = rows | selectattr("tone", "equalto", "warn") | list %}
+<section class="card attn{% if problems %} attn--bad{% elif warnings %} attn--warn{% else %} attn--ok{% endif %}" aria-labelledby="attn-title" data-panel-summary>
+  <div class="attn__head">
+    <h2 id="attn-title">{{ heading }}</h2>
+    {%- if problems %}<span class="badge bad">{{ problems | length }} {{ "problem" if problems | length == 1 else "problems" }}</span>{% endif %}
+    {%- if warnings %}<span class="badge warn">{{ warnings | length }} {{ "warning" if warnings | length == 1 else "warnings" }}</span>{% endif %}
+  </div>
+  {%- if rows %}
+  <ul class="attn__list">
+    {%- for row in rows %}
+    <li class="attn__row">
+      <span class="badge {{ row.tone }}">{{ "Problem" if row.tone == "bad" else "Warning" }}</span>
+      <span class="attn__text">{{ row.text }}</span>
+      {%- if row.href %}<a class="btn secondary small attn__act" href="{{ row.href }}">{{ row.action }}</a>{% endif %}
+    </li>
+    {%- endfor %}
+  </ul>
+  {%- else %}
+  <p class="attn__ok">{{ "Nothing needs doing." if heading == "What needs doing" else "Nothing needs attention." }}</p>
+  {%- endif %}
+</section>
+{%- endmacro %}
+
+{# The Layout switch at the end of the tab row: two ordinary links; the server remembers the choice. #}
+{# @component
+when_to_use: The asset Overview's Summary or Timeline switch in the tab row.
+not_for: Theme, density or any other preference.
+canonical_example: {{ layout_switch(asset_layout) }}
+#}{% macro layout_switch(current) -%}
+<nav class="layout-switch" aria-label="Overview layout">
+  <span class="layout-switch__label" aria-hidden="true">Layout</span>
+  <span class="layout-switch__seg">
+    {%- for key, label, icon in (("summary", "Summary", "i-layers"), ("timeline", "Timeline", "i-clock")) %}
+    <a href="/assets/{{ asset.id }}?tab=overview&amp;layout={{ key }}"{% if current == key %} aria-current="true"{% endif %}><svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#{{ icon }}"></use></svg>{{ label }}</a>
+    {%- endfor %}
+  </span>
+</nav>
+{%- endmacro %}
+
+{# The life line: events evenly spaced, each gap labelled with its length. `compact` draws only the line (a tile)
+   and the dated list beneath it carries the meaning. #}
+{# @component
+when_to_use: An asset's life as dated stops on a line, full or compact.
+not_for: Charts of numbers or any other timeline.
+canonical_example: {{ life_line(life_events, compact=True) }}
+#}{% macro life_line(events, compact=False) -%}
+{%- if compact %}
+<ol class="lifeline lifeline--compact" aria-hidden="true">
+  {%- for e in events %}
+  <li class="lifeline__ev lifeline__ev--{{ e.tone }}{% if e.span %} lifeline__ev--to-{{ e.span }}{% endif %}"><span class="lifeline__mark"></span>{% if e.gap %}<span class="lifeline__gap">{{ e.gap }}</span>{% endif %}</li>
+  {%- endfor %}
+</ol>
+<ul class="lifelist">
+  {%- for e in events %}
+  <li class="lifelist__ev lifelist__ev--{{ e.tone }}"><span class="lifelist__mark" aria-hidden="true"></span><b>{{ e.label }}</b> {{ e.when | date if e.when else e.note }}</li>
+  {%- endfor %}
+</ul>
+{%- else %}
+<ol class="lifeline" aria-label="Life of {{ asset.name }}, oldest first">
+  {%- for e in events %}
+  {%- set next = loop.nextitem %}
+  <li class="lifeline__ev lifeline__ev--{{ e.tone }}{% if e.span %} lifeline__ev--to-{{ e.span }}{% endif %}">
+    <span class="lifeline__mark" aria-hidden="true"></span>
+    {%- if e.gap %}<span class="lifeline__gap" aria-hidden="true">{{ e.gap }}</span>{% endif %}
+    <span class="lifeline__text">
+      <span class="lifeline__name">{{ e.label }}</span>
+      <span class="lifeline__date">{{ e.when | date if e.when else e.note }}</span>
+      {%- if e.when and e.note and e.tone != "today" %}<span class="lifeline__note">{{ e.note }}</span>{% endif %}
+      {%- if e.tone == "open" and can("assets", "edit") %}<a href="/assets/{{ asset.id }}/edit">Set a date</a>{% endif %}
+      {%- if next %}<span class="visually-hidden">; {{ e.gap }} until {{ next.label | lower }}</span>{% endif %}
+    </span>
+  </li>
+  {%- endfor %}
+</ol>
+{%- endif %}
+{%- endmacro %}
+
+{# ---- The answer both layouts give: is it protected? The other facts are the Overview's rail (_asset_overview_fields.html). ---- #}
+
+{# @component
+when_to_use: The asset Overview's Is it protected? answer: tools, vulnerabilities, software.
+not_for: Coverage reports.
+canonical_example: {{ protection_body() }}
+#}{% macro protection_body() -%}
+{%- set expected = tool_rows | selectattr("counts") | list %}
+{%- set seen = expected | selectattr("sighting.state", "equalto", "seen") | list %}
+{%- set vt = security_summary.get("tenable") %}
+{%- set vd = security_summary.get("defender") %}
+{%- set seen_any = tool_rows | selectattr("sighting.state", "equalto", "seen") | list %}
+<p class="ov-answer">{% if not expected and not_a_device %}Device tools do not apply{% elif not expected %}No tools connected{% else %}Seen by {{ seen | length }} of {{ expected | length }} {{ "tool" if expected | length == 1 else "tools" }}{% endif %}</p>
+{%- if tool_rows and (seen_any or not not_a_device) %}
+<ul class="ov-tools">
+  {%- for row in tool_rows if row.enabled or row.sighting.records %}
+  {%- set s = row.sighting %}
+  <li><span class="tool{{ {'seen': '', 'not_recent': ' is-missing'}.get(s.state, ' is-off') }}" aria-hidden="true">{{ tool_letters.get(s.kind, s.label[:1]) }}</span>{{ s.label }}{% if not row.enabled %} (switched off){% endif %} {% if not row.expected and s.state != "seen" %}<span class="badge muted">Not expected</span>{% else %}<span class="badge {{ {'seen': 'ok', 'not_recent': 'warn', 'retired': 'muted', 'never': 'warn' if row.enabled else 'muted'}.get(s.state, 'muted') }}">{{ s.state_label }}</span>{% endif %}</li>
+  {%- endfor %}
+</ul>
+{%- endif %}
+{%- if vt %}
+<p class="ov-line">Vulnerabilities (Tenable)
+  {%- if (vt.counts.critical or 0) > 0 %} <span class="badge bad">Critical {{ vt.counts.critical }}</span>{% endif %}
+  {%- if (vt.counts.high or 0) > 0 %} <span class="badge warn">High {{ vt.counts.high }}</span>{% endif %}
+  {%- if not (vt.counts.critical or 0) and not (vt.counts.high or 0) %} <span class="badge ok">None critical or high</span>{% endif %}</p>
+{%- endif %}
+{%- if vd %}
+<p class="ov-line">Installed software past end of support {% if (vd.counts.eos or 0) > 0 %}<span class="badge warn">{{ vd.counts.eos }} past</span>{% else %}<span class="badge ok">None past</span>{% endif %}</p>
+{%- endif %}
+{%- endmacro %}

@@ -1,0 +1,69 @@
+{% from "_macros.html" import empty_note with context %}
+{# The Moves card on the asset page (3.13.0, #206). Needs moves_card (app/register/services/moves.py card_context).
+   #903: like the Moves list, it names people only to someone who may view them. #}
+{% if moves_card and not (moves_card.open or moves_card.history) and moves_card.can_move %}
+<div class="card" id="moves">
+  <h2>Moves and repairs</h2>
+  {{ empty_note("This asset has not been moved.", "/assets/" ~ asset.id ~ "/move", "Move this asset") }}
+</div>
+{% elif moves_card and (moves_card.open or moves_card.history or moves_card.can_move) %}
+<div class="card" id="moves">
+  <h2>Moves</h2>
+  {% if moves_card.open %}
+  {% set m = moves_card.open %}
+  <p><span class="badge info">In transit</span> since {{ m.moved_on | date }}{% if can("people") %}, sent by {{ m.moved_by }}{% endif %}.</p>
+  <dl class="facts">
+    {% if m.from_location_id != m.to_location_id %}
+    <dt>Location</dt>
+    <dd>{{ m.from_location_name or "None" }} to {{ m.to_location_name or "None" }}</dd>
+    {% endif %}
+    {% if m.from_user_id != m.to_user_id and can("people") %}
+    <dt>Person</dt>
+    <dd>{{ m.from_user_name or "None" }} to {{ m.to_user_name or "None" }}</dd>
+    {% endif %}
+    {% if m.reason %}
+    <dt>Reason</dt>
+    <dd>{{ m.reason }}</dd>
+    {% endif %}
+  </dl>
+  {% if moves_card.can_confirm %}
+  <form method="post" action="/moves/{{ m.id }}/receive" data-confirm="Confirm that this asset has arrived?">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <p class="actions"><button type="submit" class="btn secondary">Confirm receipt</button></p>
+  </form>
+  {% endif %}
+  {% elif moves_card.can_move %}
+  <p class="actions"><a class="btn secondary" href="/assets/{{ asset.id }}/move">Move this asset</a></p>
+  {% endif %}
+  {% if moves_card.history %}
+  <div class="table-wrap">
+    <table class="list">
+      <thead>
+        <tr>
+          <th scope="col">Date</th>
+          <th scope="col">Location</th>
+          {% if can("people") %}<th scope="col">Person</th>{% endif %}
+          <th scope="col">Status</th>
+          <th scope="col">Reason</th>
+          {% if can("people") %}<th scope="col">By</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for m in moves_card.history %}
+        <tr>
+          <td>{{ m.moved_on | date }}</td>
+          <td>{% if m.from_location_id != m.to_location_id %}{{ m.from_location_name or "None" }} to {{ m.to_location_name or "None" }}{% else %}Unchanged{% endif %}</td>
+          {% if can("people") %}<td>{% if m.from_user_id != m.to_user_id %}{{ m.from_user_name or "None" }} to {{ m.to_user_name or "None" }}{% else %}Unchanged{% endif %}</td>{% endif %}
+          <td>{% if m.status == "received" %}Received {{ m.received_at | date }}{% if can("people") %} by {{ m.received_by }}{% endif %}{% else %}Done{% endif %}</td>
+          <td>{{ m.reason or "None" }}</td>
+          {% if can("people") %}<td>{{ m.moved_by }}</td>{% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% elif not moves_card.open %}
+  {{ empty_note("This asset has not been moved.") }}
+  {% endif %}
+</div>
+{% endif %}

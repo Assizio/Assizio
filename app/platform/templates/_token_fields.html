@@ -1,0 +1,29 @@
+{# 3.13.0 (#540): the permissions and the lifetime, shared by the API tokens page and a service account's page.
+   Needs: scopes, scope_help, values, lifetime_choices, default_lifetime, max_lifetime, id_prefix. #}
+<div>
+  <label for="{{ id_prefix }}-lifetime">Lasts for</label>
+  <select id="{{ id_prefix }}-lifetime" name="lifetime" aria-describedby="{{ id_prefix }}-lifetime-help">
+    {% set chosen = values.get('lifetime') or default_lifetime|string %}
+    {% for days in lifetime_choices %}
+    <option value="{{ days }}"{% if chosen == days|string %} selected{% endif %}>{{ days }} days{% if days == default_lifetime %} (standard){% endif %}</option>
+    {% endfor %}
+  </select>
+  <span class="help" id="{{ id_prefix }}-lifetime-help">Every token expires. {{ max_lifetime }} days is the longest.</span>
+</div>
+<div>
+  <label for="{{ id_prefix }}-expires-on">Or expires on</label>
+  <input type="date" id="{{ id_prefix }}-expires-on" name="expires_on" value="{{ values.get('expires_on', '') }}">
+  <span class="help">A date within {{ max_lifetime }} days. When set, it replaces the choice above.</span>
+</div>
+<fieldset class="perm-list">
+  <legend>Permissions</legend>
+  {% for key, label in scopes.items() %}
+  <label class="perm-list__item" for="{{ id_prefix }}-scope-{{ loop.index }}">
+    <input type="checkbox" id="{{ id_prefix }}-scope-{{ loop.index }}" aria-describedby="{{ id_prefix }}-scope-{{ loop.index }}-help" name="scope_{{ key }}" value="on"{% if (values.get('scope_' ~ key) if values else key == 'read') %} checked{% endif %}>
+    <span class="perm-list__text">
+      <span class="perm-list__name">{{ label }}</span>
+      <span class="perm-list__help" id="{{ id_prefix }}-scope-{{ loop.index }}-help">{{ scope_help.get(key, '') }}</span>
+    </span>
+  </label>
+  {% endfor %}
+</fieldset>

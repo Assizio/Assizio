@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, no_matches, list_controls, empty_state with context %}
+{% from "_list_card.html" import card_cells %}
+{% block title %}Repairs &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{{ page_head("Repairs", "Devices sent for repair or replacement, open ones first, with the days they have been out.") }}
+
+{{ list_controls(controls) }}
+<div class="tabs">
+  {% for tab in tabs %}
+  <a href="{{ tab.href }}"{% if tab.current %} class="active" aria-current="page"{% endif %}>{{ tab.label }} ({{ tab.count }})</a>
+  {% endfor %}
+</div>
+
+{% if rows %}
+<div class="card">
+  <div class="table-wrap">
+    <table class="list is-cards">
+      <thead>
+        <tr>
+          {% for column in controls.selected %}
+            {% if column == "asset" %}
+              <th scope="col">Asset</th>
+            {% elif column == "fault" %}
+              <th scope="col">Fault</th>
+            {% elif column == "supplier" %}
+              <th scope="col">Repaired by</th>
+            {% elif column == "rma" %}
+              <th scope="col">RMA</th>
+            {% elif column == "sent_on" %}
+              <th scope="col">Sent</th>
+            {% elif column == "days" %}
+              <th scope="col" class="num">Days out</th>
+            {% elif column == "status" %}
+              <th scope="col">Status</th>
+            {% elif column == "cost" %}
+              <th scope="col">Cost</th>
+            {% endif %}
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          {% for column in controls.selected %}
+            {% if column == "asset" %}
+              <td class="c-title" data-card="title"><a href="/assets/{{ r.asset.id }}" class="tag">{{ r.asset.asset_tag }}</a> &middot; {{ r.asset.name }}</td>
+            {% elif column == "fault" %}
+              <td>{{ r.fault }}</td>
+            {% elif column == "supplier" %}
+              <td>{{ r.supplier.name if r.supplier else (r.repaired_by or "Not set") }}</td>
+            {% elif column == "rma" %}
+              <td>{{ r.rma_reference or "None" }}</td>
+            {% elif column == "sent_on" %}
+              <td>{{ (r.sent_on | date_dense) or "Not sent" }}</td>
+            {% elif column == "days" %}
+              <td class="num">{{ days_out(r, today) }}</td>
+            {% elif column == "status" %}
+              <td>{% if r.closed_at %}<span class="badge ok">{{ outcomes.get(r.outcome, r.outcome) }}</span>{% else %}<span class="badge warn">Open</span>{% endif %}</td>
+            {% elif column == "cost" %}
+              <td>{% if r.cost is not none %}{{ r.cost }} {{ r.currency }}{% else %}None{% endif %}</td>
+            {% endif %}
+          {% endfor %}
+        {#- DDR-018: on a phone the chip shows only while the repair is open; a closed one shows its outcome as a fact. -#}
+        {% set repair_chip %}{% if not r.closed_at %}<span class="badge warn">Open</span>{% endif %}{% endset %}
+        {% set out_days = days_out(r, today) %}
+        {% set repairer = r.supplier.name if r.supplier else r.repaired_by %}
+        {{ card_cells(sub=r.fault, lines=[[("Repaired by " ~ repairer) if repairer else None, ("RMA " ~ r.rma_reference) if r.rma_reference else None], [("Sent " ~ (r.sent_on | date)) if r.sent_on else "Not sent", out_days ~ (" day out" if out_days == 1 else " days out"), outcomes.get(r.outcome, r.outcome) if r.closed_at else None, ("Cost " ~ r.cost ~ " " ~ r.currency) if r.cost is not none else None]], chip=repair_chip | trim) }}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% elif controls.queue_filtered %}
+{{ no_matches("repairs", controls.q | trim, controls.queue_clear) }}
+{% else %}
+{{ empty_state("No repairs", "Open a repair from an asset's page when it goes away to be fixed.") }}
+{% endif %}
+{% include "_queue_pager.html" %}
+{% endblock %}

@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block title %}Backups &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{# #1006: only a register we host is copied by us. On any other the page says what to copy, and lists results only when
+   the server's own scripts have recorded some. #}
+{% if hosted %}
+{{ page_head("Backups", purpose="Your register is hosted in the UK. A copy of it is taken every night and kept off the server for 30 days, with a month-end copy kept for a year. Copies are encrypted before they leave the server and cannot be changed or deleted until they expire. Our support team is told the same morning if a copy is missing or fails.") }}
+{% else %}
+{{ page_head("Backups", purpose="The register does not make copies of itself. Whoever looks after its server does.") }}
+<section class="card">
+  <h2>What to copy</h2>
+  <p class="panel-purpose">Keep a recent copy of each of these away from the server, and test that you can restore them together.</p>
+  <ul>
+    <li>The database, which holds every record and the audit log.</li>
+    <li>The uploaded files, such as your logos.</li>
+    <li>The server's settings, including the encryption key. Keep them in your password vault. Without the key, saved connector and email passwords cannot be read.</li>
+  </ul>
+  <p class="help">The instructions that come with the register give the steps.</p>
+</section>
+{% endif %}
+{% if hosted or recorded %}
+<section class="card">
+  <h2>Latest results</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th scope="col">Copy</th><th scope="col">State</th><th scope="col">Finished</th><th scope="col">Detail</th></tr>
+      </thead>
+      <tbody>
+        {% for item in rows %}
+        <tr>
+          <th scope="row">{{ item.label }}</th>
+          <td><span class="badge {{ item.tone }}">{{ item.state }}</span></td>
+          <td>{{ item.finished | datetime if item.finished else "Not yet" }}</td>
+          <td>{{ item.message }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,85 @@
+{# X3 (docs/NOTES-NOTIFY-SPEC.md X3): the bulk bar of a list. Included inside the list's own <form method="get">, so every
+   button submits the ticked rows (name="ids"). Send, export and tag are POSTs: the CSRF token rides on the button, so
+   the GET selection buttons never carry it. "Update selection" and "Select all N matching" are GET submits that
+   services/selection.select_redirect turns into a plain list address. #}
+{% from "_control_macros.html" import popover_menu %}
+<div class="bulk-bar" role="group" aria-label="Selected records">
+  <input type="hidden" name="kind" value="{{ bulk_select.kind }}">
+  <input type="hidden" name="query" value="{{ bulk_select.query }}">
+  {%- if bulk_select.all_matching %}
+  <input type="hidden" name="all_matching" value="1">
+  {%- endif %}
+  <div class="bulk-bar__select">
+    <label class="bulk-bar__check"><input type="checkbox" name="select_page" value="1" id="select-page"{% if bulk_select.select_page %} checked{% endif %}> Select all on this page</label>
+    <button type="submit" class="btn secondary small" name="select" value="page">Update selection</button>
+    <button type="submit" class="btn secondary small" name="all_matching" value="1">Select all {{ bulk_select.matching | thousands }} matching</button>
+  </div>
+  <p class="bulk-bar__state" aria-live="polite">{% if bulk_select.all_matching %}All {{ bulk_select.matching | thousands }} matching are selected.{% elif bulk_select.ticked or bulk_select.select_page %}Records are selected on this page.{% else %}Tick records, then send them or export them.{% endif %}</p>
+  <div class="bulk-bar__actions">
+    {#- X4: Print labels is a GET submit (no CSRF token) to the label designer with the ticked ids, or the filter. #}
+    {%- if bulk_select.can_label %}
+    <button type="submit" class="btn secondary" formaction="/labels">Print labels</button>
+    {%- endif %}
+    {%- if bulk_select.can_send %}
+    <button type="submit" class="btn" formmethod="post" formaction="/send" name="csrf_token" value="{{ csrf_token }}">Send email</button>
+    {%- endif %}
+    <button type="submit" class="btn secondary" formmethod="post" formaction="/bulk/export" name="csrf_token" value="{{ csrf_token }}">Export selection</button>
+    {%- if bulk_select.can_tag and bulk_select.tags %}
+    {% call popover_menu("bulk-tag-menu", "Tag") %}
+    <div class="bulk-popover__fields">
+      <div class="bulk-popover__field">
+        <label for="bulk-tag">Tag</label>
+        <select id="bulk-tag" name="tag">
+          {%- for t in bulk_select.tags %}
+          <option value="{{ t.id }}">{{ t.name }}</option>
+          {%- endfor %}
+        </select>
+      </div>
+      <div class="bulk-popover__actions">
+        <button type="submit" class="btn small" formmethod="post" formaction="/bulk/tags?op=add" name="csrf_token" value="{{ csrf_token }}">Add tag</button>
+        <button type="submit" class="btn secondary small" formmethod="post" formaction="/bulk/tags?op=remove" name="csrf_token" value="{{ csrf_token }}">Remove tag</button>
+      </div>
+    </div>
+    {% endcall %}
+    {%- endif %}
+    {#- 3.13.0 (#201, #204): the stage change and the disposal batch, for editors on the asset list. #}
+    {%- if bulk_select.stages %}
+    {% call popover_menu("bulk-stage-menu", "Change stage") %}
+    <div class="bulk-popover__fields">
+      <div class="bulk-popover__field">
+        <label for="bulk-stage">Stage</label>
+        <select id="bulk-stage" name="bulk_stage">
+          {%- for key, label in bulk_select.stages.items() %}
+          <option value="{{ key }}">{{ label }}</option>
+          {%- endfor %}
+        </select>
+      </div>
+      <div class="bulk-popover__field">
+        <label for="bulk-stage-reason">Reason</label>
+        <input type="text" id="bulk-stage-reason" name="stage_reason" maxlength="300">
+      </div>
+      <div class="bulk-popover__actions">
+        <button type="submit" class="btn small" formmethod="post" formaction="/bulk/stage" name="csrf_token" value="{{ csrf_token }}">Change stage</button>
+      </div>
+    </div>
+    {% endcall %}
+    {%- endif %}
+    {%- if bulk_select.open_batches %}
+    {% call popover_menu("bulk-batch-menu", "Disposal batch") %}
+    <div class="bulk-popover__fields">
+      <div class="bulk-popover__field">
+        <label for="bulk-batch">Disposal batch</label>
+        <select id="bulk-batch" name="batch_id">
+          {%- for b in bulk_select.open_batches %}
+          <option value="{{ b.id }}">{{ b.reference }}</option>
+          {%- endfor %}
+        </select>
+      </div>
+      <div class="bulk-popover__actions">
+        <button type="submit" class="btn small" formmethod="post" formaction="/bulk/disposal-batch" name="csrf_token" value="{{ csrf_token }}">Add to batch</button>
+      </div>
+    </div>
+    {% endcall %}
+    {%- endif %}
+  </div>
+</div>

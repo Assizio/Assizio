@@ -1,0 +1,289 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, filter_builder, sort_th, empty_state, icon, no_matches with context %}
+{% from "_data_macros.html" import kpi_facet_strip, ctx_trigger with context %}
+{% from "_list_query.html" import list_query with context %}
+{% from "_header_more.html" import header_more %}
+{% block title %}{{ area_label or "Assets" }} &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% if refusals %}
+{% call page_head("Assets", bulk_summary) %}
+  <a class="btn secondary" href="{{ back }}">Back to the asset list</a>
+{% endcall %}
+<div class="errors" role="alert">
+  <h2>Assets left unchanged</h2>
+  <ul>{% for refusal in refusals %}<li>{{ refusal }}</li>{% endfor %}</ul>
+</div>
+{% else %}
+{# 2.51.0 (Task X3): an area page is this list with the area's name, its own columns and a way back to All assets. #}
+{% set hidden_cols = hidden_columns or () %}
+{% set show_tools = tool_columns and "tools" not in hidden_cols %}
+{% set show_health = health and "health" not in hidden_cols %}
+{# 3.1.0 (Issue 323): suggestions have their own narrow column, a bulb and a count; the words are in the tooltip and label. #}
+{% set show_sugg = suggestion_marks and "health" not in hidden_cols %}
+{% call page_head(area_label or "Assets", "Part of All assets: the same list, filtered to this area's categories." if area_label else "Every device and service in the register, with its owner, its stage and the tools that see it.") %}
+    {# DDR-013: New asset is the one primary. "All assets" is in the panel (Inventory > All assets). Export CSV stays in More:
+       the ribbon only exports the visible columns, while this download has every column. #}
+    {% call header_more("assets-more", area_label or "Assets") %}
+    {% if can("assets", "edit") %}
+    <a class="more-menu__item" href="/import/assets">Import CSV</a>
+    {% endif %}
+    {% set query_string = comparison.query if comparison else request.url.query %}
+    {% if query_string %}
+    <a class="more-menu__item" href="/export/assets.csv?{{ query_string }}">Export CSV</a>
+    {% else %}
+    <a class="more-menu__item" href="/export/assets.csv">Export CSV</a>
+    {% endif %}
+    {% endcall %}
+    {% if can("assets", "edit") %}
+    <a class="btn" href="/assets/new">New asset</a>
+    {% endif %}
+  {% endcall %}
+
+{# The area's own page (Licences, Microsoft 365, SharePoint sites) for those who may open it (app/platform/services/nav.py). #}
+{% set area_pages = {"software": ("/licences", "Licences", "licences")} %}
+{% if entitled("identity") %}{% set _ = area_pages.update({"identities": ("/directory", "Microsoft 365", "apps"), "data": ("/sharepoint", "SharePoint sites", "sites")}) %}{% endif %}
+{% set own_page = area_pages.get(area) %}
+{% if own_page and (user.role in ("editor", "admin") or can(own_page[2])) %}
+<p class="help">Pages in this area: <a href="{{ own_page[0] }}">{{ own_page[1] }}</a></p>
+{% endif %}
+
+{{ kpi_facet_strip(kpi_strip, "Asset posture") }}
+
+{# Query ribbon (DDR-009, #673): saved views, search, share, columns and the applied query in one toolbar. Personal and
+   shared saved filters join the list views as pills. Legacy chips appear under "Also applied" with their own
+   remove links. Sorting stays in the column headings. #}
+{% set toolbar_views = [] %}
+{%- for f in saved_filters or () %}{% set _ = toolbar_views.append({"label": f.name, "href": "/assets?" ~ f.query, "current": current_query and f.query == current_query, "shared": false}) %}{% endfor %}
+{%- for f in shared_filters or () %}{% set _ = toolbar_views.append({"label": f.name, "href": "/assets?" ~ f.query, "current": current_query and f.query == current_query, "shared": true}) %}{% endfor %}
+{%- for v in controls.views or () %}{% set _ = toolbar_views.append({"label": v.label, "href": v.href, "current": false, "shared": false}) %}{% endfor %}
+{% set toolbar_other = [] %}
+{%- for chip in builder.chips if not (area_baseline and chip.field_label == "Category") %}{% set _ = toolbar_other.append({"label": chip.sentence, "remove_href": chip.remove_href}) %}{% endfor %}
+{% set rule_href = "/admin/tags/rules/new?query=" ~ (current_query | urlencode) if (toolbar_other or q) and current_query and not controls.expr and user.role == "admin" and not access_limited and entitled("intelligence") else none %}
+{# Without script the toolbar keeps the earlier walk: add a filter step by step, sort, and save the filter. Enhanced
+   pages hide it (list-controls.js hides [data-legacy-controls]); sorting then stays in the column headings. #}
+{% set legacy_controls %}
+<details data-legacy-controls class="qry-legacy"{% if request.query_params.get('fb') %} open{% endif %}>
+  <summary>Add a filter, sort or save</summary>
+{% call filter_builder(builder, total, "asset", "assets", q=q, placeholder="Tag, name, serial or host name") %}
+  <details class="menu save-view sort-view">
+    <summary class="btn ghost small"><svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-chev-down"></use></svg>Sort</summary>
+    <div class="menu__list save-view__panel">
+      <form method="get" action="/assets">
+        {%- for name, value in builder.hidden if name not in ("sort", "dir") %}
+        <input type="hidden" name="{{ name }}" value="{{ value }}">
+        {%- endfor %}
+        {%- if q %}
+        <input type="hidden" name="q" value="{{ q }}">
+        {%- endif %}
+        <label for="f-sort">Sort by</label>
+        <select id="f-sort" name="sort">
+          <option value="">Default</option>
+          {%- for key, label in sort_options %}
+          <option value="{{ key }}"{% if sort == key %} selected{% endif %}>{{ label }}</option>
+          {%- endfor %}
+        </select>
+        <label for="f-dir">Order</label>
+        <select id="f-dir" name="dir">
+          <option value="asc"{% if dir != "desc" %} selected{% endif %}>Ascending</option>
+          <option value="desc"{% if dir == "desc" %} selected{% endif %}>Descending</option>
+        </select>
+        <button type="submit" class="btn">Sort</button>
+      </form>
+    </div>
+  </details>
+  {% if current_query and not controls.expr %}
+  <details class="menu save-view">
+    <summary class="btn ghost small"><svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-tag"></use></svg>Save view</summary>
+    <div class="menu__list save-view__panel">
+      <form method="post" action="/assets/saved-filters">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="query" value="{{ current_query }}">
+        <label for="saved-filter-name">Name</label>
+        <input type="text" id="saved-filter-name" name="name" maxlength="100" required>
+        <button type="submit" class="btn">Save this filter</button>
+      </form>
+    </div>
+  </details>
+  {% endif %}
+{% endcall %}
+</details>
+{% endset %}
+{% call list_query(controls, query_tree, toolbar_views, toolbar_other, all_label="All " ~ ((area_label or "assets") | lower), rule_href=rule_href, legacy=legacy_controls, plain_href=clear_href, use_query=use_query) %}
+
+{% if tool_filter %}
+<p class="help">Showing assets: {{ tool_filter.describe() }}. Seen means the tool's last sync that listed the asset is within the period set on that connector.</p>
+{% if tool_filter.expected_only %}
+<p class="help">Expected devices only. Assets known to be outside the missing tool’s scope are excluded. Unknown eligibility stays visible.</p>
+{% endif %}
+<p class="help">Inventory differences use non-retired import listings. These cut-offs include the time shown.
+  {% for kind, label, days, cutoff in comparison.windows %}
+  <br>{{ label }} ({{ days }} {{ "day" if days == 1 else "days" }}) from {{ cutoff | date }} at {{ cutoff.time() }} UTC.
+  {% endfor %}
+  <br><a href="{{ comparison.csv }}">Download coverage evidence CSV</a> with import and device activity dates.
+  <a href="{{ comparison.back }}">Inventory differences</a>
+</p>
+{% endif %}
+{% if alert_filter_link %}
+<div class="notice"><a href="{{ alert_filter_link }}">Use this filter for an alert</a></div>
+{% endif %}
+{% if coverage_filter_link %}
+<div class="notice"><a href="{{ coverage_filter_link }}">Use this filter for a coverage gap alert</a></div>
+{% endif %}
+
+{% if type_strip and (type_strip[0].count or filtered) %}
+<nav class="type-strip" aria-label="Asset types">
+  <ul>
+    {%- for item in type_strip %}
+    <li><a href="{{ item.href }}" data-strip-key="{{ item.key }}" data-strip-count="{{ item.count }}"{% if item.current %} aria-current="true"{% endif %}>{% if item.icon %}<svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#{{ item.icon }}"></use></svg>{% endif %}<span class="type-strip__label">{{ item.label }}</span><span class="type-strip__count">{{ item.count | thousands }}</span></a></li>
+    {%- endfor %}
+  </ul>
+</nav>
+{% endif %}
+
+{% if assets %}
+{#- A list filtered to one category says it once, in the chip, not on every row. -#}
+{% set one_category = request is defined and request and (request.query_params.getlist("category") | length) == 1 %}
+{% set stage_tones = {"planned": "info", "ordered": "info", "in_stock": "info", "in_use": "ok", "in_repair": "info", "retired": "muted", "disposed": "muted", "lost_stolen": "bad"} %}
+{# X3: the selection form wraps the table when the person may send or tag (services/selection.list_state). #}
+{% if bulk_select %}
+<form method="get" action="{{ bulk_select.path }}" class="bulk-form" id="bulk-form" aria-label="Selection">
+  {% include "_bulk_bar.html" %}
+{% endif %}
+<div class="table-wrap" data-quick-views="assets" data-context-menu="assets">
+  <table class="list list--assets">
+    <caption class="visually-hidden">Assets{% if filtered %} matching the filters{% endif %}, page {{ page }} of {{ pages }}</caption>
+    <thead>
+      <tr>
+        {% if bulk_select %}<th scope="col" class="c-select"><span class="visually-hidden">Select</span></th>{% endif %}
+        {% for key in selected if (key != "tools" or show_tools) and (key != "health" or show_health) %}
+          {% set column_style = styles.get(key, key) %}
+          {% if column_style in sort_links %}
+          {{ sort_th(column_labels[key], sort_links[column_style], "c-" ~ column_style) }}
+          {% else %}
+          <th scope="col" class="c-{{ column_style }}">{{ column_labels[key] }}</th>
+          {% endif %}
+        {% endfor %}
+        {% if show_sugg %}<th scope="col" class="c-sugg"><span class="visually-hidden">Suggestions</span></th>{% endif %}
+        <th scope="col" class="c-ctx"><span class="visually-hidden">Actions</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for asset in assets %}
+      {% set warranty_badge = expiry_badge(asset.warranty_end) %}
+      <tr data-ctx-row data-ctx-label="{{ asset.name }}" data-ctx-href="/assets/{{ asset.id }}" data-ctx-quick="1" data-ctx-copy="{{ asset.asset_tag }}"{% if entitled("intelligence") %} data-ctx-explore="/explore/asset/{{ asset.id }}" data-ctx-blast="/explore/asset/{{ asset.id }}?direction=downstream"{% endif %}{% if can("assets", "edit") %} data-ctx-edit="/assets/{{ asset.id }}/edit" data-ctx-assign="1" data-ctx-case="/suggestions?q={{ asset.asset_tag | urlencode }}"{% endif %}>
+        {% if bulk_select %}<td class="c-select"><label><input type="checkbox" name="ids" value="{{ asset.id }}" id="sel-{{ asset.id }}"{% if asset.id in bulk_select.ticked or bulk_select.select_page or bulk_select.all_matching %} checked{% endif %}><span class="visually-hidden">Select {{ asset.asset_tag }} {{ asset.name }}</span></label></td>{% endif %}
+        {% for key in selected if (key != "tools" or show_tools) and (key != "health" or show_health) %}
+        {% if key == "tags" %}
+        <td class="c-tags">
+          {% set tags = assigned.get(asset.id, []) %}
+          {% for tag in tags %}
+          {% if loop.index == 3 %}<details><summary>{{ tags | length - 2 }} more tags for {{ asset.asset_tag }}</summary>{% endif %}
+          <a class="badge" href="{{ tag.href }}">{{ tag.name }} · {{ "Manual and rule" if tag.manual and tag.rule else "Rule" if tag.rule else "Manual" }}</a>
+          {% if loop.last and loop.index >= 3 %}</details>{% endif %}
+          {% else %}<span class="quiet">Untagged</span>{% endfor %}
+        </td>
+        {% elif key == "asset_tag" %}
+        <td class="c-tag"><span class="tag">{{ asset.asset_tag }}</span></td>
+        {% elif key == "name" %}
+        <td class="c-name c-title"><a href="/assets/{{ asset.id }}">{{ asset.name }}</a>{% if "category" not in selected %}{% set sub_parts = ([] if one_category else [category_registry.label(asset.category)]) + ([asset.subtype] if asset.subtype else []) %}{% if sub_parts or asset.hostname %}<small class="cell-sub">{{ sub_parts | join(" · ") }}{% if asset.hostname %}{% if sub_parts %} · {% endif %}<span class="mono">{{ asset.hostname }}</span>{% endif %}</small>{% endif %}{% elif asset.hostname %}<small>{{ asset.hostname }}</small>{% endif %}<span class="type-tile" aria-hidden="true"><svg class="i"><use href="/static/icons/sprite.svg#{{ row_icons[asset.id] }}"></use></svg></span></td>
+        {% elif key == "category" %}
+        <td class="c-cat">{{ category_registry.label(asset.category) }}{% if asset.subtype %}<small>{{ asset.subtype }}</small>{% endif %}</td>
+        {% elif key == "owner" %}
+        <td class="c-user">
+          {%- if asset.owner_id -%}
+          <b>{{ asset.owner.display_name }}</b>{% if asset.owner_group %}<small>{{ asset.owner_group }}</small>{% endif %}
+          {%- elif asset.owner_group -%}
+          <b>{{ asset.owner_group }}</b><small>Team</small>
+          {%- else -%}
+          <span class="badge warn">No owner</span>
+          {%- endif -%}
+        </td>
+        {% elif key == "stage" %}
+        <td class="c-stage"><span class="badge {{ 'quiet' if asset.lifecycle_stage == 'in_use' else stage_tones.get(asset.lifecycle_stage, 'muted') }}">{{ LIFECYCLE_STAGES.get(asset.lifecycle_stage, asset.lifecycle_stage) }}</span></td>
+        {% elif key == "warranty" %}
+        <td class="c-warranty"><span class="badge {{ warranty_badge.tone }}">{{ warranty_badge.text }}</span></td>
+        {% elif key == "review" %}
+        <td class="c-review">{{ asset.next_review | date }}</td>
+        {% elif key == "tools" %}
+        <td class="c-tools tools-cell"><span class="tools">
+          {%- for mark in tool_marks.get(asset.id, []) -%}
+          <span class="tool{% if mark.tone %} {{ mark.tone }}{% endif %}" title="{{ mark.text }}" data-hover-detail="{{ mark.detail }}" data-keep-title tabindex="0">{% if mark.logo %}<img class="tool__logo" src="{{ mark.logo }}" alt="" aria-hidden="true">{% elif mark.icon %}{{ icon(mark.icon) }}{% else %}<span aria-hidden="true">{{ mark.letter }}</span>{% endif %}<span class="visually-hidden">{{ mark.text }}</span></span>
+          {%- endfor -%}
+        </span></td>
+        {% elif key == "health" %}
+        {% set h = health.get(asset.id) %}
+        <td class="c-health">{% if h %}<span class="badge {{ h.tone }}">{{ h.text }}</span>{% else %}<span class="visually-hidden">Not reported</span>{% endif %}</td>
+        {% else %}
+        {% set value = cell(asset, key) %}
+        <td>{{ value if value is not none else "Unknown" }}</td>
+        {% endif %}
+        {% endfor %}
+        {% if show_sugg %}
+        {% set marks = suggestion_marks.get(asset.id, 0) %}
+        {% set words = marks ~ " suggestion" ~ ("s" if marks != 1 else "") %}
+        <td class="c-sugg">{% if marks %}<a class="sugg-mark" href="/assets/{{ asset.id }}" title="{{ words }}" aria-label="{{ words }}">{{ icon("bulb") }}<span aria-hidden="true">{{ marks }}</span></a>{% endif %}</td>
+        {% endif %}
+        <td class="c-ctx">{{ ctx_trigger(asset.name) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if bulk_select %}</form>{% endif %}
+{% if show_tools or show_health %}
+<p class="legend-line">
+  {%- for item in tool_legend if show_tools %}
+  <span><span class="tool" aria-hidden="true">{% if item.logo %}<img class="tool__logo" src="{{ item.logo }}" alt="">{% elif item.icon %}{{ icon(item.icon) }}{% else %}{{ item.letter }}{% endif %}</span>{{ item.label }}</span>
+  {%- endfor %}
+  {%- if show_tools %}
+  <span><span class="tool is-missing" aria-hidden="true">T</span>Dashed: listed before, not within the tool's period</span>
+  <span><span class="tool is-off" aria-hidden="true">T</span>Faint: never seen, or reported as retired</span>
+  {%- endif %}
+  {%- if show_health %}
+  <span>Health counts critical and high vulnerabilities and software past end of support</span>
+  {%- endif %}
+</p>
+{% endif %}
+<div class="pager">
+  {% if prev_url %}
+  <a class="btn secondary" href="{{ prev_url }}">Previous</a>
+  {% endif %}
+  <span>Page {{ page }} of {{ pages }} &middot; {{ total }} asset{{ 's' if total != 1 }}</span>
+  {% if next_url %}
+  <a class="btn secondary" href="{{ next_url }}">Next</a>
+  {% endif %}
+</div>
+{% elif filtered %}
+{{ no_matches("assets", q, clear_href) }}
+{% elif can("assets", "edit") %}
+{{ empty_state("No assets yet", "Add the first asset by hand, or import the ones you already track from a CSV file.", action_href="/assets/new", action_label="New asset") }}
+{% else %}
+{{ empty_state("No assets yet", "Nothing is in the register yet. An editor or an admin can add assets.") }}
+{% endif %}
+{% endcall %}
+
+<div class="card saved-filters">
+  <h2>Saved filters</h2>
+  {% if saved_filters %}
+  <ul>
+    {% for f in saved_filters %}
+    <li class="cell-forms">
+      <a href="/assets?{{ f.query }}">{{ f.name }}</a>
+      <form method="post" action="/assets/saved-filters/{{ f.id }}/delete" data-confirm="Delete the saved filter {{ f.name }}?">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="btn secondary small" aria-label="Delete saved filter {{ f.name }}">Delete</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p>You have no saved filters yet.</p>
+  {% endif %}
+  {% if not current_query %}
+  <p>Use Save view above the list to keep filters and columns together. You can share a view if you have permission.</p>
+  {% endif %}
+  <p>The filters listed here are private. Saving another private filter with the same name replaces it.</p>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ static_url('js/bulk-select.js') }}" defer></script>{% endblock %}

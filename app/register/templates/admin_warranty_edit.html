@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
+{% block title %}Change warranty lookup settings &middot; {{ branding.product_name }}{% endblock %}
+{% block crumb_tail %}<li class="path__step path__step--last"><span aria-current="page">Change warranty lookup settings</span></li>{% endblock %}
+{% block content %}
+{# DDR-017: the warranty lookup settings' edit page. One form, Save changes and Cancel at its end. The client ID is
+   write-only: it is never put back into the page. #}
+{{ page_head("Change warranty lookup settings", purpose="Whether Lenovo devices are looked up, the client ID to use, and what happens to dates people typed.") }}
+
+<form method="post" action="/admin/warranty">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  {{ form_errors(errors, ids={"lenovo_key": "lenovo_key"}) }}
+
+  <fieldset>
+    <legend>Lenovo</legend>
+    <p class="panel-purpose">Lenovo issues a client ID to customers through their account manager.</p>
+    <div class="form-grid">
+      <div>
+        <input type="checkbox" id="lenovo_enabled" name="lenovo_enabled" value="1"{% if values.lenovo_enabled %} checked{% endif %}>
+        <label for="lenovo_enabled">Look up Lenovo devices</label>
+      </div>
+      <div>
+        <label for="lenovo_key">Client ID</label>
+        <input type="password" id="lenovo_key" name="lenovo_key" autocomplete="off" maxlength="200"{{ invalid(errors, "lenovo_key") }}>
+        {{ field_error(errors, "lenovo_key") }}
+        <div class="help">{% if config.has_key.lenovo %}A client ID is stored. Leave blank to keep it.{% else %}No client ID is stored yet.{% endif %}</div>
+      </div>
+      <div>
+        <input type="checkbox" id="clear_lenovo_key" name="clear_lenovo_key" value="1">
+        <label for="clear_lenovo_key">Clear the saved client ID</label>
+      </div>
+    </div>
+    {% if not encryption_ready %}
+    <div class="callout callout--warn" role="note">The client ID cannot be saved until the encryption key is set on the server (ENCRYPTION_KEY).</div>
+    {% endif %}
+  </fieldset>
+
+  <fieldset>
+    <legend>Dates people typed</legend>
+    <div>
+      <input type="checkbox" id="replace_typed" name="replace_typed" value="1"{% if values.replace_typed %} checked{% endif %}>
+      <label for="replace_typed">Replace dates people typed</label>
+    </div>
+    <p class="help">Off: a warranty date someone typed, or one from before lookups began, is kept, and Lenovo's date is shown beside it.</p>
+  </fieldset>
+
+  <p class="settings-save">
+    <button type="submit" class="btn">Save changes</button>
+    <a class="btn secondary" href="/admin/warranty">Cancel</a>
+  </p>
+</form>
+{% endblock %}

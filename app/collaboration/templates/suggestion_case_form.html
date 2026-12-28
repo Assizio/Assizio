@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block title %}{{ title }} &middot; Suggestions &middot; {{ branding.product_name }}{% endblock %}
+{% block crumb_tail %}<li class="path__step path__step--last"><span aria-current="page">{{ title }}</span></li>{% endblock %}
+{% block content %}
+{# DDR-015: a case's Update case, Record ticket update or Dismiss, as a page of its own. The fields and the
+   destination are those of the inline forms this replaces (POST /suggestions/inbox/{id}/case or /dismiss). #}
+{% call page_head(title, purpose=c.title) %}
+    <a class="btn secondary" href="{{ cancel }}">Cancel</a>
+  {% endcall %}
+{%- set kept_fields %}
+{%- for key, value in keep.items() if value %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+{%- if c.case_state %}<input type="hidden" name="case_revision" value="{{ c.revision }}">{% endif %}
+{% endset %}
+<section class="card sugg-page">
+  <p class="sugg-page__meta"><span class="badge {{ c.severity_badge }}">{{ c.severity_label }}</span> {{ c.rule_label }}{% if c.entity_label %} &middot; {% if c.internal_url %}<a href="{{ c.internal_url }}">{{ c.entity_label }}</a>{% else %}{{ c.entity_label }}{% endif %}{% endif %}</p>
+  {% if c.rationale %}<p>{{ c.rationale }}</p>{% endif %}
+  {% if form_name == "update" %}
+  <form method="post" action="/suggestions/inbox/{{ c.id }}/case" class="form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {{ kept_fields }}
+    <input type="hidden" name="revision" value="{{ c.revision }}">
+    <div class="field"><label for="case-action">Action</label><select id="case-action" name="action">
+      {% if c.case_state in ('resolved', 'dismissed') %}<option value="reopen">Reopen</option>
+      {% else %}<option value="assign">Assign to me</option>
+      <option value="investigate">Start investigating</option>
+      <option value="resolve">Verify the finding and resolve</option>{% endif %}
+    </select></div>
+    <div class="field"><label for="case-reason">Reason</label><input id="case-reason" name="reason" required maxlength="300"></div>
+    <p><button class="btn" type="submit">Save decision</button></p>
+  </form>
+  {% elif form_name == "ticket" %}
+  <form method="post" action="/suggestions/inbox/{{ c.id }}/case" class="form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {{ kept_fields }}
+    <input type="hidden" name="revision" value="{{ c.revision }}">
+    <input type="hidden" name="action" value="ticket">
+    <div class="field"><label for="t-ref">Reference</label><input id="t-ref" name="reference" value="{{ c.ticket.reference if c.ticket else '' }}" required maxlength="100"></div>
+    <div class="field"><label for="t-url">HTTPS link</label><input id="t-url" type="url" name="url" value="{{ c.ticket.url if c.ticket else '' }}" required maxlength="500"></div>
+    <div class="field"><label for="t-owner">Ticket owner</label><input id="t-owner" name="owner" maxlength="200" required></div>
+    <div class="field"><label for="t-state">Ticket state</label><select id="t-state" name="state">{% for state in ('open','pending','resolved','closed') %}<option value="{{ state }}">{{ state | capitalize }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="t-updated">Last update (UTC)</label><input id="t-updated" type="datetime-local" name="updated" required></div>
+    <div class="field"><label for="t-reason">Reason</label><input id="t-reason" name="reason" required maxlength="300"></div>
+    <p><button class="btn" type="submit">Save ticket details</button></p>
+  </form>
+  {% else %}
+  <form method="post" action="/suggestions/inbox/{{ c.id }}/dismiss" class="form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {{ kept_fields }}
+    <div class="field"><label for="d-reason">Why are you dismissing it? (optional)</label><input type="text" id="d-reason" name="reason" maxlength="300">
+      <p class="help">It will not be suggested again unless the risk gets worse.</p></div>
+    <p><button class="btn danger" type="submit">Dismiss this suggestion</button></p>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
+{% block title %}Change Microsoft sign-in settings &middot; {{ branding.product_name }}{% endblock %}
+{% block crumb_tail %}<li class="path__step path__step--last"><span aria-current="page">Change Microsoft sign-in settings</span></li>{% endblock %}
+{% block content %}
+{# DDR-017: an edit page. One form, Save changes and Cancel at its end. #}
+{{ page_head("Change Microsoft sign-in settings", purpose="Sign-in with Microsoft accounts, and who may sign in.") }}
+
+{{ form_errors(errors, lead="The settings were not saved.") }}
+
+<form method="post" action="/admin/sign-in">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="_checkboxes" value="1">
+
+  <fieldset>
+    <legend>Microsoft Entra ID app registration</legend>
+    <div class="form-grid">
+      <div>
+        <label for="tenant_id">Directory (tenant) ID</label>
+        <input type="text" id="tenant_id" name="tenant_id" value="{{ values.get('tenant_id', '') }}" maxlength="80"{{ invalid(errors, "tenant_id") }}>
+        {{ field_error(errors, "tenant_id") }}
+        <div class="help">The organisation's tenant, which signs people in, such as 00000000-0000-0000-0000-000000000000.</div>
+      </div>
+      <div>
+        <label for="client_id">Application (client) ID</label>
+        <input type="text" id="client_id" name="client_id" value="{{ values.get('client_id', '') }}" maxlength="80"{{ invalid(errors, "client_id") }}>
+        {{ field_error(errors, "client_id") }}
+        <div class="help">The application (client) ID of the app registration.</div>
+      </div>
+      <div>
+        <label for="client_secret">Client secret</label>
+        <input type="password" id="client_secret" name="client_secret" autocomplete="new-password" maxlength="512"{{ invalid(errors, "client_secret") }}>
+        {{ field_error(errors, "client_secret") }}
+        <div class="help">{% if config.has_secret %}A secret is stored. Leave blank to keep it.{% else %}The secret is encrypted with the server key and is never shown again.{% endif %}</div>
+      </div>
+      <div>
+        <label for="redirect_base">The register's address</label>
+        <input type="text" id="redirect_base" name="redirect_base" value="{{ values.get('redirect_base', '') }}" maxlength="200"{{ invalid(errors, "redirect_base") }}>
+        {{ field_error(errors, "redirect_base") }}
+        <div class="help">The address people use, such as https://assets.example.org</div>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Who may sign in</legend>
+    <div class="form-grid">
+      <div>
+        <input type="checkbox" id="enabled" name="enabled" value="on" {% if values.get('enabled') %}checked{% endif %}>
+        <label for="enabled">Switch on Microsoft sign-in</label>
+      </div>
+      <div>
+        <input type="checkbox" id="require_mfa" name="require_mfa" value="on" {% if values.get('require_mfa') %}checked{% endif %}>
+        <label for="require_mfa">Require multi-factor authentication</label>
+      </div>
+      <div>
+        <input type="checkbox" id="auto_create" name="auto_create" value="on" {% if values.get('auto_create') %}checked{% endif %}>
+        <label for="auto_create">Create an account (Staff: own items only) on a first Microsoft sign-in</label>
+      </div>
+      <div>
+        <input type="checkbox" id="password_sign_in" name="password_sign_in" value="on" {% if values.get('password_sign_in') %}checked{% endif %}{{ invalid(errors, "password_sign_in") }}>
+        <label for="password_sign_in">Allow password sign-in for everyone</label>
+        {{ field_error(errors, "password_sign_in") }}
+      </div>
+    </div>
+    <p class="help">When off, only admins marked break-glass under Users can use a password.</p>
+  </fieldset>
+
+  <p class="settings-save">
+    <button type="submit" class="btn">Save changes</button>
+    <a class="btn secondary" href="/admin/sign-in">Cancel</a>
+  </p>
+</form>
+{% endblock %}

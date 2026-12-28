@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
+{% block title %}Change lifecycle checks &middot; {{ branding.product_name }}{% endblock %}
+{% block crumb_tail %}<li class="path__step path__step--last"><span aria-current="page">Change lifecycle checks</span></li>{% endblock %}
+{% block content %}
+{# DDR-017: the edit page. One form, Save changes and Cancel at its end. #}
+{{ page_head("Change lifecycle checks", purpose="How long a repair, a delivery or a disposal may take before the Suggestions inbox raises it, and how far ahead a loan's return is flagged.") }}
+{{ form_errors(lifecycle_errors) }}
+<form method="post" action="/admin/suggestions/lifecycle" class="stack">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div class="form-grid">
+    {% for row in lifecycle_rows %}
+    <div>
+      <label for="{{ row.key }}">{{ row.label }}</label>
+      <input type="number" id="{{ row.key }}" name="{{ row.key }}" value="{{ row.value }}" min="{{ row.min }}" max="{{ row.max }}" step="1" inputmode="numeric"{{ invalid(lifecycle_errors, row.key) }}>
+      <p class="help">Days, from {{ row.min }} to {{ row.max }}.</p>
+      {{ field_error(lifecycle_errors, row.key) }}
+    </div>
+    {% endfor %}
+  </div>
+  <p class="settings-save">
+    <button type="submit" class="btn">Save changes</button>
+    <a class="btn secondary" href="/admin/suggestions">Cancel</a>
+  </p>
+</form>
+{% endblock %}

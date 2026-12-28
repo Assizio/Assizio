@@ -1,0 +1,719 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
+{% from "_macros.html" import tip %}
+{% block title %}{{ title }} &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% set available_categories = category_registry.choices() %}
+{% set fallback_category = 'hardware' if category_registry.is_active('hardware') else (available_categories[0][0] if available_categories else '') %}
+{% set cat = values.get('category') or fallback_category %}
+{% set hidden = hidden_fields(cat) %}
+{% set subtypes = (category_registry.categories.get(cat) or ['', '', []])[2] %}
+{{ page_head(title) }}
+
+{{ form_errors(errors) }}
+
+<form method="post" action="{{ form_action }}" class="form-sheet" data-hidden-fields='{{ CATEGORY_HIDDEN_FIELDS|tojson }}' data-field-labels='{{ CATEGORY_FIELD_LABELS|tojson }}' data-category-subtypes='{{ category_registry.categories|tojson }}'>
+  {% if revision %}<input type="hidden" name="revision" value="{{ revision }}">{% endif %}
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  {% for field, rendered_value in rendered.items() %}<input type="hidden" name="rendered_{{ field }}" value="{{ rendered_value }}">
+  {% endfor %}
+
+  <fieldset>
+    <legend>Identity</legend>
+    <p class="form-purpose">What the asset is and which category it is filed under.</p>
+    <div class="form-grid">
+      <div class="col-6">
+        <label for="name">Name</label>
+        <input type="text" id="name" name="name" value="{{ values.get('name', '') }}" required maxlength="300"{{ invalid(errors, 'name') }}>
+        {{ field_error(errors, 'name') }}
+      </div>
+      <div class="col-3">
+        <label for="category">Category</label>
+        <select id="category" name="category"{{ invalid(errors, 'category') }}>
+          {% for key, label in category_registry.choices(values.get('category')) %}
+          <option value="{{ key }}" {% if cat == key %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, 'category') }}
+      </div>
+      {% if several_companies %}
+      <div class="col-3">
+        <label for="company_id">Company</label>
+        <select id="company_id" name="company_id"{{ invalid(errors, 'company_id') }}>
+          {% for company in companies %}
+          <option value="{{ company.id }}" {% if values.get('company_id') == company.id|string %}selected{% endif %}>{{ company.name }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, 'company_id') }}
+      </div>
+      {% endif %}
+      <div class="col-3">
+        <label for="subtype">Subtype</label>
+        <input type="text" id="subtype" name="subtype" value="{{ values.get('subtype', '') }}" list="subtype-options"{{ invalid(errors, 'subtype') }}>
+        {{ field_error(errors, 'subtype') }}
+        <datalist id="subtype-options">
+          {% for suggestion in subtypes %}
+          <option value="{{ suggestion }}"></option>
+          {% endfor %}
+        </datalist>
+      </div>
+      <div class="wide">
+        <label for="description">Description</label>
+        <textarea id="description" name="description"{{ invalid(errors, 'description') }}>{{ values.get('description', '') }}</textarea>
+        {{ field_error(errors, 'description') }}
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset {% if not CATEGORY_DETAIL_FIELDS.get(cat) %}class="field-hidden"{% endif %}>
+    <legend>Details</legend>
+    <p class="form-purpose">Fields that apply only to the category chosen above.</p>
+    {% for category_name, fields in CATEGORY_DETAIL_FIELDS.items() %}
+    <div data-detail-category="{{ category_name }}" {% if category_name != cat %}class="field-hidden"{% endif %}>
+      <div class="form-grid">
+        {% for key, label, kind, options, help in fields %}
+        <div>
+          <label for="detail-{{ category_name }}-{{ key }}">{{ label }}</label>
+          {% if kind == 'select' %}
+          <select id="detail-{{ category_name }}-{{ key }}" name="detail_{{ key }}" {% if category_name != cat %}disabled{% endif %}>
+            <option value="">Not set</option>
+            {% for opt_value, opt_label in options.items() %}
+            <option value="{{ opt_value }}" {% if values.get('detail_' + key) == opt_value %}selected{% endif %}>{{ opt_label }}</option>
+            {% endfor %}
+          </select>
+          {% elif kind == 'url' %}
+          <input type="url" id="detail-{{ category_name }}-{{ key }}" name="detail_{{ key }}" value="{{ values.get('detail_' + key, '') }}" {% if category_name != cat %}disabled{% endif %}>
+          {% else %}
+          <input type="text" id="detail-{{ category_name }}-{{ key }}" name="detail_{{ key }}" value="{{ values.get('detail_' + key, '') }}" maxlength="500" {% if category_name != cat %}disabled{% endif %}>
+          {% endif %}
+          {% if help %}
+          <div class="help">{{ help }}</div>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+  </fieldset>
+
+  {% if custom_fields_all %}
+  {# The fieldset is visible whenever a field exists; asset-form.js hides it when the chosen
+     category leaves no field to show (same job as the Details fieldset). #}
+  <fieldset data-custom-fieldset>
+    <legend>Additional fields</legend>
+    <p class="form-purpose">Fields your organisation added for this category.</p>
+    <div class="form-grid">
+      {% for field in custom_fields_all %}
+      {% set current = values.get(field.form_key, '') %}
+      {# An empty category list means every category. Hidden wrappers keep their controls in
+         the page and asset-form.js disables them, so the field shows again when the user
+         switches category. No HTML required attribute here: a required input hidden for this
+         category would block the form with an error nobody can see (the server checks it). #}
+      <div data-custom-categories='{{ field.categories | list | tojson }}' class="custom-field{% if field.type in ('long_text', 'checkbox') %} wide{% endif %}{% if not field.applies_to(cat) %} field-hidden{% endif %}">
+        <label for="custom-{{ field.key }}">{{ field.label }}{% if field.required %} (required){% endif %}</label>
+        {% if field.type == 'text' %}
+        <input type="text" id="custom-{{ field.key }}" name="{{ field.form_key }}" value="{{ current }}" maxlength="500"{{ invalid(errors, 'custom-' ~ field.key) }}>
+        {% elif field.type == 'long_text' %}
+        <textarea id="custom-{{ field.key }}" name="{{ field.form_key }}" maxlength="5000"{{ invalid(errors, 'custom-' ~ field.key) }}>{{ current }}</textarea>
+        {% elif field.type == 'number' %}
+        <input type="number" id="custom-{{ field.key }}" name="{{ field.form_key }}" value="{{ current }}" step="any"{{ invalid(errors, 'custom-' ~ field.key) }}>
+        {% elif field.type == 'date' %}
+        <input type="date" id="custom-{{ field.key }}" name="{{ field.form_key }}" value="{{ current }}"{{ invalid(errors, 'custom-' ~ field.key) }}>
+        {% elif field.type == 'yes_no_unknown' %}
+        <select id="custom-{{ field.key }}" name="{{ field.form_key }}"{{ invalid(errors, 'custom-' ~ field.key) }}>
+          <option value="">Not set</option>
+          {% for opt_value, opt_label in YES_NO_UNKNOWN.items() %}
+          <option value="{{ opt_value }}" {% if current == opt_value %}selected{% endif %}>{{ opt_label }}</option>
+          {% endfor %}
+        </select>
+        {% elif field.type == 'checkbox' %}
+        <input type="checkbox" id="custom-{{ field.key }}" name="{{ field.form_key }}" value="on" {% if current == 'on' %}checked{% endif %}{{ invalid(errors, 'custom-' ~ field.key) }}>
+        {% elif field.type == 'choice' %}
+        <select id="custom-{{ field.key }}" name="{{ field.form_key }}"{{ invalid(errors, 'custom-' ~ field.key) }}>
+          <option value="">Not set</option>
+          {% for opt_value, opt_label in custom_choice_options(field, current) %}
+          <option value="{{ opt_value }}" {% if current == opt_value %}selected{% endif %}>{{ opt_label }}</option>
+          {% endfor %}
+        </select>
+        {% elif field.type == 'person' %}
+        <select id="custom-{{ field.key }}" name="{{ field.form_key }}"{{ invalid(errors, 'custom-' ~ field.key) }}>
+          <option value="">Not set</option>
+          {% for person in custom_people.get(field.key, []) %}
+          <option value="{{ person.id }}" {% if current == person.id | string %}selected{% endif %}>{{ person.display_name }}{% if not person.is_active %} (deactivated){% endif %}</option>
+          {% endfor %}
+        </select>
+        {% elif field.type == 'url' %}
+        <input type="url" id="custom-{{ field.key }}" name="{{ field.form_key }}" value="{{ current }}" maxlength="500"{{ invalid(errors, 'custom-' ~ field.key) }}>
+        {% endif %}
+        {{ field_error(errors, 'custom-' ~ field.key) }}
+        {% if field.help_text %}
+        <div class="help">{{ field.help_text }}</div>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </fieldset>
+  {% endif %}
+
+  <fieldset>
+    <legend>Ownership</legend>
+    <p class="form-purpose">Who is accountable for the asset and who looks after it day to day.</p>
+    <div class="form-grid">
+      {% if show_people %}
+      <div>
+        <label for="owner_id">Owner</label>
+        <div class="inline-add">
+          <select id="owner_id" name="owner_id" data-person-select{{ invalid(errors, 'owner_id') }}>
+            <option value="">None</option>
+            {% for person in users %}
+            <option value="{{ person.id }}" {% if values.get('owner_id') == person.id|string %}selected{% endif %}>{{ person.display_name }}</option>
+            {% endfor %}
+          </select>
+        {{ field_error(errors, 'owner_id') }}
+          {% if can("people", "edit") %}
+          <button type="button" class="btn secondary small" data-quick-add="person" data-target="owner_id" hidden>+ New</button>
+          {% endif %}
+        </div>
+        <div class="help">The accountable individual. Leave blank and set a group when a team owns it.</div>
+      </div>
+      {% endif %}
+      <div>
+        <label for="owner_group">Owner group</label>
+        <input type="text" id="owner_group" name="owner_group" value="{{ values.get('owner_group', '') }}" list="team-names"{{ invalid(errors, 'owner_group') }}>
+        {{ field_error(errors, 'owner_group') }}
+        <datalist id="team-names">
+          {% for team_name in team_names %}
+          <option value="{{ team_name }}"></option>
+          {% endfor %}
+        </datalist>
+      </div>
+      {% if show_people %}
+      <div>
+        <label for="custodian_id">Custodian</label>
+        <div class="inline-add">
+          <select id="custodian_id" name="custodian_id" data-person-select{{ invalid(errors, 'custodian_id') }}>
+            <option value="">None</option>
+            {% for person in users %}
+            <option value="{{ person.id }}" {% if values.get('custodian_id') == person.id|string %}selected{% endif %}>{{ person.display_name }}</option>
+            {% endfor %}
+          </select>
+        {{ field_error(errors, 'custodian_id') }}
+          {% if can("people", "edit") %}
+          <button type="button" class="btn secondary small" data-quick-add="person" data-target="custodian_id" hidden>+ New</button>
+          {% endif %}
+        </div>
+      </div>
+      <div data-field="assigned_user_id" {% if 'assigned_user_id' in hidden %}class="field-hidden"{% endif %}>
+        <label for="assigned_user_id" data-default-label="Assigned user">{{ field_label(cat, 'assigned_user_id', 'Assigned user') }}</label>
+        <div class="inline-add">
+          <select id="assigned_user_id" name="assigned_user_id" data-person-select{{ invalid(errors, 'assigned_user_id') }}>
+            <option value="">None</option>
+            {% for person in users %}
+            <option value="{{ person.id }}" {% if values.get('assigned_user_id') == person.id|string %}selected{% endif %}>{{ person.display_name }}</option>
+            {% endfor %}
+          </select>
+        {{ field_error(errors, 'assigned_user_id') }}
+          {% if can("people", "edit") %}
+          <button type="button" class="btn secondary small" data-quick-add="person" data-target="assigned_user_id" hidden>+ New</button>
+          {% endif %}
+        </div>
+      </div>
+      {% endif %}
+      <div>
+        <label for="department">Department</label>
+        <input type="text" id="department" name="department" value="{{ values.get('department', '') }}"{{ invalid(errors, 'department') }}>
+        {{ field_error(errors, 'department') }}
+      </div>
+      <div>
+        <label for="contains_personal_data">Contains personal data</label>
+        <input type="checkbox" id="contains_personal_data" name="contains_personal_data" value="on" {% if values.get('contains_personal_data') %}checked{% endif %}>
+        <div class="help">Needs a lawful basis, and may need a DPIA.</div>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Classification</legend>
+    <p class="form-purpose">How sensitive the asset is and how much the organisation depends on it.</p>
+    <div class="form-grid">
+      <div>
+        <label for="classification">Classification</label>
+        <select id="classification" name="classification"{{ invalid(errors, 'classification') }}>
+          <option value="">Not set</option>
+          {% for value, label in classification_choices %}
+          <option value="{{ value }}" {% if values.get('classification') == value %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, 'classification') }}
+        <div class="help">Pick the highest level of information it holds.</div>
+      </div>
+      <div>
+        <label for="criticality">Criticality</label>
+        <select id="criticality" name="criticality"{{ invalid(errors, 'criticality') }}>
+          <option value="">Not rated</option>
+          {% for n, label in RATING_LABELS.items() %}
+          <option value="{{ n }}" {% if values.get('criticality') == n|string %}selected{% endif %}>{{ n }} &middot; {{ label }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, 'criticality') }}
+      </div>
+      <div>
+        <label for="confidentiality">Confidentiality</label>
+        <select id="confidentiality" name="confidentiality"{{ invalid(errors, 'confidentiality') }}>
+          <option value="">Not rated</option>
+          {% for n, label in RATING_LABELS.items() %}
+          <option value="{{ n }}" {% if values.get('confidentiality') == n|string %}selected{% endif %}>{{ n }} &middot; {{ label }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, 'confidentiality') }}
+      </div>
+      <div>
+        <label for="integrity">Integrity</label>
+        <select id="integrity" name="integrity"{{ invalid(errors, 'integrity') }}>
+          <option value="">Not rated</option>
+          {% for n, label in RATING_LABELS.items() %}
+          <option value="{{ n }}" {% if values.get('integrity') == n|string %}selected{% endif %}>{{ n }} &middot; {{ label }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, 'integrity') }}
+      </div>
+      <div>
+        <label for="availability">Availability</label>
+        <select id="availability" name="availability"{{ invalid(errors, 'availability') }}>
+          <option value="">Not rated</option>
+          {% for n, label in RATING_LABELS.items() %}
+          <option value="{{ n }}" {% if values.get('availability') == n|string %}selected{% endif %}>{{ n }} &middot; {{ label }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, 'availability') }}
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Lifecycle and dates</legend>
+    <p class="form-purpose">Where it is kept, who supplied it, and its dates from purchase to disposal.</p>
+    <div class="form-grid">
+      <p class="form-sub">Status and placement</p>
+      <div>
+        <label for="lifecycle_stage">Lifecycle stage</label>
+        <select id="lifecycle_stage" name="lifecycle_stage"{{ invalid(errors, 'lifecycle_stage') }}>
+          {% for key, label in stage_choices %}
+          <option value="{{ key }}" {% if values.get('lifecycle_stage') == key %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, 'lifecycle_stage') }}
+        <div class="help">Each change is kept in the stage history.</div>
+      </div>
+      {% if stage_reason_on %}
+      <div>
+        <label for="stage_reason">Reason for the stage change</label>
+        <input type="text" id="stage_reason" name="stage_reason" maxlength="300" value="{{ values.get('stage_reason', '') }}"{{ invalid(errors, 'stage_reason') }}>
+        <div class="help">Optional. Kept in the stage history when the stage changes.</div>
+        {{ field_error(errors, 'stage_reason') }}
+      </div>
+      {% endif %}
+      <div data-field="location_id" {% if 'location_id' in hidden %}class="field-hidden"{% endif %}>
+        <label for="location_id" data-default-label="Location">{{ field_label(cat, 'location_id', 'Location') }}</label>
+        <div class="inline-add">
+          <select id="location_id" name="location_id"{{ invalid(errors, 'location_id') }}>
+            <option value="">None</option>
+            {% for location in locations %}
+            <option value="{{ location.id }}" {% if values.get('location_id') == location.id|string %}selected{% endif %}>{{ location.name }}</option>
+            {% endfor %}
+          </select>
+        {{ field_error(errors, 'location_id') }}
+          {% if can("assets", "edit") %}
+          <button type="button" class="btn secondary small" data-quick-add="location" data-target="location_id" hidden>+ New</button>
+          {% endif %}
+        </div>
+      </div>
+      <div data-field="supplier_id" {% if 'supplier_id' in hidden %}class="field-hidden"{% endif %}>
+        <label for="supplier_id" data-default-label="Supplier">{{ field_label(cat, 'supplier_id', 'Supplier') }}</label>
+        <div class="inline-add">
+          <select id="supplier_id" name="supplier_id"{{ invalid(errors, 'supplier_id') }}>
+            <option value="">None</option>
+            {% for supplier in suppliers %}
+            <option value="{{ supplier.id }}" {% if values.get('supplier_id') == supplier.id|string %}selected{% endif %}>{{ supplier.name }}</option>
+            {% endfor %}
+          </select>
+        {{ field_error(errors, 'supplier_id') }}
+          {% if can("assets", "edit") %}
+          <button type="button" class="btn secondary small" data-quick-add="supplier" data-target="supplier_id" hidden>+ New</button>
+          {% endif %}
+        </div>
+      </div>
+      <p class="form-sub">Procurement</p>
+      <div data-field="purchase_date" {% if 'purchase_date' in hidden %}class="field-hidden"{% endif %}>
+        <label for="purchase_date" data-default-label="Purchase date">{{ field_label(cat, 'purchase_date', 'Purchase date') }}</label>
+        <input type="date" id="purchase_date" name="purchase_date" value="{{ values.get('purchase_date', '') }}"{{ invalid(errors, 'purchase_date') }}>
+        {{ field_error(errors, 'purchase_date') }}
+      </div>
+      <div data-field="purchase_cost" {% if 'purchase_cost' in hidden %}class="field-hidden"{% endif %}>
+        <label for="purchase_cost" data-default-label="Purchase cost">{{ field_label(cat, 'purchase_cost', 'Purchase cost') }}</label>
+        <div class="joined">
+          <input type="number" class="mono" step="0.01" min="0" id="purchase_cost" name="purchase_cost" value="{{ values.get('purchase_cost', '') }}"{{ invalid(errors, 'purchase_cost') }}>
+          <input type="text" class="mono" id="currency" name="currency" value="{{ values.get('currency') or 'GBP' }}" maxlength="3" aria-label="Currency" data-sheet-skip{{ invalid(errors, 'currency') }}>
+        </div>
+        {{ field_error(errors, 'purchase_cost') }}
+        {{ field_error(errors, 'currency') }}
+        <div class="help" id="currency-help">A one-off cost; currency in three letters. Recurring costs belong on a contract.</div>
+      </div>
+      <div data-field="purchase_order" {% if 'purchase_order' in hidden %}class="field-hidden"{% endif %}>
+        <label for="purchase_order" data-default-label="Purchase order">{{ field_label(cat, 'purchase_order', 'Purchase order') }}</label>
+        <input type="text" class="mono" id="purchase_order" name="purchase_order" value="{{ values.get('purchase_order', '') }}"{{ invalid(errors, 'purchase_order') }}>
+        {{ field_error(errors, 'purchase_order') }}
+      </div>
+      <p class="form-sub">Warranty and dates</p>
+      <div data-field="deployed_date" {% if 'deployed_date' in hidden %}class="field-hidden"{% endif %}>
+        <label for="deployed_date" data-default-label="Deployed date">{{ field_label(cat, 'deployed_date', 'Deployed date') }}</label>
+        <input type="date" id="deployed_date" name="deployed_date" value="{{ values.get('deployed_date', '') }}"{{ invalid(errors, 'deployed_date') }}>
+        {{ field_error(errors, 'deployed_date') }}
+      </div>
+      <div data-field="warranty_start" {% if 'warranty_start' in hidden %}class="field-hidden"{% endif %}>
+        <label for="warranty_start" data-default-label="Warranty start">{{ field_label(cat, 'warranty_start', 'Warranty start') }}</label>
+        <input type="date" id="warranty_start" name="warranty_start" value="{{ values.get('warranty_start', '') }}"{{ invalid(errors, 'warranty_start') }}>
+        {{ field_error(errors, 'warranty_start') }}
+      </div>
+      <div data-field="warranty_end" {% if 'warranty_end' in hidden %}class="field-hidden"{% endif %}>
+        <label for="warranty_end" data-default-label="Warranty end">{{ field_label(cat, 'warranty_end', 'Warranty end') }}</label>
+        <input type="date" id="warranty_end" name="warranty_end" value="{{ values.get('warranty_end', '') }}"{{ invalid(errors, 'warranty_end') }}>
+        {{ field_error(errors, 'warranty_end') }}
+        <div class="help">The dashboard warns 90 days before.</div>
+      </div>
+      <div data-field="support_end" {% if 'support_end' in hidden %}class="field-hidden"{% endif %}>
+        <label for="support_end" data-default-label="Support end">{{ field_label(cat, 'support_end', 'Support end') }}</label>
+        <input type="date" id="support_end" name="support_end" value="{{ values.get('support_end', '') }}"{{ invalid(errors, 'support_end') }}>
+        {{ field_error(errors, 'support_end') }}
+      </div>
+      <div data-field="end_of_life" {% if 'end_of_life' in hidden %}class="field-hidden"{% endif %}>
+        <label for="end_of_life" data-default-label="End of life">{{ field_label(cat, 'end_of_life', 'End of life') }}</label>
+        <input type="date" id="end_of_life" name="end_of_life" value="{{ values.get('end_of_life', '') }}"{{ invalid(errors, 'end_of_life') }}>
+        {{ field_error(errors, 'end_of_life') }}
+      </div>
+      <p class="form-sub">Review</p>
+      <div>
+        <label for="next_review">Next review</label>
+        <input type="date" id="next_review" name="next_review" value="{{ values.get('next_review', '') }}"{{ invalid(errors, 'next_review') }}>
+        {{ field_error(errors, 'next_review') }}
+      </div>
+      <div>
+        <label for="confirm_every_months">Confirm every (months)</label>
+        <input type="number" id="confirm_every_months" name="confirm_every_months" value="{{ values.get('confirm_every_months', '') }}" min="1" max="60"{{ invalid(errors, 'confirm_every_months') }}>
+        {{ field_error(errors, 'confirm_every_months') }}
+        <div class="help">Blank uses the category's frequency, or the organisation's.</div>
+      </div>
+      <div>
+        <label for="last_reviewed">Last reviewed</label>
+        <input type="date" id="last_reviewed" name="last_reviewed" value="{{ values.get('last_reviewed', '') }}"{{ invalid(errors, 'last_reviewed') }}>
+        {{ field_error(errors, 'last_reviewed') }}
+      </div>
+      <p class="form-sub" data-show-if="lifecycle_stage:disposed" data-show-group="disposal">Disposal</p>
+      <div data-show-if="lifecycle_stage:disposed" data-show-group="disposal">
+        <label for="disposal_date">Disposal date</label>
+        <input type="date" id="disposal_date" name="disposal_date" value="{{ values.get('disposal_date', '') }}"{{ invalid(errors, 'disposal_date') }}>
+        {{ field_error(errors, 'disposal_date') }}
+      </div>
+      <div data-field="disposal_method" data-show-if="lifecycle_stage:disposed" data-show-group="disposal" {% if 'disposal_method' in hidden %}class="field-hidden"{% endif %}>
+        <label for="disposal_method" data-default-label="Disposal method">{{ field_label(cat, 'disposal_method', 'Disposal method') }}</label>
+        <select id="disposal_method" name="disposal_method"{{ invalid(errors, 'disposal_method') }}>
+          <option value="">Not set</option>
+          {% for key, label in DISPOSAL_METHODS.items() %}
+          <option value="{{ key }}" {% if values.get('disposal_method') == key %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, 'disposal_method') }}
+      </div>
+      <div data-field="sanitisation_level" data-show-if="lifecycle_stage:disposed" data-show-group="disposal" {% if 'sanitisation_level' in hidden %}class="field-hidden"{% endif %}>
+        <label for="sanitisation_level">Sanitisation level</label>
+        <select id="sanitisation_level" name="sanitisation_level"{{ invalid(errors, 'sanitisation_level') }}>
+          <option value="">Not set</option>
+          {% for key, label in SANITISATION_LEVELS.items() %}
+          <option value="{{ key }}" {% if values.get('sanitisation_level') == key %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, 'sanitisation_level') }}
+      </div>
+      <div data-field="disposal_performed_by" data-show-if="lifecycle_stage:disposed" data-show-group="disposal" {% if 'disposal_performed_by' in hidden %}class="field-hidden"{% endif %}>
+        <label for="disposal_performed_by">Disposal done by</label>
+        <input type="text" id="disposal_performed_by" name="disposal_performed_by" maxlength="200" value="{{ values.get('disposal_performed_by', '') }}"{{ invalid(errors, 'disposal_performed_by') }}>
+        {{ field_error(errors, 'disposal_performed_by') }}
+      </div>
+      <div data-field="disposal_destination" data-show-if="lifecycle_stage:disposed" data-show-group="disposal" {% if 'disposal_destination' in hidden %}class="field-hidden"{% endif %}>
+        <label for="disposal_destination">Disposal destination</label>
+        <input type="text" id="disposal_destination" name="disposal_destination" maxlength="200" value="{{ values.get('disposal_destination', '') }}"{{ invalid(errors, 'disposal_destination') }}>
+        {{ field_error(errors, 'disposal_destination') }}
+      </div>
+      <div data-field="disposal_carrier" data-show-if="lifecycle_stage:disposed" data-show-group="disposal" {% if 'disposal_carrier' in hidden %}class="field-hidden"{% endif %}>
+        <label for="disposal_carrier">Disposal carrier</label>
+        <input type="text" id="disposal_carrier" name="disposal_carrier" maxlength="200" value="{{ values.get('disposal_carrier', '') }}"{{ invalid(errors, 'disposal_carrier') }}>
+        {{ field_error(errors, 'disposal_carrier') }}
+      </div>
+      <div data-field="disposal_recycler" data-show-if="lifecycle_stage:disposed" data-show-group="disposal" {% if 'disposal_recycler' in hidden %}class="field-hidden"{% endif %}>
+        <label for="disposal_recycler">Disposal recycler</label>
+        <input type="text" id="disposal_recycler" name="disposal_recycler" maxlength="200" value="{{ values.get('disposal_recycler', '') }}"{{ invalid(errors, 'disposal_recycler') }}>
+        {{ field_error(errors, 'disposal_recycler') }}
+      </div>
+      <div class="wide" data-show-if="lifecycle_stage:disposed" data-show-group="disposal">
+        <p class="help">Disposal evidence (certificates, waste transfer notes) is added on the asset's page, because an evidence item needs a saved asset.</p>
+      </div>
+      <p class="form-note is-off" data-show-if="lifecycle_stage:!disposed" data-show-group="disposal">Disposal fields appear when the lifecycle stage is set to Disposed.</p>
+    </div>
+  </fieldset>
+
+  {% set identifier_fields = ['serial_number', 'hostname', 'entra_device_id', 'mac_addresses', 'ip_addresses', 'manufacturer', 'model', 'os_name', 'os_version'] %}
+  <fieldset {% if identifier_fields | reject('in', hidden) | list | length == 0 %}class="field-hidden"{% endif %}>
+    <legend>Identifiers</legend>
+    <p class="form-purpose">Connectors match what they find to this asset by these values.</p>
+    <div class="form-grid">
+      <div data-field="serial_number" {% if 'serial_number' in hidden %}class="field-hidden"{% endif %}>
+        <label for="serial_number" data-default-label="Serial number">{{ field_label(cat, 'serial_number', 'Serial number') }}</label>
+        <input type="text" class="mono" id="serial_number" name="serial_number" value="{{ values.get('serial_number', '') }}"{{ invalid(errors, 'serial_number') }}>
+        {{ field_error(errors, 'serial_number') }}
+        <div class="help">Connectors match devices on this, so copy it exactly.</div>
+      </div>
+      <div data-field="hostname" {% if 'hostname' in hidden %}class="field-hidden"{% endif %}>
+        <label for="hostname" data-default-label="Hostname">{{ field_label(cat, 'hostname', 'Hostname') }}</label>
+        <input type="text" class="mono" id="hostname" name="hostname" value="{{ values.get('hostname', '') }}"{{ invalid(errors, 'hostname') }}>
+        {{ field_error(errors, 'hostname') }}
+      </div>
+      <div data-field="entra_device_id" {% if 'entra_device_id' in hidden %}class="field-hidden"{% endif %}>
+        <label for="entra_device_id" data-default-label="Entra device ID">{{ field_label(cat, 'entra_device_id', 'Entra device ID') }}</label>
+        <input type="text" class="mono" id="entra_device_id" name="entra_device_id" value="{{ values.get('entra_device_id', '') }}"{{ invalid(errors, 'entra_device_id') }}>
+        {{ field_error(errors, 'entra_device_id') }}
+      </div>
+      <div data-field="mac_addresses" class="col-6{% if 'mac_addresses' in hidden %} field-hidden{% endif %}">
+        <label for="mac_addresses" data-default-label="MAC addresses">{{ field_label(cat, 'mac_addresses', 'MAC addresses') }}</label>
+        <input type="text" class="mono" id="mac_addresses" name="mac_addresses" value="{{ values.get('mac_addresses', '') }}"{{ invalid(errors, 'mac_addresses') }}>
+        {{ field_error(errors, 'mac_addresses') }}
+        <div class="help">Comma separated.</div>
+      </div>
+      <div data-field="ip_addresses" class="col-6{% if 'ip_addresses' in hidden %} field-hidden{% endif %}">
+        <label for="ip_addresses" data-default-label="IP addresses">{{ field_label(cat, 'ip_addresses', 'IP addresses') }}</label>
+        <input type="text" class="mono" id="ip_addresses" name="ip_addresses" value="{{ values.get('ip_addresses', '') }}"{{ invalid(errors, 'ip_addresses') }}>
+        {{ field_error(errors, 'ip_addresses') }}
+        <div class="help">Comma separated.</div>
+      </div>
+      <div data-field="manufacturer" class="col-3{% if 'manufacturer' in hidden %} field-hidden{% endif %}">
+        <label for="manufacturer" data-default-label="Manufacturer">{{ field_label(cat, 'manufacturer', 'Manufacturer') }}</label>
+        <input type="text" id="manufacturer" name="manufacturer" value="{{ values.get('manufacturer', '') }}"{{ invalid(errors, 'manufacturer') }}>
+        {{ field_error(errors, 'manufacturer') }}
+      </div>
+      <div data-field="model" class="col-3{% if 'model' in hidden %} field-hidden{% endif %}">
+        <label for="model" data-default-label="Model">{{ field_label(cat, 'model', 'Model') }}</label>
+        <input type="text" id="model" name="model" value="{{ values.get('model', '') }}"{{ invalid(errors, 'model') }}>
+        {{ field_error(errors, 'model') }}
+      </div>
+      <div data-field="os_name" class="col-3{% if 'os_name' in hidden %} field-hidden{% endif %}">
+        <label for="os_name" data-default-label="Operating system">{{ field_label(cat, 'os_name', 'Operating system') }}</label>
+        <input type="text" id="os_name" name="os_name" value="{{ values.get('os_name', '') }}"{{ invalid(errors, 'os_name') }}>
+        {{ field_error(errors, 'os_name') }}
+      </div>
+      <div data-field="os_version" class="col-3{% if 'os_version' in hidden %} field-hidden{% endif %}">
+        <label for="os_version" data-default-label="Operating system version">{{ field_label(cat, 'os_version', 'Operating system version') }}</label>
+        <input type="text" class="mono" id="os_version" name="os_version" value="{{ values.get('os_version', '') }}"{{ invalid(errors, 'os_version') }}>
+        {{ field_error(errors, 'os_version') }}
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Notes</legend>
+    <p class="form-purpose">Tags to find the asset by, and anything else worth recording.</p>
+    <div class="form-grid">
+      <fieldset class="tag-picker" id="tags" role="group" tabindex="-1" aria-labelledby="tags-legend"{{ invalid(errors, 'tags') }}>
+        <legend id="tags-legend">Tags</legend>
+        <p class="help">Tick the tags this asset carries.{% if entitled("intelligence") %} Access limited by tag uses them.{% endif %}</p>
+        {% if tag_choices %}
+        <div class="tag-picker__grid">
+          {% for name in tag_choices %}
+          <label><input type="checkbox" name="tags" value="{{ name }}"{% if name in ticked_tags %} checked{% endif %}> {{ name }}</label>
+          {% endfor %}
+        </div>
+        {% else %}
+        <p class="help">No tags yet. An admin adds them under Settings.</p>
+        {% endif %}
+        {% if rule_tags %}
+        <ul class="tag-fixed">
+          {% for row in rule_tags %}
+          <li>{{ row.tag }}, added by the rule {{ row.rule }}</li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+        {% if fixed_hand_tags %}
+        <ul class="tag-fixed">
+          {% for name in fixed_hand_tags %}
+          <li>{{ name }}<input type="hidden" name="tags" value="{{ name }}"></li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+        {% if tags_limited %}
+        <p class="help">You can change only the tags your access is limited to.</p>
+        {% endif %}
+        {{ field_error(errors, 'tags') }}
+      </fieldset>
+      <div class="wide">
+        <label for="notes">Notes</label>
+        <textarea id="notes" name="notes"{{ invalid(errors, 'notes') }}>{{ values.get('notes', '') }}</textarea>
+        {{ field_error(errors, 'notes') }}
+        <div class="help">Never put passwords or keys here.</div>
+      </div>
+    </div>
+  </fieldset>
+
+  <p class="actions form-actions sticky">
+    <button type="submit" class="btn">{{ submit_label }}</button>
+    <a class="btn secondary" href="{{ back_url }}">Cancel</a>
+  </p>
+</form>
+
+<dialog class="sheet sheet--form" id="quick-supplier" aria-labelledby="quick-supplier-title">
+  <form>
+    <div class="sheet__head">
+      <div>
+        <h2 id="quick-supplier-title">New supplier</h2>
+        <p>Saved straight into the asset you are editing.</p>
+      </div>
+      <button type="button" class="btn secondary small icon-action sheet__close" data-dialog-cancel title="Close"><svg class="i" aria-hidden="true"><use href="/static/icons/sprite.svg#i-x"></use></svg><span class="visually-hidden">Close</span></button>
+    </div>
+    <div class="sheet__body">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <ul class="errors" role="alert" hidden></ul>
+      <div class="form-grid">
+        <div class="wide">
+          <label for="qs-name">Name</label>
+          <input type="text" id="qs-name" name="name" required maxlength="200">
+          <ul class="suggestions" hidden></ul>
+        </div>
+        <div class="wide">
+          <label for="qs-website">Website</label>
+          <input type="url" id="qs-website" name="website" maxlength="300">
+        </div>
+        <div>
+          <label for="qs-privacy_url">Privacy notice link</label>
+          <input type="url" id="qs-privacy_url" name="privacy_url" maxlength="300">
+        </div>
+        <div>
+          <label for="qs-trust_url">Trust centre link</label>
+          <input type="url" id="qs-trust_url" name="trust_url" maxlength="300">
+        </div>
+        <div>
+          <label for="qs-country">Country</label>
+          <input type="text" id="qs-country" name="country" maxlength="100">
+        </div>
+        <div>
+          <label for="qs-contact_name">Contact name</label>
+          <input type="text" id="qs-contact_name" name="contact_name" maxlength="200">
+        </div>
+        <div>
+          <label for="qs-contact_email">Contact email</label>
+          <input type="email" id="qs-contact_email" name="contact_email" maxlength="254">
+        </div>
+        <div>
+          <label for="qs-criticality">Criticality</label>
+          <select id="qs-criticality" name="criticality">
+            <option value="">Not rated</option>
+            {% for n, label in RATING_LABELS.items() %}
+            <option value="{{ n }}">{{ n }} &middot; {{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label for="qs-processes_personal_data">Processes personal data</label>
+          <input type="checkbox" id="qs-processes_personal_data" name="processes_personal_data" value="on">
+        </div>
+        <input type="hidden" name="catalogue_key" id="qs-catalogue_key">
+        <input type="hidden" name="certifications" id="qs-certifications">
+      </div>
+      <div class="help" data-vendor-note hidden>Filled from the built-in vendor list. Check the details before saving.</div>
+    </div>
+    <div class="sheet__foot">
+      <button type="submit" class="btn">Save</button>
+      <button type="button" class="btn secondary" data-dialog-cancel>Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="sheet sheet--form" id="quick-location" aria-labelledby="quick-location-title">
+  <form>
+    <div class="sheet__head">
+      <div>
+        <h2 id="quick-location-title">New location</h2>
+        <p>Added to your locations and picked for this asset.</p>
+      </div>
+      <button type="button" class="btn secondary small icon-action sheet__close" data-dialog-cancel title="Close"><svg class="i" aria-hidden="true"><use href="/static/icons/sprite.svg#i-x"></use></svg><span class="visually-hidden">Close</span></button>
+    </div>
+    <div class="sheet__body">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <ul class="errors" role="alert" hidden></ul>
+      <div class="form-grid">
+        <div>
+          <label for="ql-name">Name</label>
+          <input type="text" id="ql-name" name="name" required maxlength="200">
+        </div>
+        <div>
+          <label for="ql-kind">Kind</label>
+          <input type="text" id="ql-kind" name="kind" list="ql-kinds" maxlength="100">
+          <datalist id="ql-kinds">
+            <option value="Office"></option>
+            <option value="Data centre"></option>
+            <option value="Comms room"></option>
+            <option value="Secure storage"></option>
+            <option value="Cloud region"></option>
+            <option value="Home worker"></option>
+            <option value="Third-party site"></option>
+          </datalist>
+        </div>
+        <div class="wide">
+          <label for="ql-address">Address</label>
+          <input type="text" id="ql-address" name="address" maxlength="500">
+        </div>
+      </div>
+    </div>
+    <div class="sheet__foot">
+      <button type="submit" class="btn">Save</button>
+      <button type="button" class="btn secondary" data-dialog-cancel>Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+{% if can("people", "edit") %}
+<dialog class="sheet sheet--form" id="quick-person" aria-labelledby="quick-person-title">
+  <form>
+    <div class="sheet__head">
+      <div>
+        <h2 id="quick-person-title">New person</h2>
+        <p>Added to the directory and picked for this field.</p>
+      </div>
+      <button type="button" class="btn secondary small icon-action sheet__close" data-dialog-cancel title="Close"><svg class="i" aria-hidden="true"><use href="/static/icons/sprite.svg#i-x"></use></svg><span class="visually-hidden">Close</span></button>
+    </div>
+    <div class="sheet__body">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <ul class="errors" role="alert" hidden></ul>
+      <div class="form-grid">
+        <div>
+          <label for="qp-display_name">Display name</label>
+          <input type="text" id="qp-display_name" name="display_name" required maxlength="200">
+        </div>
+        <div>
+          <label for="qp-email">Email</label>
+          <input type="email" id="qp-email" name="email" required maxlength="254">
+        </div>
+        <div>
+          <label for="qp-department">Department</label>
+          <input type="text" id="qp-department" name="department" maxlength="200">
+        </div>
+      </div>
+    </div>
+    <div class="sheet__foot">
+      <button type="submit" class="btn">Save</button>
+      <button type="button" class="btn secondary" data-dialog-cancel>Cancel</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script src="{{ static_url('js/asset-form.js') }}" defer></script>
+<script src="{{ static_url('js/quick-add.js') }}" defer></script>
+{% endblock %}

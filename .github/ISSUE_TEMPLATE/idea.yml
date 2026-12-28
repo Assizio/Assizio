@@ -1,0 +1,18 @@
+name: I've got an idea
+description: Suggest a feature, a connector or a change.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The problem matters more to us than the solution, so start there.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+      description: If it's a new connector, tell us which product and what you'd want to see from it.
+    validations:
+      required: false

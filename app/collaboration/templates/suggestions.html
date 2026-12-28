@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% from "_header_more.html" import header_more with context %}
+{% block title %}Suggestions &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{#- DDR-015: the Query ribbon is the only filter surface (Status, Severity, Check, Owner, Team and Company show as its
+    pills), then Cases / Live checks, one list at a time, then the check strip. -#}
+{% call page_head("Suggestions", purpose="Review findings and decide what needs attention.") %}{% endcall %}
+{% if filters.model %}
+  {% from "_macros.html" import list_controls with context %}
+  {{ list_controls(filters.model, other=chips) }}
+{% elif chips %}
+  <ul class="sugg-chips" aria-label="Filters">{% for chip in chips %}<li>{{ chip.label }} <a href="{{ chip.remove_href }}">Remove<span class="visually-hidden"> filter: {{ chip.label }}</span></a></li>{% endfor %}</ul>
+{% endif %}
+{% if ai_enabled %}
+<nav class="tabs" aria-label="Suggestion source">
+  <a href="{{ filters.link('/suggestions?view=' ~ view ~ '&severity=' ~ severity) }}"{% if not ai %} aria-current="page" class="active"{% endif %}>Rule-based ({{ rule_count }})</a>
+  <a href="{{ filters.link('/suggestions?tier=ai_enrichment&view=' ~ ('open' if view == 'usage' else view) ~ '&severity=' ~ severity) }}"{% if ai %} aria-current="page" class="active"{% endif %}>AI proposals ({{ ai_count }})</a>
+</nav>
+{% endif %}
+{% if ai %}<p>AI enrichment proposed these values from the available record details. Check each change before accepting it.</p>{% endif %}
+{% if changes %}
+<details class="card">
+  <summary>Reviewed dependencies to check ({{ changes | length }})</summary>
+  <ul>{% for client, left, server, right, reason in changes %}
+    <li><a href="/assets/{{ client }}">{{ left }}</a> depends on <a href="/assets/{{ server }}">{{ right }}</a> · {{ reason }}</li>
+  {% endfor %}</ul>
+</details>
+{% endif %}
+{% if inventory %}
+<section class="card" aria-label="Darktrace inventory">
+<h2>Darktrace inventory from the last 14 days</h2>
+<p>Missing records require an expected source with a complete import. Incomplete feeds and equipment outside the source’s scope cannot establish a gap.</p>
+{% for group in inventory | groupby('status') %}
+<details>
+  <summary>{{ {'missing': 'Missing from an expected source', 'retired': 'Recently seen and marked inactive', 'ambiguous': 'Conflicting matches', 'unmatched': 'Unmatched inventory'}.get(group.grouper, 'Review inventory') }} ({{ group.list | length }})</summary>
+  <ul>{% for item in group.list %}
+    <li>{% if item.asset_id %}<a href="/assets/{{ item.asset_id }}">Asset {{ item.asset_id }}</a>{% else %}Record {{ item.record_id }}{% endif %}
+    · Darktrace {{ item.instance_id }} · seen {{ item.seen | date }}{% if item.complete %} · missing from {{ item.complete | join(', ') }}{% endif %}</li>
+  {% endfor %}</ul>
+</details>
+{% endfor %}
+</section>
+{% endif %}
+
+{# @component
+when_to_use: One Suggestions filter (Status, Severity, Owner, Team, Company) as a menu of links that add a ribbon pill.
+not_for: Commands, or any list whose fields the Query ribbon's own Filter dialog already offers.
+canonical_example: {{ picker("pick-status", "Status", status_links, status_label) }}
+#}{%- macro picker(id, label, links, current="") -%}
+{%- if links %}
+<div class="control-menu sugg-picker">
+  <button class="btn secondary small control-trigger" type="button" popovertarget="{{ id }}">{{ label }}<svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-chev-down"></use></svg></button>
+  <div class="control-popover more-menu__panel" id="{{ id }}" popover="auto" role="group" aria-label="Filter by {{ label | lower }}">
+    {% for text, href in links %}<a class="more-menu__item" href="{{ href }}"{% if text == current %} aria-current="true"{% endif %}>{{ text }}</a>{% endfor %}
+  </div>
+</div>
+{%- endif %}
+{%- endmacro %}
+<div class="sugg-bar">
+  {% if not ai %}
+  <nav class="tabs sugg-lists" aria-label="Which list">
+    <a href="{{ list_hrefs.cases }}"{% if listing == 'cases' %} aria-current="page" class="active"{% endif %}>Cases <span class="sugg-n">{{ case_count }}</span></a>
+    <a href="{{ list_hrefs.live }}"{% if listing == 'live' %} aria-current="page" class="active"{% endif %}>Live checks <span class="sugg-n">{{ live_count }}</span></a>
+  </nav>
+  {% endif %}
+  {% set has_pickers = (listing == 'cases' and (status_links or severity_links)) or (not ai and (owner_links or team_links or company_links)) %}
+  {% if has_pickers %}
+  <div class="sugg-pickers" role="group" aria-label="Add a filter">
+    {% if listing == 'cases' %}
+    {{ picker("pick-status", "Status", status_links, status_label) }}
+    {{ picker("pick-severity", "Severity", severity_links, severity | capitalize if severity else "Any severity") }}
+    {% endif %}
+    {% if not ai %}
+    {{ picker("pick-owner", "Owner", owner_links) }}
+    {{ picker("pick-team", "Team", team_links) }}
+    {{ picker("pick-company", "Company", company_links) }}
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+
+{% if not ai %}
+{%- set some = strip | selectattr("count") | list %}
+{%- set empty = strip | rejectattr("count") | rejectattr("current") | list %}
+<nav class="type-strip sugg-strip" aria-label="Checks">
+  <ul>
+    <li><a href="{{ strip_all }}"{% if not check %} aria-current="true"{% endif %}><span class="type-strip__label">All checks</span> <span class="type-strip__count">{{ strip_total }}</span></a></li>
+    {%- for c in strip if c.count or c.current %}
+    <li><a href="{{ c.href }}"{% if c.current %} aria-current="true"{% endif %}><span class="type-strip__label">{{ c.label }}</span> <span class="type-strip__count">{{ c.count }}</span></a></li>
+    {%- endfor %}
+    {%- if empty %}
+    <li><details class="sugg-strip__more"><summary>+{{ empty | length }} with none</summary>
+      <ul>{% for c in empty %}<li><a href="{{ c.href }}">{{ c.label }}</a></li>{% endfor %}</ul>
+    </details></li>
+    {%- endif %}
+  </ul>
+</nav>
+{% if identity_states %}
+<div class="notice" role="note">
+  <p><strong>What the access checks could not see:</strong></p>
+  <ul>
+    {% for sentence in identity_states %}<li>{{ sentence }}</li>{% endfor %}
+  </ul>
+</div>
+{% endif %}
+{% endif %}
+
+{% if listing == "cases" %}
+{% include "suggestions_inbox.html" %}
+{% else %}
+<section class="sugg-section" aria-labelledby="sugg-list-title">
+  <h2 id="sugg-list-title" class="visually-hidden">{% if dismissed %}Dismissed live checks{% else %}Live checks{% endif %}</h2>
+  {% if dismissed %}<p class="panel-purpose">Each one was dismissed for everyone, with its reason. Bring one back to list it again.</p>{% endif %}
+  {% if rows %}
+  <ol class="sugg-list sugg-list--rows">
+    {% for r in rows %}
+    <li class="sugg-row" id="suggestion-{{ r.index }}">
+      <p class="sugg-row__meta"><span class="notif-kind">{{ r.label }}</span>{% if r.due %} <span class="sugg-row__date"><time datetime="{{ r.due_iso }}">{{ r.due }}</time></span>{% endif %}</p>
+      <p class="sugg-row__title"><a href="{{ r.link }}">{{ r.name }}</a></p>
+      <p class="sugg-row__why">{{ r.why }} <span class="sugg-row__step">{{ r.step }}</span></p>
+      {% if dismissed %}
+      <dl class="sugg-dismissal">
+        <div><dt>Dismissed by</dt><dd>{{ r.who }}</dd></div>
+        <div><dt>When</dt><dd>{{ r.when }}</dd></div>
+        <div><dt>Why</dt><dd>{{ r.reason }}</dd></div>
+        <div><dt>Until</dt><dd>{{ r.until }}</dd></div>
+      </dl>
+      {% if r.can_dismiss %}
+      <form method="post" action="/suggestions/restore" class="sugg-action">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="dismissal_id" value="{{ r.dismissal_id }}">
+        <input type="hidden" name="back" value="{{ back }}">
+        <button type="submit" class="btn secondary small">Bring back<span class="visually-hidden">: {{ r.name }}</span></button>
+      </form>
+      {% endif %}
+      {% elif r.send or r.can_dismiss %}
+      <div class="sugg-row__actions">
+        {% if r.send %}
+        <form method="post" action="/send" class="sugg-action">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="kind" value="asset">
+          <input type="hidden" name="ids" value="{{ r.record_id }}">
+          <input type="hidden" name="template" value="{{ r.template }}">
+          <input type="hidden" name="apply_template" value="1">
+          <button type="submit" class="btn secondary small">Send to the service desk<span class="visually-hidden">: {{ r.name }}</span></button>
+        </form>
+        {% endif %}
+        {% if r.can_dismiss %}
+        <a class="btn secondary small" data-case-sheet="row" href="/suggestions/dismiss?{{ {'check': r.check, 'kind': r.kind, 'record_id': r.record_id, 'subject': r.subject, 'back': back} | urlencode }}">Dismiss<span class="visually-hidden">: {{ r.name }}</span></a>
+        {% endif %}
+      </div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% with page=live_page, pages=live_pages, prev_url=live_previous, next_url=live_following %}{% include "_admin_pager.html" %}{% endwith %}
+  {% elif dismissed %}
+  <p class="sugg-empty">{% if filtered %}No dismissed suggestions match these filters. <a href="{{ filters.link(all_href) }}">Show all</a>.{% else %}Nothing has been dismissed.{% endif %}</p>
+  {% else %}
+  <p class="sugg-empty">{% if filtered %}No suggestions match these filters. <a href="{{ filters.link(all_href) }}">Show all</a>.{% else %}Nothing needs doing before the next check. Warranties, leavers, devices no tool has seen and support dates are checked each time this page opens.{% endif %}</p>
+  {% endif %}
+</section>
+{% endif %}
+<dialog class="sheet" id="case-sheet" aria-labelledby="case-sheet-title">
+  <div class="sheet__head">
+    <div>
+      <h2 id="case-sheet-title" tabindex="-1" data-case-sheet-title>Update case</h2>
+      <p data-case-sheet-purpose></p>
+    </div>
+    <button type="button" class="btn secondary small icon-action sheet__close" data-sheet-close title="Close"><svg class="i" aria-hidden="true"><use href="/static/icons/sprite.svg#i-x"></use></svg><span class="visually-hidden">Close</span></button>
+  </div>
+  <div class="sheet__body" data-case-sheet-body></div>
+</dialog>
+{% endblock %}
+{% block scripts %}<script src="{{ static_url('js/case-sheet.js') }}" defer></script>{% endblock %}

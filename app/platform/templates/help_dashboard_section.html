@@ -1,0 +1,38 @@
+{% from "_macros.html" import loop_figure %}
+<h2>Customise Home</h2>
+<p>Home shows the tiles chosen for it, in the order they are listed. Until you change anything you see the organisation's default. If there is no default, you see the ready-made Overview, which is the Home described above.</p>
+<p>There are two copies to know about. The organisation's default is what everyone sees on Home until they make their own copy. Your own copy is made the first time you save a change on Customise Home, and it starts from the tiles you see at that moment. Only an Admin changes the organisation's default, under Settings, <a href="/admin/dashboard">Home dashboard</a>. Changing the default never changes anyone's own copy.</p>
+<p>Choose <em>Customise</em> in the greeting at the top of Home. The Customise Home page shows your tiles laid out as on Home, with up to 24 tiles. On it you can:</p>
+<ul>
+  <li>move a tile by dragging it, or with the arrow keys on its grip, or with <em>Move earlier</em> and <em>Move later</em> in its options menu;</li>
+  <li>make a tile <em>Normal</em> width or <em>Wide</em> in the same menu;</li>
+  <li>remove a tile with <em>Remove</em> in the same menu;</li>
+  <li>add a tile under <em>Add a tile</em>: choose the kind of tile, then the choice for that kind. The kinds are Count, Needs attention, Expiring soon, Renewals due, {% if entitled("intelligence") %}Trend graph with its period, Saved report, {% endif %}Saved filter count and Breakdowns.{% if entitled("intelligence") %} A saved report shows as a grand total, its first ten rows or groups, or a chart.{% endif %} The other choices on the form are ignored.</li>
+</ul>
+{% if entitled("intelligence") %}
+{% call loop_figure("On Customise Home, a saved report is chosen under Add a tile, and Add tile puts it at the end of the list, where it can be moved up or down.") %}
+<div class="mock__chrome"><i></i><i></i><i></i><span>Customise Home</span></div>
+<div class="mock__body mock__body--plain">
+  <div class="mock__main">
+    <h3>Customise Home</h3>
+    <div class="mock__rows">
+      <div><b>Needs attention</b><span class="mbtn">Remove</span></div>
+      <div><b>Open vulnerabilities</b><span class="mbtn">Remove</span></div>
+      <div class="dt__new"><b>Warranties ending</b><span class="mbtn">Remove</span></div>
+    </div>
+    <div class="mock__row"><span class="mock__field"><span>Add a tile</span><span class="inp">Saved report: Warranties ending</span></span><span class="mbtn mbtn--primary dt__press">Add tile</span></div>
+    <svg class="mock__cursor dt__cursor" viewBox="0 0 14 14"><path d="M1 1l11 5-5 1.5L5.5 13z"/></svg>
+  </div>
+</div>
+{% endcall %}
+{% endif %}
+<p>With JavaScript, moves, sizes and removals take effect when you choose <em>Save</em>, once for the whole layout. Dragging needs JavaScript. Without it, each menu choice saves at once and the options menu moves a tile one place at a time. Every control works from the keyboard.</p>
+<p>Under <em>Start from a ready-made dashboard</em>, choose one of these four and then <em>Start from this dashboard</em>. Its tiles replace yours. They are not added to them.</p>
+<ul>
+  <li><em>Overview</em>: the Home described above, as tiles.</li>
+  <li><em>Security</em>: the devices missing Defender{% if entitled("intelligence") %}, the unapproved software, graphs of open vulnerabilities and of devices missing from Defender and Intune, the coverage gaps by tool pair and the vulnerabilities by team{% else %} and the unapproved software{% endif %}.</li>
+  <li><em>IT operations</em>: Needs attention, {% if entitled("intelligence") %}a graph of the assets in use, the stale and untriaged counts, the next expiries and the hardware by owner and team{% else %}the stale and untriaged counts and the next expiries{% endif %}.</li>
+  <li><em>Renewals and spend</em>: the renewals due and overdue{% if entitled("intelligence") %}, the contracts renewing by supplier, a graph of warranties running out{% endif %} and the next renewals.</li>
+</ul>
+<p>A tile you cannot see shows "This tile is not available to you" and a Remove button, with no figures. That happens when its {% if entitled("intelligence") %}saved report or {% endif %}saved filter has been deleted, is not shared with you, or belongs to someone else, and when your role does not cover what the tile shows, such as a contracts tile for someone who cannot see contracts. A security tile for a connector that is switched off is not shown on Home until the connector is on.</p>
+<p>To go back to the organisation's default, choose <em>Reset to the organisation's default</em> on Customise Home. That deletes your own copy. Your next change makes a new copy.</p>

@@ -1,0 +1,51 @@
+{% extends "help_page.html" %}
+{% block article %}
+{% from "_macros.html" import figure, callout %}
+<p>Each supplier record holds the due diligence evidence ISO 27002 5.19 to 5.22 expects: who they are, how critical they are to {{ branding.organisation_or_default }}, whether they handle personal data, what certifications they hold, and when they were last reviewed.</p>
+
+<h2>Adding a supplier</h2>
+<p>Start typing the name. Common IT and security vendors (Microsoft, Tenable, CrowdStrike, Mimecast and about fifty others) come from a built-in list; choosing one fills in the website, privacy notice, trust centre and headquarters country. The list works offline, but companies move pages and change hands, so check the filled-in values before you save. Certifications are never filled in for you: read them from the supplier's trust centre.</p>
+{% call figure("Typing a supplier's name offers the built-in vendor list. Choosing an entry fills in the website, privacy notice, trust centre and headquarters country; certifications stay empty.") %}
+<div class="mock__chrome"><i></i><i></i><i></i><span>Inventory, Suppliers, New supplier</span></div>
+<div class="mock__body">
+  <div class="mock__side"><span>Home</span><span class="on">Inventory</span><span>Graph</span><span>Governance</span><span>Intelligence</span><span>Settings</span></div>
+  <div class="mock__main">
+    <h3>New supplier</h3>
+    <div class="mock__field"><span>Name</span><div class="inp is-focus">Ten</div></div>
+    <div class="mock__suggest"><div class="on">Tenable<span>tenable.com</span></div><div>TeamViewer<span>teamviewer.com</span></div></div>
+    <div class="mock__grid">
+      <div class="mock__field"><span>Website</span><div class="inp is-mono">https://www.tenable.com</div></div>
+      <div class="mock__field"><span>Headquarters country</span><div class="inp">United States</div></div>
+    </div>
+  </div>
+</div>
+{% endcall %}
+<p>From the asset form, use <strong>+ New</strong> beside the Supplier list to add one without leaving the page. On the supplier form, the sections are Company, Contact, Due diligence and Notes.</p>
+
+<h2>Criticality</h2>
+<p>Rate how much {{ branding.organisation_or_default }} depends on the supplier, from 1 (Low) to 4 (Critical). High and Critical suppliers need a review at least once a year, and the contract should cover security requirements (ISO 27002 5.20).</p>
+
+<h2>Personal data and DPAs</h2>
+<p>If the supplier processes personal data for {{ branding.organisation_or_default }}, tick <em>Processes personal data</em>, and tick <em>DPA in place</em> once a data processing agreement is signed.</p>
+{% call callout(kind="warn") %}A supplier with the first box ticked and the second empty is a gap to close.{% endcall %}
+
+<h2>Supplier reviews</h2>
+<p>Compliance carry out third-party supplier reviews in the GRC tool. Record the outcome, the review date and the GRC reference here. These are the evidence dates on the Due diligence section of the supplier form:</p>
+<ul>
+  <li><em>Last review date</em> is the day the supplier was last checked.</li>
+  <li><em>Next review date</em> is the day the next check is due. If you leave it blank, it is set to a year after the last review.</li>
+</ul>
+<p>The <a href="/suppliers">Suppliers</a> list shows each supplier's next review date. A badge beside each date gives the days left, or how long ago it passed.</p>
+
+<h2>Portfolio and roles</h2>
+<p>When your access includes the software and devices the register has found, the Suppliers page also lists the publishers, service operators and resellers it found there. The page has three tabs: All suppliers, Approved and Discovered. Approved lists portfolios with at least one approved product, including products approved with conditions. A product decision does not approve the supplier.</p>
+<p>The <em>Portfolio &amp; roles</em> menu beside the tabs narrows the page. Choose these, then Apply. Reset puts everything back:</p>
+<ul>
+  <li><em>Company</em>, where there is more than one company.</li>
+  <li><em>Use context</em>: Internal, Customer, Partner or Vendor.</li>
+  <li><em>Delivery type</em>: Installed, SaaS or Hosted.</li>
+  <li><em>Supplier roles</em>: Supplier, Publisher, Service operator or Reseller. A supplier with several roles in the chosen portfolio is listed once.</li>
+  <li><em>Role matching</em>: Match any keeps suppliers with at least one of the roles you ticked. Match all keeps only suppliers with every role you ticked. With no role ticked, roles do not filter the list.</li>
+</ul>
+<p>Decisions and roles apply to the chosen portfolio. Supplier reviews are shared. Anyone without access to devices sees only the supplier records, with no portfolio. The portfolio you choose, the tab and the roles are kept when you save a view and in the CSV exports of the list.</p>
+{% endblock %}

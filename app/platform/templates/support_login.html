@@ -1,0 +1,26 @@
+{% extends "support_base.html" %}
+{% block title %}Support sign-in{% endblock %}
+{% block content %}
+<div class="pr-panel">
+  <h1>Support sign-in</h1>
+  {% if error %}
+  <div class="errors" role="alert" tabindex="-1" id="form-errors">{{ error }}</div>
+  {% endif %}
+  <form method="post" action="/support/login" class="pr-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div>
+      <label for="email">Email</label>
+      <input type="text" id="email" name="email" value="{{ email }}" autocomplete="username" spellcheck="false">
+    </div>
+    <div>
+      <label for="password">Password</label>
+      <input type="password" id="password" name="password" autocomplete="current-password">
+    </div>
+    <div>
+      <label for="code">Code from your authenticator app</label>
+      <input type="text" id="code" name="code" inputmode="numeric" autocomplete="one-time-code">
+    </div>
+    <div class="form-actions"><button type="submit" class="btn">Sign in</button></div>
+  </form>
+</div>
+{% endblock %}

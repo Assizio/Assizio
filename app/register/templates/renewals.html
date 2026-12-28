@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% from "_macros.html" import empty_note with context %}
+{% from "_macros.html" import page_head with context %}
+{% from "_list_card.html" import card_cells %}
+{% block title %}Renewals &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head("Renewals", "Contracts still open for renewal that end in the next 365 days, grouped by how soon the end date falls.") %}
+    <a class="btn secondary" href="/contracts">All contracts</a>
+  {% endcall %}
+{% from "_macros.html" import list_controls with context %}
+{{ list_controls(controls) }}
+
+{#- DDR-019: an empty band is its heading and one quiet line, with no table headings. #}
+{% set band_empty = {"overdue": "Nothing is overdue.", "next_30": "Nothing ends in the next 30 days.", "days_31_90": "Nothing ends in 31 to 90 days.", "days_91_365": "Nothing ends in 91 to 365 days."} %}
+{% set band_filtered = controls.q or (controls.tree and controls.tree.count) %}
+{% set total_cols = controls.selected | length + (1 if "end_date" in controls.selected else 0) + (1 if "notice" in controls.selected else 0) %}
+{% for group in groups %}
+<section class="card renewals-band renewals-band--{{ group.key }}" aria-labelledby="band-{{ group.key }}">
+  <header class="renewals-band__head">
+    <h2 id="band-{{ group.key }}" class="renewals-band__title">
+      <span class="renewals-band__mark" aria-hidden="true"></span>
+      <span>{{ group.label }}</span>
+    </h2>
+    <span class="renewals-band__count">{{ group.contracts | length }} contract{{ "s" if group.contracts | length != 1 }}</span>
+    {% if group.rows and "annual_cost" in controls.selected %}
+    <span class="renewals-band__subtotal">
+      <span class="renewals-band__sublabel">Annual subtotal</span>
+      <span class="renewals-band__subval">{% for code, amount in group.subtotals %}{{ amount | money(code) }}{% if not loop.last %} &middot; {% endif %}{% else %}{{ 0 | money }}{% endfor %}</span>
+    </span>
+    {% endif %}
+  </header>
+  {% if group.rows %}
+  <div class="table-wrap">
+    <table class="list renewals-table is-cards">
+      <colgroup>
+        {%- for k in controls.selected -%}
+        <col class="col-{{ k }}">
+        {%- if k == "end_date" %}<col class="col-end_countdown">{% endif -%}
+        {%- if k == "notice" %}<col class="col-notice_countdown">{% endif -%}
+        {%- endfor -%}
+      </colgroup>
+      <thead>
+        <tr>
+          {% for k in controls.selected %}
+          {% if k == "end_date" %}
+          <th scope="col">{{ labels[k] }}</th>
+          <th scope="col" class="num">Days left</th>
+          {% elif k == "notice" %}
+          <th scope="col">{{ labels[k] }}</th>
+          <th scope="col" class="num">Notice status</th>
+          {% elif k == "annual_cost" %}
+          <th scope="col" class="num">{{ labels[k] }}</th>
+          {% else %}
+          <th scope="col">{{ labels[k] }}</th>
+          {% endif %}
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in group.rows %}
+        {% set contract = row.contract %}
+        {% set end_badge = countdown_badge(contract.end_date, kind="expiry") %}
+        {% set notice_badge = countdown_badge(row.notice, kind="notice") %}
+        <tr>
+          {% for k in controls.selected %}
+          {% if k == "name" %}<td class="c-title" data-card="title"><a href="/contracts/{{ contract.id }}">{{ contract.name }}</a></td>{% endif %}
+          {% if k == "kind" %}<td>{{ CONTRACT_KINDS.get(contract.kind, contract.kind) }}</td>{% endif %}
+          {% if k == "owner" %}<td>{{ contract.owner.display_name if contract.owner_id else "Not set" }}</td>{% endif %}
+          {% if k == "end_date" %}<td class="c-date">{{ contract.end_date | date_dense }}</td><td class="c-countdown"><span class="badge {{ end_badge.tone }}">{{ end_badge.text }}</span></td>{% endif %}
+          {% if k == "notice" %}<td class="c-date">{{ (row.notice | date_dense) if row.notice else "Not set" }}</td><td class="c-countdown">{% if row.notice %}<span class="badge {{ notice_badge.tone }}">{{ notice_badge.text }}</span>{% else %}<span class="quiet">Not set</span>{% endif %}</td>{% endif %}
+          {% if k == "annual_cost" %}<td class="num">{{ (contract.annual_cost | money(contract.currency or 'GBP')) if contract.annual_cost is not none else "Not set" }}</td>{% endif %}
+          {% endfor %}
+          {#- DDR-018: on a phone the chip is the days-left badge; the band heading carries the rest. -#}
+          {% set days_chip %}<span class="badge {{ end_badge.tone }}">{{ end_badge.text }}</span>{% endset %}
+          {% set owner_name = contract.owner.display_name if contract.owner_id else None %}
+          {% set notice_text = ("Renewal notice " ~ (row.notice | date)) if row.notice else None %}
+          {% set cost_text = ((contract.annual_cost | money(contract.currency or 'GBP')) ~ " a year") if contract.annual_cost is not none else None %}
+          {{ card_cells(sub=CONTRACT_KINDS.get(contract.kind, contract.kind), lines=[[owner_name, "Ends " ~ (contract.end_date | date)], [notice_text, cost_text]], chip=days_chip | trim) }}
+        </tr>
+        {% endfor %}
+      </tbody>
+      {% if group.rows | length == group.contracts | length and "annual_cost" in controls.selected %}
+      <tfoot>
+        <tr>
+          <th scope="row" colspan="{{ total_cols - 1 }}">Annual cost subtotal</th>
+          <td class="num">{% for code, amount in group.subtotals %}{{ amount | money(code) }}{% if not loop.last %}<br>{% endif %}{% else %}{{ 0 | money }}{% endfor %}</td>
+        </tr>
+      </tfoot>
+      {% endif %}
+    </table>
+  </div>
+  {% else %}
+  {{ empty_note("No contracts in this band match the search or filters." if band_filtered else band_empty.get(group.key, "No contracts in this band.")) }}
+  {% endif %}
+</section>
+{% endfor %}
+{% include "_admin_pager.html" %}
+{% endblock %}

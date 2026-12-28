@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% from "_data_macros.html" import criticality_badge with context %}
+{% from "_macros.html" import page_head, list_controls, filter_bar, empty_state, edit_link, no_matches with context %}
+{% from "_list_card.html" import card_cells %}
+{% from "_header_more.html" import header_more with context %}
+{% block title %}Business apps &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{# 3.10.0 (#520 Slice 1C): the ISO 27001 register of business applications and SaaS. Software a connector finds on
+   devices is not here: it stays under Software and on each device's Endpoint software and posture card. #}
+{% call page_head("Business apps", "The applications and SaaS services the organisation runs, who owns each one, the data it holds and the contracts and assets behind it.", tip_key="page_business_apps") %}
+    {% if can("assets", "edit") %}
+    <a class="btn" href="/business-apps/new">New business application</a>
+    {% endif %}
+  {% endcall %}
+
+<nav class="tabs" aria-label="Governance gaps">
+  <a href="{{ flag_url('') }}"{% if not flt.flag %} class="active" aria-current="page"{% endif %}>All</a>
+  {%- for key, text in flag_labels.items() %}
+  <a href="{{ flag_url(key) }}"{% if flt.flag == key %} class="active" aria-current="page"{% endif %}>{{ text }} ({{ flag_counts.get(key, 0) }})</a>
+  {%- endfor %}
+</nav>
+
+{% set panel %}
+<div class="add-filter__grid">
+  <div>
+    <label for="f-status">Status</label>
+    <select id="f-status" name="status">
+      <option value="">Any status</option>
+      {% for key, text in APP_STATUSES.items() %}<option value="{{ key }}"{% if flt.status == key %} selected{% endif %}>{{ text }}</option>{% endfor %}
+    </select>
+  </div>
+  <div>
+    <label for="f-hosting">Hosting</label>
+    <select id="f-hosting" name="hosting">
+      <option value="">Any hosting</option>
+      {% for key, text in APP_HOSTING_TYPES.items() %}<option value="{{ key }}"{% if flt.hosting == key %} selected{% endif %}>{{ text }}</option>{% endfor %}
+    </select>
+  </div>
+  {% if companies %}
+  <div>
+    <label for="f-company">Company</label>
+    <select id="f-company" name="company">
+      <option value="">Any company</option>
+      {% for c in companies %}<option value="{{ c.id }}"{% if flt.company == c.id %} selected{% endif %}>{{ c.name }}</option>{% endfor %}
+    </select>
+  </div>
+  {% endif %}
+</div>
+{% endset %}
+{% set hidden = [("flag", flt.flag)] if flt.flag else [] %}
+{{ list_controls(controls) }}
+<details data-legacy-controls{% if request.query_params.get("fb") or (builder and builder.chips) %} open{% endif %}>
+  <summary>Existing filters</summary>
+{{ filter_bar("/business-apps", total, "business application", "business applications", q=flt.q, placeholder="Name or description", panel=panel, hidden=hidden, clear_href="/business-apps", filtered=flt.active) }}
+</details>
+
+{% if apps %}
+<div class="table-wrap">
+  <table class="list is-cards">
+    <thead>
+      <tr>
+        {% for column in (controls.selected if controls else ['name', 'status', 'hosting_type', 'owner', 'criticality', 'flags']) %}
+          {% if column == "name" %}
+            <th scope="col">Name</th>
+          {% elif column == "status" %}
+            <th scope="col">Status</th>
+          {% elif column == "hosting_type" %}
+            <th scope="col">Hosting</th>
+          {% elif column == "owner" %}
+            <th scope="col">Owner</th>
+          {% elif column == "criticality" %}
+            <th scope="col">Criticality</th>
+          {% elif column == "flags" %}
+            <th scope="col">Governance</th>
+          {% endif %}
+        {% endfor %}
+        <th scope="col">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% set status_tones = {"active": "ok", "planned": "info", "retiring": "warn", "decommissioned": "muted"} %}
+      {% for app in apps %}
+      <tr>
+        {% for column in (controls.selected if controls else ['name', 'status', 'hosting_type', 'owner', 'criticality', 'flags']) %}
+          {% if column == "name" %}
+            <td class="c-title" data-card="title"><a href="/business-apps/{{ app.id }}">{{ app.name }}</a>{% if app.processes_pii %} <span class="badge info">PII</span>{% endif %}</td>
+          {% elif column == "status" %}
+            <td><span class="badge {{ 'quiet' if app.status == 'active' else status_tones.get(app.status, 'muted') }}">{{ APP_STATUSES.get(app.status, app.status) }}</span></td>
+          {% elif column == "hosting_type" %}
+            <td>{{ APP_HOSTING_TYPES.get(app.hosting_type, "Not set") }}</td>
+          {% elif column == "owner" %}
+            <td>{% if app.owner_id %}{{ app.owner.display_name }}{% elif app.owner_team_id %}{{ app.owner_team.name }}{% else %}Not set{% endif %}</td>
+          {% elif column == "criticality" %}
+            <td>{% if app.criticality %}{{ criticality_badge(app.criticality) }}{% else %}Not rated{% endif %}</td>
+          {% elif column == "flags" %}
+            <td>
+          {%- for key in flags.get(app.id, []) %}<span class="badge warn">{{ flag_labels[key] }}</span> {% else %}<span class="quiet">No gaps</span>{% endfor -%}
+        </td>
+          {% endif %}
+        {% endfor %}
+        {#- DDR-018: on a phone the chip shows only when the application has governance gaps, or is being retired. -#}
+        {% set app_flags = flags.get(app.id, []) %}
+        {% set gap_chip %}{% if app_flags %}<span class="badge warn">{{ app_flags | length }} governance {{ "gap" if app_flags | length == 1 else "gaps" }}</span>{% elif app.status == "retiring" %}<span class="badge warn">Retiring</span>{% endif %}{% endset %}
+        {% set owner_text = ("Owner " ~ app.owner.display_name) if app.owner_id else (("Owner " ~ app.owner_team.name) if app.owner_team_id else "No owner") %}
+        {% set rating_text = ("Criticality " ~ RATING_LABELS.get(app.criticality)) if app.criticality else "Not rated" %}
+        {{ card_cells(sub=APP_HOSTING_TYPES.get(app.hosting_type), lines=[[APP_STATUSES.get(app.status, app.status), owner_text], [rating_text, "Holds personal data" if app.processes_pii else None]], chip=gap_chip | trim) }}
+        <td data-card="actions">
+          <div class="row-actions">
+            {% if can("assets", "edit") %}{{ edit_link('/business-apps/' ~ app.id ~ '/edit', app.name) }}{% endif %}
+          </div>
+          {% if can("assets", "edit") %}
+          {% call header_more("business-app-more-" ~ app.id, app.name) %}
+            <a class="more-menu__item" href="/business-apps/{{ app.id }}/edit">Edit</a>
+          {%- endcall %}
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if pages > 1 %}
+<div class="pager">
+  {% if prev_url %}<a class="btn secondary" href="{{ prev_url }}">Previous</a>{% endif %}
+  <span>Page {{ page }} of {{ pages }} ({{ total }} total)</span>
+  {% if next_url %}<a class="btn secondary" href="{{ next_url }}">Next</a>{% endif %}
+</div>
+{% endif %}
+{% elif flt.active or (controls and controls.expr) %}
+{{ no_matches("business applications", flt.q, controls.clear_filters_url if controls else "/business-apps") }}
+{% elif can("assets", "edit") %}
+{{ empty_state("No business applications yet", "Add the applications and SaaS services the organisation relies on, with their owners, suppliers and the data they hold.", action_href="/business-apps/new", action_label="New business application") }}
+{% else %}
+{{ empty_state("No business applications yet", "No business application has been added yet. An editor or an admin can add them.") }}
+{% endif %}
+{% endblock %}

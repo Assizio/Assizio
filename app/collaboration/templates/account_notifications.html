@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
+{% block title %}Notification choices &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{{ page_head("Notification choices", purpose="Where each kind of notification reaches you. Until you choose, the organisation's default applies.") }}
+<div class="card form-width">
+  <h2>Where you hear about it</h2>
+  <p class="panel-purpose">In the register: listed in the Notifications panel at the top of every page. Email: sent to your address as it happens. Both: the two together. Off: not sent and not listed. Daily digest: held and sent once a day.</p>
+  {{ form_errors(errors) }}
+  <form method="post" action="/account/notifications" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-grid">
+      {% for row in rows %}
+      <div>
+        <label for="{{ row.field }}">{{ row.label }}</label>
+        <select id="{{ row.field }}" name="{{ row.field }}"{{ invalid(errors, row.field) }}>
+          {% for value, label in channels %}
+          <option value="{{ value }}"{% if row.value == value %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <p class="help">Organisation default: {{ row.default }}</p>
+        {{ field_error(errors, row.field) }}
+      </div>
+      {% endfor %}
+    </div>
+    <div class="form-actions">
+      <button type="submit" class="btn">Save choices</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

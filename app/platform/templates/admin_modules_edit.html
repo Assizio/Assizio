@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block title %}Change modules and modes &middot; {{ branding.product_name }}{% endblock %}
+{% block crumb_tail %}<li class="path__step path__step--last"><span aria-current="page">Change modules and modes</span></li>{% endblock %}
+{% block content %}
+{# DDR-017: the modules' edit page. One form holding every switch, Save changes and Cancel at its end. #}
+{{ page_head("Change modules and modes", purpose="Turn off the workflows a specialist tool already runs for you, so the register shows one clear picture.") }}
+
+<p>Turning a module off hides its pages, buttons and navigation. Nothing is deleted: turn it back on and every record is there as before.</p>
+
+<form method="post" action="/admin/modules">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <fieldset>
+    <legend>Optional modules</legend>
+    <p class="form-purpose">Which of these workflows the register runs for your organisation.</p>
+    <div class="form-grid">
+      {% for row in rows %}
+      <div class="wide">
+        <input type="checkbox" id="module-{{ row.key }}" name="{{ row.key }}" value="on" {% if row.enabled %}checked{% endif %} aria-describedby="module-{{ row.key }}-help">
+        <label for="module-{{ row.key }}">{{ row.label }}</label>
+        {% if row.managed_by %}<span class="badge info">Managed in {{ row.managed_by }}</span>{% endif %}
+        <div class="help" id="module-{{ row.key }}-help">{{ row.purpose }} {{ row.advice }} {{ row.why }}</div>
+      </div>
+      {% endfor %}
+    </div>
+  </fieldset>
+  <p class="settings-save">
+    <button type="submit" class="btn">Save changes</button>
+    <a class="btn secondary" href="/admin/modules">Cancel</a>
+  </p>
+</form>
+{% endblock %}

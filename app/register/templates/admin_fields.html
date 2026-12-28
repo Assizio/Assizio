@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, move_buttons, delete_button, form_errors, field_error, invalid with context %}
+{% block title %}Custom fields &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{{ page_head("Custom fields", purpose="Questions of your own on the asset form.") }}
+
+<p class="help">Custom fields add questions of your own to the asset form. Each one has a type, and it can apply to every category or to the ones you tick here. Values appear on the asset page, in the CSV export and import (the column <code>custom.&lt;key&gt;</code>) and in the API. A field can be deleted only while no asset holds a value for it; otherwise deactivate it, and its values stay where they are.</p>
+
+{{ form_errors(errors, lead=False) }}
+
+<div class="card">
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Order</th>
+          <th scope="col">Field</th>
+          <th scope="col">Type</th>
+          <th scope="col">Applies to</th>
+          <th scope="col">Required</th>
+          <th scope="col">Status</th>
+          <th scope="col">Assets</th>
+          <th scope="col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for field in fields %}
+        {% set used = counts.get(field.key, 0) %}
+        <tr>
+          <td>
+            {{ move_buttons('/admin/fields/' ~ field.key ~ '/move', loop.first, loop.last, field.label) }}
+          </td>
+          <td>
+            <a href="/admin/fields/{{ field.key }}/edit">{{ field.label }}</a>
+            <div><code>{{ field.key }}</code></div>
+          </td>
+          <td>{{ field.type_label }}</td>
+          <td>
+            {% if not field.categories %}All categories
+            {%- else %}{% for key in field.categories %}{{ category_labels.get(key, key) }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}
+          </td>
+          <td>{% if field.required %}<span class="badge ok">Required</span>{% endif %}</td>
+          <td>
+            <span class="badge {{ 'quiet' if field.is_active else 'muted' }}">{{ 'Active' if field.is_active else 'Inactive' }}</span>
+          </td>
+          <td>{{ used }}</td>
+          <td>
+            <div class="row-actions">
+              <form method="post" action="/admin/fields/{{ field.key }}/active">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="active" value="{{ '0' if field.is_active else '1' }}">
+                <button type="submit" class="btn secondary small" aria-label="{{ 'Deactivate' if field.is_active else 'Activate' }} {{ field.label }}">{{ 'Deactivate' if field.is_active else 'Activate' }}</button>
+              </form>
+              {% if used == 0 %}
+              {{ delete_button('/admin/fields/' ~ field.key ~ '/delete', 'Delete the custom field ' ~ field.label ~ '?', field.label) }}
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8">No custom fields yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<form method="post" action="/admin/fields">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <fieldset>
+    <legend>Add a custom field</legend>
+    <div class="form-grid">
+      <div>
+        <label for="label">Label</label>
+        <input type="text" id="label" name="label" value="{{ values.get('label', '') }}" required maxlength="100"{{ invalid(errors, 'label') }}>
+        {{ field_error(errors, 'label') }}
+        <div class="help">The question asked on the asset form. Up to 100 characters, unique whatever the capitals.</div>
+      </div>
+      <div>
+        <label for="type">Type</label>
+        <select id="type" name="type"{{ invalid(errors, 'type') }}>
+          {% for value, human in types.items() %}
+          <option value="{{ value }}" {% if values.get('type') == value %}selected{% endif %}>{{ human }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, 'type') }}
+        <div class="help">How the value is kept, checked and shown. It cannot change once the field exists.</div>
+      </div>
+      <div>
+        <label for="key">Key</label>
+        <input type="text" id="key" name="key" value="{{ values.get('key', '') }}" maxlength="40"{{ invalid(errors, 'key') }}>
+        {{ field_error(errors, 'key') }}
+        <div class="help">Lower case, used in exports and the API; leave blank to derive it from the label. It can never change.</div>
+      </div>
+      <div class="wide">
+        <label for="required"><input type="checkbox" id="required" name="required" value="on" {% if values.get('required') %}checked{% endif %}> Make it required</label>
+        <div class="help">Assets in its categories cannot be saved until it is filled.</div>
+      </div>
+      <div class="wide">
+        <label for="help_text">Help text</label>
+        <input type="text" id="help_text" name="help_text" value="{{ values.get('help_text', '') }}" maxlength="300"{{ invalid(errors, 'help_text') }}>
+        {{ field_error(errors, 'help_text') }}
+        <div class="help">Shown under the field on the asset form. Optional.</div>
+      </div>
+      <div class="wide">
+        <label for="choices">Choices</label>
+        <textarea id="choices" name="choices" rows="4"{{ invalid(errors, 'choices') }}>{{ values.get('choices', '') }}</textarea>
+        {{ field_error(errors, 'choices') }}
+        <div class="help">For a choice list: one option per line.</div>
+      </div>
+      <div class="wide">
+        <fieldset>
+          <legend>Applies to</legend>
+          <div class="cell-forms" id="categories" role="group" aria-label="Applies to" tabindex="-1"{{ invalid(errors, 'categories') }}>
+            {% for key, human in category_choices %}
+            <label><input type="checkbox" name="categories" value="{{ key }}" {% if key in values.get('categories', []) %}checked{% endif %}> {{ human }}</label>
+            {% endfor %}
+          </div>
+          {{ field_error(errors, 'categories') }}
+          <div class="help">Tick none to use it on every category.</div>
+        </fieldset>
+      </div>
+    </div>
+  </fieldset>
+  <p class="actions">
+    <button type="submit" class="btn">Add field</button>
+  </p>
+</form>
+{% endblock %}

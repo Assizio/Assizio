@@ -1,0 +1,84 @@
+{% extends "help_page.html" %}
+{% block article %}
+{% from "_macros.html" import loop_figure %}
+<p>The register is {{ branding.organisation_or_default }}'s single list of the things that hold or process information: laptops, servers, cloud services, software, data sets, records, sites, key people and suppliers. Each entry has an accountable owner, a classification and the dates that matter (warranty, support, end of life, review). Auditors ask for exactly this list under ISO/IEC 27002 control 5.9.</p>
+
+<h2>Roles</h2>
+<ul>
+  <li><strong>Staff</strong> see only their own items on My items: what they own, what is assigned to them or in their care, and devices to accept. New accounts the register creates get this level.</li>
+  <li><strong>Viewer</strong> can see everything and export the register.</li>
+  <li><strong>Editor</strong> can add and change assets, contracts, suppliers, locations, people and software request records, and triage discovered devices.</li>
+  <li><strong>Admin</strong> also manages users, {% if entitled("intelligence") %}roles, API tokens, connectors, the Freshservice settings{% else %}API tokens, connectors{% endif %} and the other pages under Settings.</li>
+</ul>
+
+<h2>A typical week</h2>
+<ol class="steps">
+  <li><div>Open <a href="/">Home</a>. A strip of figures at the top shows Needs attention, Open suggestions, Renewals and Active assets. Choose one of the first three to switch the work queue below it. Under Needs attention it lists what is overdue (expired warranty or support, missed reviews, lapsed renewals), what falls due within {{ WARNING_DAYS }} days and what is waiting on you. Each line has a count and an action, such as Review or Assign, that opens the matching list.</div></li>
+  <li><div>Clear Inventory, <a href="/discovered">Discovered</a>: devices the connectors found that nobody has claimed. Give each one an owner and classification, or retire it.</div></li>
+  <li><div>Check Inventory, <a href="/renewals">Renewals</a> for notice dates coming up, so contracts are cancelled or renegotiated before they roll over.</div></li>
+  <li><div>Record any software request {{ "Freshservice" if entitled("intelligence") else "the service desk" }} has closed under {% if module_on("software_requests") %}<a href="/requests">Requests</a>{% else %}Requests{% endif %}.</div></li>
+</ol>
+{% call loop_figure("Home shows four figures, then the work queue. Each line has a count and an action. Choosing an action opens the asset list with that filter applied.") %}
+<div class="mock__chrome"><i></i><i></i><i></i><span>Home</span></div>
+<div class="mock__body">
+  <div class="mock__side"><span class="on">Home</span><span>Inventory</span>{% if entitled("intelligence") %}<span>Graph</span>{% endif %}<span>Governance</span><span>Intelligence</span><span>Settings</span></div>
+  <div class="mock__main gs">
+    <div class="mock__sky"><b>Hello, Priya</b><span>11 things need attention, 2 of them overdue.</span></div>
+    <div class="mock__row"><span class="mtag">Needs attention 11</span><span class="mtag">Open suggestions 6</span><span class="mtag">Renewals 3</span><span class="mtag">Active assets 412</span></div>
+    <div class="mock__att">
+      <div class="grp">Overdue</div>
+      <div class="gs__target"><span class="n">2</span><span>Review overdue</span><span class="go">Review</span><svg class="mock__cursor gs__cursor" viewBox="0 0 14 14"><path d="M1 1l11 5-5 1.5L5.5 13z"/></svg></div>
+      <div class="grp">Due within {{ WARNING_DAYS }} days</div>
+      <div><span class="n">5</span><span>Warranty due</span><span class="go">Review</span></div>
+      <div class="grp">Waiting on you</div>
+      <div><span class="n">4</span><span>Discovered, untriaged</span><span class="go">Triage</span></div>
+    </div>
+    <div class="gs__list">
+      <h3>All assets</h3>
+      <div class="mock__row"><span class="mchip accent">Review overdue</span><span class="mtag">2 assets</span></div>
+      <div class="mock__rows">
+        <div class="head"><span>Asset</span><span>Next review</span></div>
+        <div><b>Finance laptop 14</b><span class="mchip warn">Overdue</span></div>
+        <div><b>Payroll export</b><span class="mchip warn">Overdue</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endcall %}
+
+<h2>Filtering, exporting and the API</h2>
+<p>The filters on the <a href="/assets">asset list</a> are kept in the page address, so you can bookmark a filtered list or send its link to a colleague. Export CSV, in the More menu above the asset list, downloads every column of the assets the list shows, and the API (<code>/api/v1/assets</code>) takes the same parameters and returns the same assets. The list ignores a filter value it does not recognise, such as a category that has since been removed. The API answers with an error that names the parameter instead, so a script notices.</p>
+<p>An admin can give an API token permission to add assets, change them, retire them (or bring retired ones back) and add software requests, as well as read. Each change made with a token is written to the <a href="/audit">audit log</a> under the token's name. Changes need the token itself. A browser session cannot make them.</p>
+<p>Every API token expires. A new token lasts 90 days unless the admin picks another length, and never more than 365 days. Admins are told when a token has 14 days left, and the Settings, <a href="/admin/tokens">API tokens</a> page shows the date and a warning badge. Rotate makes a new token with the same name, permissions and owner and revokes the old one at once, so the other system stops until you give it the new token. To avoid a gap, make a second token, move the other system to it, and then revoke the old one. A token that has expired answers 401 until you rotate or replace it.</p>
+{% if entitled("intelligence") %}
+<p>An integration that is not a person can use a service account, which an admin sets up under Settings, <a href="/admin/service-accounts">Service accounts</a>. It has its own role, Viewer or Editor, and its tokens act with that role instead of a person's. Disabling the account stops all its tokens at once, and it keeps working when the person who set it up leaves.</p>
+{% endif %}
+
+<p>The CSV export, the API (repeat a parameter for several values, such as <code>stage=in_use&amp;stage=in_stock</code>), {% if entitled("intelligence") %}saved filters and email alert lists{% else %}and saved filters{% endif %} follow the same rules for the filters they take. The API answers with an error that names any parameter it does not know. Seen by is lists the assets any of the chosen tools sees, and Seen by is not lists the assets none of them sees. A link made before the grouped filter that names several tools under Seen by still lists only the assets every one of those tools sees, and its filter reads Seen by is all of. Above the asset list, a type strip shows All and each category with a count of its assets. Choose a category to see only that type. The counts follow the other filters, and categories with no assets left under them are left out, except the one you picked.</p>
+{% include "help_lists_section.html" %}
+
+<h2>Quick views</h2>
+<p>On the assets, people, contracts, suppliers and software requests lists, a click on a name opens a summary of that record in a panel at the side, with the list still behind it. The panel has Open full page, which goes to the record's own page, and Close. Escape and Back also close it, and the list is left exactly as it was, with its filters, sort order and place.</p>
+<p>A click with the middle button, a click with Ctrl or Cmd, a new tab, or a browser with no script opens the full page instead. The New supplier, New location and New person forms on the asset form open in the same way, and what you have typed on the asset form stays there while you add the new record.</p>
+
+<h2>Searching</h2>
+<p>The search at the top of every page looks through assets, people, teams, contracts, suppliers, software requests and locations at once. It reads every field you can see on a record, custom fields included, so a serial number, a host name, a person's email or a word from the notes will find it. Part of a word is enough, and a small spelling mistake in a longer word is forgiven.</p>
+<p>Press <kbd>Ctrl</kbd> <kbd>K</kbd> (<kbd>Cmd</kbd> <kbd>K</kbd> on a Mac), or choose the search box, to search from anywhere. Results come grouped by type, with the pages and help topics that match below them; use the arrow keys and <kbd>Enter</kbd> to open one, or <kbd>Esc</kbd> to close the search. Choose See every result for the results page, where each type can be listed in full.</p>
+<p>You only find what you could already open, and the search only offers pages your access level can open. The <a href="/assets">asset list</a> keeps its own search box for filtering the list.</p>
+
+<h2>What's new and the roadmap</h2>
+<p><a href="/whats-new">What's new</a> lists every release of the register from 2.0.0, newest first, with anything an admin needs to do collected at the top of the page. <a href="/roadmap">Roadmap</a> shows what is coming, grouped by theme, once items are shared; an item moves to What's new when it ships. Both pages sit under Help in the sidebar and open to everyone who signs in, whatever their level.</p>
+
+<h2>Adding an asset</h2>
+<p>Choose <a href="/assets/new">New asset</a> and pick the category first: the form then shows only the fields that apply. Cloud services, for example, have no warranty or serial number. If the supplier, location or person you need is missing, use the <strong>+ New</strong> button beside the list to add it without leaving the form.</p>
+<p>Every change is written to the <a href="/audit">audit log</a> with who made it and the old and new values.</p>
+
+<h2>Reporting a problem or asking for a feature</h2>
+{% if problem_reports_enabled %}
+<p>Anyone signed in can report a problem or ask for a feature from any page: choose <em>Report a problem</em> in your account menu, or the same name under <em>Help</em> in the sidebar. Say what happened, or what you need; the report keeps the page you came from, the version and the time, but nothing you had typed into that page. {% if hosted %}We read every report and write our reply back on{% else %}The support accounts on this register read every report and write a reply back on{% endif %} <a href="/my-reports">My reports</a>.</p>
+<p>For something new, ask for a feature instead: <a href="/feature-requests">Feature requests</a> shows what people in your organisation have already asked for, and you can add your name to one rather than asking again.</p>
+<p>Admins can read every report and every reply. What you write stays in your register{% if hosted %}, which is hosted in the UK; our support team answers from their own access, not an account your organisation manages.{% else %}. Replies come from the support accounts on this register, which the person who looks after its server adds.{% endif %}</p>
+{% else %}
+<p>For questions about your organisation's register, contact your register administrator. To report a bug in Assizio or suggest a feature, open an issue on <a href="https://github.com/Assizio/Assizio/issues">GitHub</a>.</p>
+{% endif %}
+{% endblock %}

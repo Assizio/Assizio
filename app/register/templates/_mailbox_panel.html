@@ -1,0 +1,52 @@
+{# The From Exchange Online card on a mailbox's asset page (#271, Task X1; docs/MAILBOXES-SPEC.md). Included by
+   asset_detail.html when the asset is a mailbox. #}
+{% from "_mailbox_bytes.html" import size %}
+{# @component
+scope: local
+when_to_use: Show mailbox identities with available register links and read state.
+not_for: Assuming an unread list has no members.
+canonical_example: {{ names(members, read_at, found) }}
+#}{% macro names(list_, read_at, found) -%}
+  {%- if read_at is none -%}Not read yet
+  {%- elif not list_ -%}None
+  {%- else -%}
+    {%- for n in list_ -%}
+      {%- if found.get(n) %}<a href="/people/{{ found[n].id }}">{{ n }}</a>{% else %}{{ n }}{% endif -%}
+      {%- if not loop.last %}, {% endif -%}
+    {%- endfor -%}
+  {%- endif -%}
+{%- endmacro %}
+<div class="card" data-panel-summary>
+  <h2>From Exchange Online</h2>
+  <p class="panel-purpose">Read from Microsoft 365 at each import. An owner chosen here is never replaced by the import.</p>
+  <dl class="facts">
+    <dt>Kind</dt>
+    <dd>{{ mailbox_kind }}</dd>
+    <dt>Address</dt>
+    <dd>{{ mailbox.primary_smtp or "Not known" }}</dd>
+    {% if mailbox.kind == "user" and can("people") %}
+    <dt>Person</dt>
+    <dd>{% if mailbox_person is none %}Not linked to a person{% else %}<a href="/people/{{ mailbox_person.id }}">{{ mailbox_person.display_name }}</a>{% endif %}</dd>
+    {% endif %}
+    <dt>Size and quotas</dt>
+    <dd>{% if mailbox.storage_bytes is none %}Not known{% else %}{{ size(mailbox.storage_bytes) }}{% if mailbox.send_quota_bytes %} of {{ size(mailbox.send_quota_bytes) }}{% endif %}{% endif %}{% if mailbox.warning_quota_bytes %}<br><span class="help">Issue warning at {{ size(mailbox.warning_quota_bytes) }}</span>{% endif %}{% if mailbox_near_quota %} <span class="badge warn">Near quota</span>{% endif %}</dd>
+    <dt>Last activity</dt>
+    <dd>{% if mailbox.last_activity_on %}{{ mailbox.last_activity_on | date }}{% elif mailbox.usage_on is not none %}None{% else %}Not known{% endif %}{% if mailbox_inactive %} <span class="badge">No activity for {{ mailbox_inactive_days }} days</span>{% endif %}</dd>
+    {% if mailbox_leaver %}
+    <dt>Leaver</dt>
+    <dd><span class="badge warn">Leaver</span> {{ mailbox_leaver_label }}</dd>
+    {% endif %}
+    <dt>Archive</dt>
+    <dd>{% if mailbox.has_archive is none %}Not known{% elif mailbox.has_archive %}Yes{% else %}No{% endif %}</dd>
+    <dt>Full Access</dt>
+    <dd>{{ names(mailbox.full_access, mailbox.permissions_read_at, mailbox_delegates) }}{% if mailbox.permissions_read_at %} <span class="help">Read {{ mailbox.permissions_read_at | date }}</span>{% endif %}</dd>
+    <dt>Send As</dt>
+    <dd>{{ names(mailbox.send_as, mailbox.permissions_read_at, mailbox_delegates) }}{% if mailbox.permissions_read_at %} <span class="help">Read {{ mailbox.permissions_read_at | date }}</span>{% endif %}</dd>
+    <dt>Send on behalf</dt>
+    <dd>{{ names(mailbox.send_on_behalf, mailbox.send_on_behalf_read_at, mailbox_delegates) }}{% if mailbox.send_on_behalf_read_at %} <span class="help">Read {{ mailbox.send_on_behalf_read_at | date }}</span>{% endif %}</dd>
+    {% if mailbox.gone_at %}
+    <dt>Listing</dt>
+    <dd>No longer listed since {{ mailbox.gone_at | date }}</dd>
+    {% endif %}
+  </dl>
+</div>

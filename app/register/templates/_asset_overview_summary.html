@@ -1,0 +1,24 @@
+{# Summary layout (#628, DDR-025): two answers (life, protection), Notes and the working cards in the main
+   column; every fact is in the rail beside it. The summary sentences and Needs attention sit above the tabs
+   (asset_detail.html). #}
+{% from "_asset_overview_parts.html" import life_line, protection_body with context %}
+{% from "_data_macros.html" import mini_graph_card with context %}
+{% from "_freshness.html" import source_freshness %}
+<div class="ov-tiles rec-health">
+  <section class="card ov-tile" aria-labelledby="ov-q-life">
+    <h2 class="ov-tile__q" id="ov-q-life">Where is it in its life?</h2>
+    <p class="ov-answer">{{ life_answer }}</p>
+    {{ life_line(life_compact, compact=True) }}
+    <p class="ov-tile__more"><a href="/assets/{{ asset.id }}?tab=overview&amp;layout=timeline">See the timeline</a></p>
+  </section>
+  <section class="card ov-tile" aria-labelledby="ov-q-protected">
+    <h2 class="ov-tile__q" id="ov-q-protected">Is it protected?</h2>
+    {{ protection_body() }}
+    <p class="ov-tile__more"><a href="/assets/{{ asset.id }}?tab=discovery">See discovery</a></p>
+  </section>
+</div>
+
+{{ mini_graph_card(mini_graph) }}
+{% include "_asset_notes.html" %}
+{% include "_asset_overview_activity.html" %}
+{{ source_freshness(freshness_rows, compact=true) }}

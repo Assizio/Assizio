@@ -1,0 +1,15 @@
+{#- DDR-018: a list of records on a phone. A table marked `class="list is-cards"` shows each row at 760 px and below
+   as a card (Comfortable) or a two-line row (Compact): the cell marked data-card="title" is the name, card_cells
+   adds the chip and the facts written as words, and the cell marked data-card="actions" holds the row's ⋯ menu.
+   Both cells card_cells adds are hidden in the desktop table, so the table keeps its columns. Works without script. -#}
+{# @component
+when_to_use: The phone card of a list of records: one chip and facts written as words, after the row's own cells.
+not_for: Reports, evidence and facts tables, which keep labelled rows; the asset list, which has its own card.
+canonical_example: {{ card_cells(sub=person.email, lines=[[person.department, role_label, count ~ " assets"]], chip=chip) }}
+#}{% macro card_cells(sub=None, lines=(), chip=None) -%}
+<td class="card-chip">{% if chip %}{{ chip }}{% endif %}</td>
+<td class="card-summary">
+  {%- if sub %}<span class="card-sub">{{ sub }}</span>{% endif %}
+  {%- for line in lines %}{% set parts = line | select | list %}{% if parts %}<span class="card-facts">{{ parts | join(" · ") }}</span>{% endif %}{% endfor -%}
+</td>
+{%- endmacro %}

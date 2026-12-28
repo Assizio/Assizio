@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
+{% block title %}{{ title }} &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{{ page_head(title) }}
+
+{{ form_errors(errors) }}
+
+<form method="post" action="{{ form_action }}" class="form-sheet">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+  <fieldset>
+    <legend>Location</legend>
+    <p class="form-purpose">A place assets can be recorded at.</p>
+    <div class="form-grid">
+      <div class="col-6">
+        <label for="name">Name</label>
+        <input type="text" id="name" name="name" value="{{ values.get('name', '') }}" required maxlength="200"{{ invalid(errors, 'name') }}>
+        {{ field_error(errors, 'name') }}
+      </div>
+      <div class="col-6">
+        <label for="kind">Kind</label>
+        <input type="text" id="kind" name="kind" list="location-kinds" value="{{ values.get('kind', '') }}" maxlength="100"{{ invalid(errors, 'kind') }}>
+        {{ field_error(errors, 'kind') }}
+        <datalist id="location-kinds">
+          <option value="Office"></option>
+          <option value="Data centre"></option>
+          <option value="Comms room"></option>
+          <option value="Secure storage"></option>
+          <option value="Cloud region"></option>
+          <option value="Home worker"></option>
+          <option value="Third-party site"></option>
+        </datalist>
+        <div class="help">For example Office, Data centre or Cloud region.</div>
+      </div>
+      <div class="wide">
+        <label for="address">Address</label>
+        <textarea id="address" name="address"{{ invalid(errors, 'address') }}>{{ values.get('address', '') }}</textarea>
+        {{ field_error(errors, 'address') }}
+      </div>
+      {% if module_on("stockrooms") %}
+      <div class="wide">
+        <label class="check"><input type="checkbox" id="is_stockroom" name="is_stockroom" value="1"{% if values.get('is_stockroom') %} checked{% endif %}> Stockroom</label>
+        <div class="help">A stockroom holds spares and unissued kit. The Stock page counts the assets In stock here and warns when a minimum level is not met.</div>
+        {% if stock_summary %}
+        <p class="help">{{ stock_summary.in_stock }} in stock here{% if stock_summary.below %}, {{ stock_summary.below }} below minimum{% endif %}. <a href="/stock#stockroom-{{ stock_summary.id }}">Open the Stock page</a>.</p>
+        {% endif %}
+      </div>
+      {% endif %}
+    </div>
+  </fieldset>
+
+  <p class="actions form-actions">
+    <button type="submit" class="btn">{{ submit_label }}</button>
+    <a class="btn secondary" href="{{ back_url }}">Cancel</a>
+  </p>
+</form>
+{% endblock %}

@@ -1,0 +1,164 @@
+{% extends "base.html" %}
+{% from "_macros.html" import form_errors, empty_note with context %}
+{% from "_list_card.html" import card_cells %}
+{% from "_macros.html" import page_head, record_header with context %}
+{% from "_header_more.html" import header_more %}
+{% block title %}{{ contract.name }} &middot; {{ branding.product_name }}{% endblock %}
+{# 3.0.0: the record's own step in the path bar (base.html), after the area and the list. #}
+{% block crumb_tail %}<li class="path__step path__record path__step--last"><span aria-current="page">{{ contract.name }}</span></li>{% endblock %}
+{% block content %}
+{% set status_tones = {"upcoming": "info", "in_review": "warn", "renewed": "ok", "cancelled": "muted", "lapsed": "warn"} %}
+{% set tone = status_tones.get(contract.status, 'muted') %}
+{% call record_header(contract.name, contract.reference, None, (tone, RENEWAL_STATUSES.get(contract.status, contract.status))) %}
+    {% call header_more("contract-more", contract.name) %}
+    {% if contract.is_synced and contract.safe_external_url %}
+    <p class="more-menu__group">Go to</p>
+    <a class="more-menu__item" href="{{ contract.safe_external_url }}" rel="noopener noreferrer" target="_blank">Open in {{ source_label }} &#8599;</a>
+    {% endif %}
+    {# Destructive commands sit after a rule, in the danger style (DDR-013). #}
+    {% if contract.is_synced %}
+    <hr>
+    <p class="help more-menu__help">Synced contracts are not deleted here. When one is removed from {{ source_label }}, the sync marks it stale and keeps its links.</p>
+    {% elif user and user.role == "admin" %}
+    <hr>
+    <form method="post" action="/contracts/{{ contract.id }}/delete" data-confirm="Delete the contract {{ contract.name }}? This removes its links to assets. The assets stay in the register.">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="more-menu__item more-menu__item--danger">Delete contract&hellip;</button>
+    </form>
+    <p class="help more-menu__help">Deleting the contract removes its links to assets. The assets stay in the register.</p>
+    {% endif %}
+    {% endcall %}
+    {% if can("contracts", "edit") %}
+    <a class="btn" href="/contracts/{{ contract.id }}/edit">Edit</a>
+    {% endif %}
+  {% endcall %}
+
+{% if contract.is_synced %}
+<p>
+  <span class="badge info">Synced from {{ source_label }}</span>
+  {% if contract.is_stale %}<span class="badge warn">Stale</span>{% endif %}
+  {% if contract.vendor_unmatched %}<span class="badge warn">Supplier to link</span>{% endif %}
+</p>
+{% if contract.is_stale %}
+<div class="callout callout--warn" role="note">This contract is no longer in {{ source_label }}. It is kept, with its links, for the audit trail{% if contract.last_synced_at %}; last seen {{ contract.last_synced_at | datetime }}{% endif %}.</div>
+{% endif %}
+{% endif %}
+
+{% if error %}
+{{ form_errors([error], lead=False) }}
+{% endif %}
+
+{# The notice and the term (#628): what needs doing, then start, notice and end on one line with the time gone. #}
+{% if verdict %}
+{% set tones = verdict | map(attribute="tone") | list %}
+{% set worst = "bad" if "bad" in tones else ("warn" if "warn" in tones else ("info" if "info" in tones else "ok")) %}
+<div class="verdict verdict--{{ worst }} rec-notice">
+  <svg class="i" aria-hidden="true"><use href="/static/icons/sprite.svg#{{ {'bad': 'i-crit', 'warn': 'i-warn', 'info': 'i-info', 'ok': 'i-ok'}[worst] }}"></use></svg>
+  <div class="rec-notice__body">
+    <p>{% for s in verdict %}<span class="verdict__s verdict__s--{{ s.tone }}">{{ s.text }}</span>{% if not loop.last %} {% endif %}{% endfor %}</p>
+    {% if term %}
+    <dl class="rec-term">
+      <div><dt>Start</dt><dd>{{ contract.start_date | date }}</dd></div>
+      {% if notice_date %}<div><dt>Notice</dt><dd>{{ notice_date | date }}</dd></div>{% endif %}
+      <div><dt>End</dt><dd>{{ contract.end_date | date }}</dd></div>
+    </dl>
+    <div class="rec-term__bar rec-term__bar--p{{ term.step }}{% if term.late %} rec-term__bar--late{% endif %}" role="img" aria-label="{{ term.pct }} per cent of the contract term has passed"><span></span></div>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
+<div class="rec-body">
+<div class="rec-main">
+<section class="card" aria-labelledby="linked-assets-heading">
+  <h2 id="linked-assets-heading">Linked assets <span class="rec-count">({{ links | length }})</span></h2>
+  {% if links %}
+  <div class="table-wrap">
+    <table class="list is-cards rec-linked">
+      <thead>
+        <tr>
+          <th scope="col">Asset</th>
+          <th scope="col">Category</th>
+          {% if can("contracts", "edit") %}
+          <th scope="col"><span class="visually-hidden">Action</span></th>
+          {% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for link in links %}
+        {% set category = category_registry.label(link.asset.category) %}
+        <tr>
+          <td class="c-wrap" data-card="title"><a class="rec-tag" href="/assets/{{ link.asset.id }}">{{ link.asset.asset_tag }}</a> {{ link.asset.name }}</td>
+          <td>{{ category }}</td>
+          {% if can("contracts", "edit") %}
+          <td class="rec-act" data-card="actions">
+            <form method="post" action="/contracts/{{ contract.id }}/assets/{{ link.id }}/delete" data-confirm="Unlink this asset from the contract?">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn secondary small">Remove<span class="visually-hidden"> {{ link.asset.asset_tag }}</span></button>
+            </form>
+          </td>
+          {% endif %}
+          {{ card_cells(sub=category) }}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  {{ empty_note("No assets linked to this contract.") }}
+  {% endif %}
+  {% if can("contracts", "edit") %}
+  {# One row where there is room: search and matches, then the asset to add. They stay two forms, so each keeps its method and works without script. #}
+  <div class="rec-add rec-add--row">
+    {% include "_link_picker.html" %}
+    <form method="post" action="/contracts/{{ contract.id }}/assets" class="filters">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div>
+        <label for="asset_id">Asset</label>
+        <select id="asset_id" name="asset_id">
+          <option value="">Choose an asset</option>
+          {% for asset in candidates %}
+          <option value="{{ asset.id }}">{{ asset.asset_tag }} &middot; {{ asset.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button type="submit" class="btn secondary">Add asset</button>
+    </form>
+  </div>
+  {% endif %}
+</section>
+
+{% with svc_kind="contract", svc_id=contract.id %}{% include "_affected_services.html" %}{% endwith %}
+{% include "_request_chips.html" %}
+{% include "_discussion.html" %}
+</div>
+
+<aside class="rec-rail" aria-label="Contract facts">
+<section class="card rec-card" data-panel-summary aria-labelledby="contract-details-heading">
+  <div class="rec-card__head">
+    <h2 id="contract-details-heading">Contract details</h2>
+    {% if can("contracts", "edit") %}<a href="/contracts/{{ contract.id }}/edit">Edit<span class="visually-hidden"> contract details</span></a>{% endif %}
+  </div>
+  <dl class="rec-rows">
+    <div><dt>Kind</dt><dd>{{ CONTRACT_KINDS.get(contract.kind, contract.kind) }}</dd></div>
+    <div><dt>Status</dt><dd><span class="badge {{ tone }}">{{ RENEWAL_STATUSES.get(contract.status, contract.status) }}</span></dd></div>
+    <div><dt>Reference</dt><dd>{{ contract.reference or "Not set" }}</dd></div>
+    <div><dt>Supplier</dt><dd>{% if contract.supplier_id %}{{ contract.supplier.name }}{% elif contract.vendor_unmatched %}{{ contract.raw_vendor_name }} <span class="badge warn">Supplier to link</span>{% else %}Not set{% endif %}</dd></div>
+    <div><dt>Owner</dt><dd>{{ contract.owner.display_name if contract.owner_id else "Not set" }}</dd></div>
+    <div><dt>Start date</dt><dd>{{ (contract.start_date | date) or "Not set" }}</dd></div>
+    <div><dt>End date</dt><dd>{{ (contract.end_date | date) or "Not set" }}{% if contract.end_date %} <span class="badge {{ end_badge.tone }}">{{ end_badge.text }}</span>{% endif %}</dd></div>
+    <div><dt>Notice by</dt><dd>{{ (notice_date | date) or "Not set" }}{% if notice_date %} <span class="badge {{ notice_badge.tone }}">{{ notice_badge.text }}</span>{% endif %}</dd></div>
+    <div><dt>Auto-renews</dt><dd>{{ "Yes" if contract.auto_renew else "No" }}</dd></div>
+    <div><dt>Annual cost</dt><dd>{{ (contract.annual_cost | money(contract.currency or 'GBP')) or "Not set" }}</dd></div>
+    <div><dt>Quantity</dt><dd>{{ contract.quantity if contract.quantity is not none else "Not set" }}</dd></div>
+    <div><dt>Notes</dt><dd>{{ contract.notes or "Not set" }}</dd></div>
+    {% if contract.is_synced %}
+    <div><dt>Source</dt><dd>{{ source_label }}{% if contract.safe_external_url %} &middot; <a href="{{ contract.safe_external_url }}" rel="noopener noreferrer" target="_blank">Open in {{ source_label }} &#8599;</a>{% endif %}</dd></div>
+    <div><dt>Sync status</dt><dd><span class="badge {{ 'warn' if contract.is_stale else 'ok' }}">{{ sync_statuses.get(contract.sync_status, contract.sync_status) }}</span></dd></div>
+    <div><dt>Last synced</dt><dd>{{ (contract.last_synced_at | datetime) if contract.last_synced_at else "Not yet" }}</dd></div>
+    {% endif %}
+  </dl>
+</section>
+</aside>
+</div>
+{% endblock %}

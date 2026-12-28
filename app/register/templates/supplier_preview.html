@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block title %}Review decision &middot; {{ branding.product_name }}{% endblock %}
+{% block crumb_tail %}<li class="path__step path__record path__step--last"><span aria-current="page">{{ profile.name if profile else "Review decision" }}</span></li>{% endblock %}
+{% block content %}
+{% call page_head("Review decision", "Check the proposed change before saving.") %}
+  <a href="{{ profile_url }}" class="btn secondary">{{ 'Return to profile' if profile else 'Return to suppliers' }}</a>
+{% endcall %}
+{% if error %}
+<div class="errors" role="alert">
+  <p>{{ error }}</p>
+  {% if status_code == 409 and profile %}
+  <p>No changes were saved. Compare the proposed change with the latest decisions below, then <a href="{{ profile_url }}">reopen the profile</a> to preview a new decision.</p>
+  {% elif status_code == 409 %}
+  <p>No changes were saved. This profile is no longer available. Return to suppliers to review the latest records.</p>
+  {% endif %}
+</div>
+{% endif %}
+{% if preview or (status_code == 409 and profile) %}
+<div class="card">
+  <h2>Proposed change</h2>
+  <dl class="facts">
+    <dt>Profile</dt><dd>{{ profile.name }}</dd>
+    <dt>Company</dt><dd>{{ company.name }}</dd>
+    <dt>Use context</dt><dd>{{ policy.CONTEXTS[context] }}</dd>
+    <dt>Delivery type</dt><dd>{{ policy.DELIVERIES[delivery] }}</dd>
+    <dt>Apply to</dt><dd>{{ policy.MODES.get(options.mode, '') }}</dd>
+    {% if options.mode in ('product', 'selected', 'clear', 'acknowledge') %}
+    <dt>Selection</dt><dd>{{ profile.products | selectattr('key', 'in', options.products) | map(attribute='title') | join(', ') or 'No longer available' }}</dd>
+    {% endif %}
+    {% if options.mode not in ('clear', 'remove', 'acknowledge') %}
+    <dt>Decision</dt><dd>{{ policy.OUTCOMES.get(options.outcome, '') }}</dd>
+    {% if options.outcome == 'conditional' %}
+    <dt>Conditions</dt><dd>{{ options.conditions }}</dd>
+    <dt>Owner</dt><dd>{{ options.owner }}</dd>
+    <dt>Review date</dt><dd>{{ options.review_date }}</dd>
+    {% endif %}
+    {% endif %}
+    <dt>Reason</dt><dd>{{ options.reason }}</dd>
+  </dl>
+</div>
+{% endif %}
+{% if preview %}
+<div class="card">
+  <h2>Impact</h2>
+  {% if options.mode == 'standing' %}
+  <p>This rule also applies to future products in this company, use context and delivery type. Product overrides take priority.</p>
+  {% endif %}
+  <ul>
+    {% for change in changes %}<li class="notes-text">{{ change }}</li>{% endfor %}
+  </ul>
+</div>
+<form method="post" action="/suppliers/decisions/apply">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="preview" value="{{ preview }}">
+  <div class="form-actions">
+    <button class="btn" type="submit">{{ 'Acknowledge product' if options.mode == 'acknowledge' else 'Confirm change' }}</button>
+    <a href="{{ profile_url }}" class="btn secondary">Cancel</a>
+  </div>
+</form>
+{% elif profile %}
+{% include "_supplier_decisions.html" %}
+{% endif %}
+{% endblock %}

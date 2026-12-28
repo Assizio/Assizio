@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
+{% block title %}Edit {{ field.label }} &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head("Edit " ~ field.label) %}
+    <a class="btn secondary" href="/admin/fields">Back to custom fields</a>
+  {% endcall %}
+
+{{ form_errors(errors) }}
+
+<p class="help">
+  {% if asset_count %}{{ asset_count }} asset{{ 's' if asset_count != 1 else '' }} {{ 'holds' if asset_count == 1 else 'hold' }} a value for it. {% else %}No asset holds a value for it yet. {% endif %}The key and type cannot change, because stored values depend on them.
+</p>
+
+<form method="post" action="/admin/fields/{{ field.key }}/edit" class="form-sheet">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <fieldset>
+    <legend>Cannot change</legend>
+    <p class="form-purpose">Set when the field was added.</p>
+    <ul>
+      <li>Key: <code>{{ field.key }}</code></li>
+      <li>Type: {{ field.type_label }}</li>
+    </ul>
+    <div class="help">The key and type cannot change, because stored values depend on them.</div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Field</legend>
+    <p class="form-purpose">How the field is asked on the asset form and which categories use it.</p>
+    <div class="form-grid">
+      <div class="col-8">
+        <label for="label">Label</label>
+        <input type="text" id="label" name="label" value="{{ values.get('label', '') }}" required maxlength="100"{{ invalid(errors, 'label') }}>
+        {{ field_error(errors, 'label') }}
+        <div class="help">The question asked on the asset form. Up to 100 characters, unique whatever the capitals.</div>
+      </div>
+      <div class="wide">
+        <label for="help_text">Help text</label>
+        <input type="text" id="help_text" name="help_text" value="{{ values.get('help_text', '') }}" maxlength="300"{{ invalid(errors, 'help_text') }}>
+        {{ field_error(errors, 'help_text') }}
+        <div class="help">Shown under the field on the asset form. Optional.</div>
+      </div>
+      {% if field.type == "choice" %}
+      <div class="wide">
+        <label for="choices">Choices</label>
+        <textarea id="choices" name="choices" rows="6"{{ invalid(errors, 'choices') }}>{{ values.get('choices', '') }}</textarea>
+        {{ field_error(errors, 'choices') }}
+        <div class="help">One option per line, at least one. Removing a choice keeps it on the assets that have it, but it can no longer be chosen.</div>
+      </div>
+      {% endif %}
+      <div>
+        <label for="required">Make it required</label>
+        <input type="checkbox" id="required" name="required" value="on" {% if values.get('required') %}checked{% endif %}>
+        <div class="help">Making a field required means assets in its categories cannot be saved until it is filled.</div>
+      </div>
+      <div class="wide">
+        <fieldset>
+          <legend>Applies to</legend>
+          <div class="cell-forms" id="categories" role="group" aria-label="Applies to" tabindex="-1"{{ invalid(errors, 'categories') }}>
+            {% for key, human in category_choices %}
+            <label><input type="checkbox" name="categories" value="{{ key }}" {% if key in values.get('categories', []) %}checked{% endif %}> {{ human }}</label>
+            {% endfor %}
+          </div>
+          {{ field_error(errors, 'categories') }}
+          <div class="help">Tick none to use it on every category. Removing a category means its assets lose their value the next time they are saved.</div>
+        </fieldset>
+      </div>
+    </div>
+  </fieldset>
+
+  <p class="actions form-actions sticky">
+    <button type="submit" class="btn">Save changes</button>
+    <a class="btn secondary" href="/admin/fields">Cancel</a>
+  </p>
+</form>
+{% endblock %}

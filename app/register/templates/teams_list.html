@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, list_controls, filter_bar, empty_state, no_matches with context %}
+{% from "_data_macros.html" import count_link %}
+{% from "_list_card.html" import card_cells %}
+{% block title %}Teams &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% if is_editor %}{% call page_head("Teams", "Groups of people who own assets together.") %}
+    <a class="btn" href="/teams/new" data-team-new aria-haspopup="dialog">New team</a>
+  {% endcall %}{% else %}{{ page_head("Teams", "Groups of people who own assets together.") }}{% endif %}
+
+<p class="help list-intro">An asset belongs to a team when its Owner team field names it. Members of a team can confirm the team's assets on My items. To import teams, open Settings. Under People and access, choose People and sign-in, then People import.</p>
+
+{% if controls %}{{ list_controls(controls) }}{% else %}{{ filter_bar("/teams", rows | length, "team", "teams", search=False) }}{% endif %}
+
+{% if rows %}
+<div class="table-wrap">
+  <table class="list is-cards">
+    <thead>
+      <tr>
+        {% for column in (controls.selected if controls else ['name', 'source', 'members', 'assets']) %}
+          {% if column == "name" %}
+            <th scope="col">Team</th>
+          {% elif column == "source" %}
+            <th scope="col">Where it came from</th>
+          {% elif column == "members" %}
+            <th scope="col" class="num">Members</th>
+          {% elif column == "assets" %}
+            <th scope="col" class="num">Assets</th>
+          {% endif %}
+        {% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for team, member_count, asset_count in rows %}
+      <tr>
+        {% for column in (controls.selected if controls else ['name', 'source', 'members', 'assets']) %}
+          {% if column == "name" %}
+            <td class="c-title" data-card="title"><a href="/teams/{{ team.id }}">{{ team.name }}</a></td>
+          {% elif column == "source" %}
+            <td>{{ source_labels.get(team.source, team.source) }}</td>
+          {% elif column == "members" %}
+            <td class="num">{{ count_link(member_count, member_links.get(team.id) if member_links is defined else none, ("member in " if member_count == 1 else "members in ") ~ team.name) }}</td>
+          {% elif column == "assets" %}
+            <td class="num">{{ count_link(asset_count, asset_links.get(team.id) if asset_links is defined else none, ("asset owned by " if asset_count == 1 else "assets owned by ") ~ team.name) }}</td>
+          {% endif %}
+        {% endfor %}
+        {#- DDR-018 phone card cells (hidden on desktop); omit asset count when viewer cannot view assets (DDR-005). -#}
+        {% set show_assets = can_view_assets if can_view_assets is defined else true %}
+        {% set card_facts = [member_count ~ (" member" if member_count == 1 else " members")] + ([asset_count ~ (" asset" if asset_count == 1 else " assets")] if show_assets else []) %}
+        {{ card_cells(sub=source_labels.get(team.source, team.source), lines=[card_facts]) }}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if prev_url or next_url %}
+  <nav class="pager" aria-label="Teams pages">
+    {% if prev_url %}<a href="{{ prev_url }}">Previous</a>{% endif %}
+    <span>Page {{ page }} ({{ total }} total)</span>
+    {% if next_url %}<a href="{{ next_url }}">Next</a>{% endif %}
+  </nav>
+  {% endif %}
+</div>
+{% elif controls and (controls.q | trim or controls.expr) %}
+{{ no_matches("teams", controls.q | trim, controls.clear_filters_url) }}
+{% elif is_editor %}
+{{ empty_state("No teams yet.", "Add a team, then set it as the Owner team on the assets it looks after.", action_href="/teams/new", action_label="New team") }}
+{% else %}
+{{ empty_state("No teams yet.", "An editor or an admin can add teams, or bring them in with the people import.") }}
+{% endif %}
+
+{% if is_editor %}
+<dialog class="sheet sheet--form" id="new-team-sheet" aria-labelledby="new-team-title">
+  <form method="post" action="/teams/new">
+    <div class="sheet__head">
+      <div>
+        <h2 id="new-team-title">New team</h2>
+        <p>Groups of people who own assets together.</p>
+      </div>
+      <button type="button" class="btn secondary small icon-action sheet__close" data-team-sheet-close title="Close"><svg class="i" aria-hidden="true"><use href="/static/icons/sprite.svg#i-x"></use></svg><span class="visually-hidden">Close</span></button>
+    </div>
+    <div class="sheet__body">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="form-grid">
+        <div class="wide">
+          <label for="new-team-name">Team name</label>
+          <input type="text" id="new-team-name" name="name" maxlength="200" required autocomplete="off" placeholder="For example, IT Operations">
+          <div class="help">An asset belongs to a team when its Owner team field names it.</div>
+        </div>
+      </div>
+    </div>
+    <div class="sheet__foot">
+      <button type="submit" class="btn">Add team</button>
+      <button type="button" class="btn secondary" data-team-sheet-close>Cancel</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}
+{% endblock %}
+{% block scripts %}{% if is_editor %}<script src="{{ static_url('js/team-sheet.js') }}" defer></script>{% endif %}{% endblock %}

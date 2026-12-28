@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, edit_link with context %}
+{% from "_header_more.html" import header_more %}
+{% block title %}Email wording &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head("Email wording", purpose="The subject and text of each email the register sends.") %}
+    {% call header_more("email-wording-more", "Email wording") %}
+    <p class="more-menu__group">Go to</p>
+    <a class="more-menu__item" href="/admin/email">Email settings</a>
+    <a class="more-menu__item" href="/admin/email/log">Sent email log</a>
+    {% endcall %}
+  {% endcall %}
+
+<div class="card">
+  <p>These are the emails the register can send. Change the subject and text of one, or go back to its built-in wording. Words in double braces are filled in when the email is sent.</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Email</th>
+          <th scope="col">When it goes out</th>
+          <th scope="col">Wording</th>
+          <th scope="col">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for email in emails %}
+        <tr>
+          <td>{{ email.name }}</td>
+          <td>{{ email.description }}</td>
+          <td>
+            {% if email.customised %}
+            <span class="badge warn">Changed</span>
+            {% else %}
+            <span class="badge muted">Built-in wording</span>
+            {% endif %}
+          </td>
+          <td>{{ edit_link('/admin/email/templates/' ~ email.key, email.name) }}</td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="4">There are no emails to send yet.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

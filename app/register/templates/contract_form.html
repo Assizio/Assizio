@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
+{% block title %}{{ title }} &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{{ page_head(title) }}
+
+{{ form_errors(errors) }}
+{# 3.10.0 (#520 Slice 1B): on a synced contract the fields the source tool owns are shown, not editable; the server
+   refuses a change to them anyway (app/register/services/contracts.py). #}
+{% set ro = " disabled" if synced else "" %}
+{% if synced %}
+<div class="callout" role="note">Synced from {{ source_label }}. The name, kind, reference, status, dates, notice period, auto-renewal, cost and currency change only there{% if external_url %} (<a href="{{ external_url }}" rel="noopener noreferrer" target="_blank">Open in {{ source_label }} &#8599;</a>){% endif %}. The supplier, owner, quantity and notes are yours to edit.</div>
+{% endif %}
+
+<form method="post" action="{{ form_action }}" class="form-sheet">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  {% if revision %}<input type="hidden" name="revision" value="{{ revision }}">{% endif %}
+
+  <fieldset>
+    <legend>Identity</legend>
+    <p class="form-purpose">What the contract covers and where its renewal stands.</p>
+    <div class="form-grid">
+      <div class="wide">
+        <label for="name">Name</label>
+        <input type="text" id="name" name="name" value="{{ values.get('name', '') }}" required maxlength="300"{{ invalid(errors, 'name') }}{{ ro }}>
+        {{ field_error(errors, 'name') }}
+      </div>
+      <div>
+        <label for="kind">Kind</label>
+        <select id="kind" name="kind"{{ invalid(errors, 'kind') }}{{ ro }}>
+          <option value="">Choose a kind</option>
+          {% for key, label in CONTRACT_KINDS.items() %}
+          <option value="{{ key }}" {% if values.get('kind') == key %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, 'kind') }}
+      </div>
+      <div>
+        <label for="reference">Reference</label>
+        <input type="text" class="mono" id="reference" name="reference" value="{{ values.get('reference', '') }}" maxlength="120"{{ invalid(errors, 'reference') }}{{ ro }}>
+        {{ field_error(errors, 'reference') }}
+        <div class="help">Contract or order reference, for example a purchase order number.</div>
+      </div>
+      <div>
+        <label for="status">Renewal status</label>
+        <select id="status" name="status"{{ invalid(errors, 'status') }}{{ ro }}>
+          {% for key, label in RENEWAL_STATUSES.items() %}
+          <option value="{{ key }}" {% if values.get('status') == key %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, 'status') }}
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Parties</legend>
+    <p class="form-purpose">The supplier, and the person who keeps the contract up to date.</p>
+    <div class="form-grid">
+      <div class="col-6">
+        <label for="supplier_id">Supplier</label>
+        <select id="supplier_id" name="supplier_id"{{ invalid(errors, 'supplier_id') }}>
+          <option value="">None</option>
+          {% for supplier in suppliers %}
+          <option value="{{ supplier.id }}" {% if values.get('supplier_id') == supplier.id|string %}selected{% endif %}>{{ supplier.name }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, 'supplier_id') }}
+      </div>
+      <div class="col-6">
+        <label for="owner_id">Owner</label>
+        <select id="owner_id" name="owner_id"{{ invalid(errors, 'owner_id') }}>
+          <option value="">None</option>
+          {% for person in users %}
+          <option value="{{ person.id }}" {% if values.get('owner_id') == person.id|string %}selected{% endif %}>{{ person.display_name }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, 'owner_id') }}
+        <div class="help">The person accountable for keeping the contract up to date.</div>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Renewal</legend>
+    <p class="form-purpose">The renewals list works from these dates and the notice period.</p>
+    <div class="form-grid">
+      <div>
+        <label for="start_date">Start date</label>
+        <input type="date" id="start_date" name="start_date" value="{{ values.get('start_date', '') }}"{{ invalid(errors, 'start_date') }}{{ ro }}>
+        {{ field_error(errors, 'start_date') }}
+      </div>
+      <div>
+        <label for="end_date">End date</label>
+        <input type="date" id="end_date" name="end_date" value="{{ values.get('end_date', '') }}"{{ invalid(errors, 'end_date') }}{{ ro }}>
+        {{ field_error(errors, 'end_date') }}
+        <div class="help">The date the contract expires or is due for renewal.</div>
+      </div>
+      <div>
+        <label for="notice_days">Notice days</label>
+        <input type="number" min="0" step="1" id="notice_days" name="notice_days" value="{{ values.get('notice_days', '') }}"{{ invalid(errors, 'notice_days') }}{{ ro }}>
+        {{ field_error(errors, 'notice_days') }}
+        <div class="help">Days before the end date that renewal notice must be given.</div>
+      </div>
+      {#- DDR-021: the amount and its currency are one field; the currency box keeps its own name and errors. -#}
+      <div class="col-5">
+        <label for="annual_cost">Annual cost</label>
+        <div class="joined">
+          <input type="number" class="mono" step="0.01" min="0" id="annual_cost" name="annual_cost" value="{{ values.get('annual_cost', '') }}"{{ invalid(errors, 'annual_cost') }}{{ ro }}>
+          <input type="text" class="mono" id="currency" name="currency" value="{{ values.get('currency') or 'GBP' }}" maxlength="3" aria-label="Currency" data-sheet-skip{{ invalid(errors, 'currency') }}{{ ro }}>
+        </div>
+        {{ field_error(errors, 'annual_cost') }}
+        {{ field_error(errors, 'currency') }}
+        <div class="help" id="currency-help">Currency in three letters, for example GBP.</div>
+      </div>
+      <div class="col-3">
+        <label for="quantity">Quantity</label>
+        <input type="number" min="0" step="1" id="quantity" name="quantity" value="{{ values.get('quantity', '') }}"{{ invalid(errors, 'quantity') }}>
+        {{ field_error(errors, 'quantity') }}
+        <div class="help">Seats, licences or units covered by the contract.</div>
+      </div>
+      <div>
+        <label for="auto_renew">Auto-renews</label>
+        <input type="checkbox" id="auto_renew" name="auto_renew" value="on" {% if values.get('auto_renew') %}checked{% endif %}{{ ro }}>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Notes</legend>
+    <p class="form-purpose">Anything else worth recording about the contract.</p>
+    <div class="form-grid">
+      <div class="wide">
+        <label for="notes">Notes</label>
+        <textarea id="notes" name="notes"{{ invalid(errors, 'notes') }}>{{ values.get('notes', '') }}</textarea>
+        {{ field_error(errors, 'notes') }}
+      </div>
+    </div>
+  </fieldset>
+
+  <p class="actions form-actions sticky">
+    <button type="submit" class="btn">{{ submit_label }}</button>
+    <a class="btn secondary" href="{{ back_url }}">Cancel</a>
+  </p>
+</form>
+{% endblock %}

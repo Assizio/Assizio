@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="The central IT information hub: one automatic inventory of the whole estate{% if entitled is defined and entitled("intelligence") %}, and a way to connect your own AI assistants to it{% endif %}.">
+  <title>{% block title %}{{ branding.product_name }}{% endblock %}</title>
+  <script src="{{ static_url('js/theme.js') }}"></script>
+  <link rel="stylesheet" href="{{ static_url('css/app.css') }}">
+  <link rel="stylesheet" href="{{ branding.css_url }}">
+  {% include "_head_icons.html" %}
+  <script src="{{ static_url('js/app.js') }}" defer></script>
+  {% if user %}<script src="{{ static_url('js/list-controls.js') }}" defer></script><script src="{{ static_url('js/list-query.js') }}" defer></script><script src="{{ static_url('js/control-popover.js') }}" defer></script>{% endif %}
+  {% block head %}{% endblock %}
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+{% set icons = "/static/icons/sprite.svg" %}
+{#- 3.0.0 (docs/DESIGN.md section 7): the shell. A 76 px rail of areas; beside it the contextual panel of the current
+   area's pages (Settings swaps both for one list grouped by category); a 56 px path bar naming the area and the page,
+   each with a menu of its neighbours; on a phone a bottom bar with More, which opens the rail and panel as a drawer.
+   The rail, panel, settings list and path come from services/nav.shell. Without script every link still works: the
+   drawer is a block above the page on narrow screens. -#}
+{#- @component
+scope: local
+when_to_use: Show up to two initials in the account avatar.
+not_for: A unique user identifier.
+canonical_example: {{ initials("Alex Example") }}
+#}{%- macro initials(text) -%}{% for word in text.split() if word[:1].isalnum() %}{% if loop.index <= 2 %}{{ word[:1] | upper }}{% endif %}{% endfor %}{%- endmacro -%}
+{#- @component
+scope: local
+when_to_use: Link the compact shell mark to the appropriate start page.
+not_for: A connector tile.
+canonical_example: {{ brand_mark() }}
+#}{%- macro brand_mark() -%}
+<a class="shell-brand" href="{{ '/my-assets' if user and user.role == 'staff' else '/' }}">
+  {%- if branding.logo_light_url or branding.logo_dark_url %}
+  <img class="brand__logo brand__logo--light" src="{{ branding.logo_light_url or branding.logo_dark_url }}" alt="{{ branding.organisation_name or branding.product_name }}">
+  <img class="brand__logo brand__logo--dark" src="{{ branding.logo_dark_url or branding.logo_light_url }}" alt="{{ branding.organisation_name or branding.product_name }}">
+  {%- else %}
+  <img class="brand__mark-img brand__mark-img--light" src="/static/brand/assizio-mark-light.svg" alt="{{ branding.product_name }}">
+  <img class="brand__mark-img brand__mark-img--dark" src="/static/brand/assizio-mark-dark.svg" alt="{{ branding.product_name }}">
+  {%- endif %}
+</a>
+{%- endmacro -%}
+{#- @component
+scope: local
+when_to_use: Show the full brand lock-up in the shell.
+not_for: The narrow navigation rail.
+canonical_example: {{ brand_full() }}
+#}{%- macro brand_full() -%}
+<a class="shell-lockup" href="{{ '/my-assets' if user and user.role == 'staff' else '/' }}">
+  {%- if branding.logo_light_url or branding.logo_dark_url %}
+  <img class="brand__logo brand__logo--light" src="{{ branding.logo_light_url or branding.logo_dark_url }}" alt="{{ branding.organisation_name or branding.product_name }}">
+  <img class="brand__logo brand__logo--dark" src="{{ branding.logo_dark_url or branding.logo_light_url }}" alt="{{ branding.organisation_name or branding.product_name }}">
+  {%- else %}
+  <img class="brand__lockup brand__lockup--light" src="/static/brand/assizio-lockup-light.svg" alt="{{ branding.product_name }}">
+  <img class="brand__lockup brand__lockup--dark" src="/static/brand/assizio-lockup-dark.svg" alt="{{ branding.product_name }}">
+  {%- endif %}
+</a>
+{%- endmacro -%}
+{#- @component
+scope: local
+when_to_use: Offer account preferences and actions in the shell.
+not_for: Page-specific actions.
+canonical_example: {{ account_menu(wide=true) }}
+#}{%- macro account_menu(wide=False) -%}
+<details class="menu account-menu{% if wide %} account-menu--wide{% endif %}">
+  <summary class="account" aria-label="Account and preferences"><span class="avatar" aria-hidden="true">{{ initials(user.display_name or user.email) }}</span>{% if wide %}<span class="account__text"><span class="account__name">{{ user.display_name }}</span><span class="account__org">{{ branding.organisation_name or branding.product_name }}</span></span><svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-chev-down"></use></svg>{% endif %}</summary>
+  <div class="menu__list">
+    <p class="menu__who"><b>{{ user.display_name }}</b><span>{{ ROLE_LABELS[user.role] }}</span></p>
+    <a href="/account"{% if nav == "account" %} aria-current="page"{% endif %}>Account</a>
+    <a href="/help">Help and guidance</a>
+    {% if problem_reports_enabled %}<a href="/report?from={{ request.url.path | urlencode }}">Report a problem</a>{% endif %}
+    <hr>
+    <div class="menu__pref theme-switch" role="group" aria-labelledby="pref-theme" hidden>
+      <span class="menu__label" id="pref-theme">Theme</span>
+      <span class="seg">
+        <button type="button" data-theme-choice="system" aria-pressed="false" hidden>Auto</button>
+        <button type="button" data-theme-choice="light" aria-pressed="false" hidden><svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-sun"></use></svg>Light</button>
+        <button type="button" data-theme-choice="dark" aria-pressed="false" hidden><svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-moon"></use></svg>Dark</button>
+      </span>
+    </div>
+    <div class="menu__pref density-switch" role="group" aria-labelledby="pref-density" hidden>
+      <span class="menu__label" id="pref-density">Density</span>
+      <span class="seg">
+        <button type="button" data-density-choice="comfortable" aria-pressed="true">Comfortable</button>
+        <button type="button" data-density-choice="compact" aria-pressed="false">Compact</button>
+      </span>
+    </div>
+    {#- DDR-025: the asset Overview's layout, remembered for this browser by the server, so it works without script. #}
+    {%- set asset_pref = request.cookies.get("asset_layout") if request.cookies.get("asset_layout") in ("summary", "timeline") else "summary" %}
+    <form class="menu__pref" method="post" action="/account/asset-layout">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="next" value="{{ request.url.path }}">
+      <span class="menu__label" id="pref-asset-layout">Asset pages</span>
+      <span class="seg" role="group" aria-labelledby="pref-asset-layout">
+        <button type="submit" name="layout" value="summary" aria-pressed="{{ 'true' if asset_pref == 'summary' else 'false' }}">Summary</button>
+        <button type="submit" name="layout" value="timeline" aria-pressed="{{ 'true' if asset_pref == 'timeline' else 'false' }}">Timeline</button>
+      </span>
+    </form>
+    <hr>
+    <form method="post" action="/logout">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="menu__item">Sign out</button>
+    </form>
+  </div>
+</details>
+{%- endmacro -%}
+<div class="app{% if shell and shell.in_settings %} is-settings{% endif %}{% if shell and shell.panel %} has-panel{% endif %}{% if not user %} is-public{% endif %}">
+  {%- if user and shell %}
+  <div class="shell-nav" id="sidebar">
+    {%- if shell.in_settings %}
+    <nav class="settings-nav" aria-label="Settings">
+      <div class="settings-nav__top">
+        {{ brand_full() }}
+        <a class="settings-nav__back" href="/"><svg class="i i--sm" aria-hidden="true"><use href="{{ icons }}#i-back"></use></svg>Back to the register</a>
+      </div>
+      <h2 class="settings-nav__title">Settings</h2>
+      <div class="settings-nav__find" hidden data-settings-find>
+        <svg class="i i--sm" aria-hidden="true"><use href="{{ icons }}#i-search"></use></svg>
+        <label class="visually-hidden" for="settings-find">Find a setting</label>
+        <input type="search" id="settings-find" placeholder="Find a setting" autocomplete="off">
+      </div>
+      <div class="settings-nav__list">
+        {%- for cat in shell.settings %}
+        <section class="settings-nav__cat" data-settings-cat>
+          <h3>{{ cat.label }}</h3>
+          <ul>
+            {%- for item in cat["items"] %}
+            <li><a class="panel-item" href="{{ item.href }}"{% if item.current %} aria-current="page"{% endif %} data-settings-item>{{ item.label }}{% if item.tabs > 1 %}<span class="panel-item__count" aria-label="{{ item.tabs }} pages">{{ item.tabs }}</span>{% endif %}</a></li>
+            {%- endfor %}
+          </ul>
+        </section>
+        {%- endfor %}
+        <p class="settings-nav__none" hidden data-settings-none>No setting matches.</p>
+      </div>
+      <div class="settings-nav__foot">{{ account_menu(wide=True) }}</div>
+    </nav>
+    {%- else %}
+    <nav class="rail" aria-label="Main">
+      {{ brand_mark() }}
+      <ul class="rail__list">
+        {%- for e in shell.rail %}
+        <li><a class="rail__item" href="{{ e.href }}"{% if e.current %} aria-current="{{ 'page' if not shell.panel else 'true' }}"{% endif %}{% if e.label != e.full %} title="{{ e.full }}"{% endif %}><span class="rail__pill"><svg class="i" aria-hidden="true"><use href="{{ icons }}#{{ e.icon }}"></use></svg>{% if e.alert %}<span class="rail__mark rail__mark--{{ e.alert }}"></span>{% endif %}</span><span class="rail__label">{{ e.label }}</span>{% if e.alert %}<span class="visually-hidden">, {{ "something overdue" if e.alert == "warn" else "something waiting" }}</span>{% endif %}</a></li>
+        {%- endfor %}
+      </ul>
+      <ul class="rail__list rail__list--foot">
+        {%- for e in shell.foot %}
+        <li><a class="rail__item" href="{{ e.href }}"{% if e.current %} aria-current="true"{% endif %}><span class="rail__pill"><svg class="i" aria-hidden="true"><use href="{{ icons }}#{{ e.icon }}"></use></svg></span><span class="rail__label">{{ e.label }}</span></a></li>
+        {%- endfor %}
+        <li class="rail__account">{{ account_menu() }}</li>
+      </ul>
+    </nav>
+    {%- if shell.panel %}
+    <nav class="panel-nav" id="panel-nav" aria-label="{{ shell.panel.title }}">
+      <div class="panel-nav__brand">{{ brand_full() }}</div>
+      <div class="panel-nav__head">
+        <h2>{{ shell.panel.title }}</h2>
+        <button type="button" class="icon-btn panel-nav__hide" data-panel-hide aria-controls="panel-nav" hidden><svg class="i" aria-hidden="true"><use href="{{ icons }}#i-panel"></use></svg><span class="visually-hidden">Hide the {{ shell.panel.title }} pages</span></button>
+      </div>
+      {%- for section in shell.panel.sections %}
+      {%- if section.heading %}<h3 class="panel-nav__heading">{{ section.heading }}</h3>{% endif %}
+      <ul class="panel-nav__list">
+        {%- set nest = namespace(open=false) %}
+        {%- for item in section["items"] %}
+        {%- if item.nest and not nest.open %}<li class="panel-nav__nest"><ul aria-label="Asset areas">{% set nest.open = true %}{% elif not item.nest and nest.open %}</ul></li>{% set nest.open = false %}{% endif %}
+        <li><a class="panel-item{% if item.action %} panel-item--action{% endif %}" href="{{ item.href }}"{% if item.full_label is defined %} aria-label="{{ item.full_label }}"{% endif %}{% if item.current %} aria-current="page"{% elif item.section %} aria-current="true"{% endif %}>{% if item.action %}<svg class="i i--sm" aria-hidden="true"><use href="{{ icons }}#i-plus"></use></svg>{% endif %}<span class="panel-item__label">{{ item.label }}</span>{% if item.count and nav_counts.get(item.count) %}<span class="panel-item__count panel-item__count--{{ nav_count_tones[item.count] }}"><span class="visually-hidden">, </span>{{ nav_counts[item.count] }}<span class="visually-hidden"> {{ nav_count_labels[item.count] }}</span></span>{% endif %}</a></li>
+        {%- endfor %}
+        {%- if nest.open %}</ul></li>{% endif %}
+      </ul>
+      {%- endfor %}
+    </nav>
+    {%- endif %}
+    {%- endif %}
+  </div>
+  <button type="button" class="scrim" data-nav-close tabindex="-1" hidden><span class="visually-hidden">Close the menu</span></button>
+  {%- endif %}
+  <div class="main-col">
+    <header class="appbar">
+      {%- if user %}
+      <button type="button" class="icon-btn menu-btn" aria-controls="sidebar" aria-expanded="false" data-nav-toggle hidden><svg class="i" aria-hidden="true"><use href="{{ icons }}#i-panel"></use></svg><span class="visually-hidden">{{ "Settings menu" if shell and shell.in_settings else "Show the menu" }}</span></button>
+      {%- set path_tail = self.crumb_tail() | trim %}
+      <nav class="path" aria-label="You are here">
+        <ol>
+          {%- if branding.organisation_name %}<li class="path__org">{{ branding.organisation_name }}</li>{% endif %}
+          {%- if shell %}{% for c in shell.crumbs %}
+          {%- set is_last = loop.last and not path_tail %}
+          <li class="path__step{% if is_last %} path__step--last{% endif %}">
+            {%- if c.menu %}
+            <details class="menu path__menu">
+              <summary{% if is_last %} aria-current="location"{% endif %}><span>{{ c.label }}</span><svg class="i i--sm" aria-hidden="true"><use href="{{ icons }}#i-chev-down"></use></svg><span class="visually-hidden">, show the pages beside it</span></summary>
+              <div class="menu__list">
+                {%- for m in c.menu %}
+                <a href="{{ m.href }}"{% if m.section|default(false) %} aria-current="true"{% elif m.current %} aria-current="{{ 'true' if path_tail else 'page' }}"{% endif %}>{{ m.label }}</a>
+                {%- endfor %}
+              </div>
+            </details>
+            {%- else %}
+            <a href="{{ c.href }}"{% if is_last %} aria-current="location"{% endif %}>{{ c.label }}</a>
+            {%- endif %}
+          </li>
+          {%- endfor %}{% endif %}
+          {% block crumb_tail %}{% endblock %}
+        </ol>
+      </nav>
+      <form class="search-form" role="search" method="get" action="/search">
+        <svg class="i" aria-hidden="true"><use href="{{ icons }}#i-search"></use></svg>
+        <label class="visually-hidden" for="global-search">Search the register</label>
+        <input type="search" id="global-search" name="q" placeholder="Search" autocomplete="off">
+      </form>
+      {%- if user.role != "staff" %}
+      <button type="button" class="search-btn" data-palette-open aria-label="Search or jump to" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" hidden><svg class="i" aria-hidden="true"><use href="{{ icons }}#i-search"></use></svg><span class="search-btn__label">Search or jump to</span><kbd aria-hidden="true" data-palette-keys>Ctrl K</kbd></button>
+      {%- endif %}
+      <div class="appbar__end">
+        {% include "_notifications_entry.html" %}
+        <a class="link-btn my-items-link{% if nav == 'my_assets' %} active{% endif %}" href="/my-assets"{% if nav == "my_assets" %} aria-current="page"{% endif %}><svg class="i" aria-hidden="true"><use href="{{ icons }}#i-bag"></use></svg><span>My items</span></a>
+      </div>
+      {%- endif %}
+    </header>
+    <main id="main" tabindex="-1"{% if shell and shell.in_settings %} class="is-settings"{% endif %}>
+      {# Printed pages hide the shell, so the brand prints here (design call 15). #}
+      {% if branding.logo_light_url %}
+      <div class="print-brand"><img src="{{ branding.logo_light_url }}" alt="{{ branding.organisation_name or branding.product_name }}"></div>
+      {% else %}
+      <div class="print-brand"><img src="/static/brand/assizio-lockup-light.svg" alt="{{ branding.product_name }}"></div>
+      {% endif %}
+      <div class="content">
+        {% if flash %}
+        <div class="flash" role="status">{{ flash }}</div>
+        {% endif %}
+        {% block content %}{% endblock %}
+        <footer class="site">Version {{ app_version }}</footer>
+      </div>
+    </main>
+  </div>
+  {%- if user and shell %}
+  <nav class="phonebar" aria-label="Main areas">
+    {%- for e in shell.phone %}
+    <a class="phonebar__item" href="{{ e.href }}"{% if e.current %} aria-current="true"{% endif %}><span class="phonebar__pill"><svg class="i" aria-hidden="true"><use href="{{ icons }}#{{ e.icon }}"></use></svg>{% if e.alert %}<span class="rail__mark rail__mark--{{ e.alert }}"></span>{% endif %}</span><span>{{ e.label }}</span></a>
+    {%- endfor %}
+    <button type="button" class="phonebar__item" aria-controls="sidebar" aria-expanded="false" data-nav-toggle hidden><span class="phonebar__pill"><svg class="i" aria-hidden="true"><use href="{{ icons }}#i-menu"></use></svg></span><span>More</span></button>
+  </nav>
+  {%- endif %}
+</div>
+{% if palette_pages %}
+{# 2.32.0, extended in 2.37.0: the command palette (DESIGN.md section 8). app.js opens it with Ctrl+K or Cmd+K
+   or the top bar's search button, which it shows in place of the plain search form; without script the form
+   stays and this never opens. Go to and Help come from the sidebar's pages and the help pages for this level;
+   the result groups are fetched from /search/all as the person types and built into data-palette-results, one
+   group per type, before the static groups. Focus stays in the field; the current result is
+   aria-activedescendant. #}
+<dialog class="palette" id="palette" aria-label="Search the register, pages and help" data-palette>
+  <div class="palette__in">
+    <svg class="i" aria-hidden="true"><use href="{{ icons }}#i-search"></use></svg>
+    <input type="text" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list" aria-label="Search the register, pages and help" placeholder="Search the register, pages and help" autocomplete="off" spellcheck="false" data-palette-input>
+    <kbd aria-hidden="true">Esc</kbd>
+    <button type="button" class="icon-btn palette__close" data-palette-close title="Close"><svg class="i" aria-hidden="true"><use href="{{ icons }}#i-x"></use></svg><span class="visually-hidden">Close</span></button>
+  </div>
+  <div class="palette__list" id="palette-list" role="listbox" aria-label="Results" data-palette-list>
+    <div role="none" data-palette-results></div>
+    <div role="group" aria-labelledby="palette-g-pages" data-palette-group="pages">
+      <div class="palette__group" id="palette-g-pages" role="presentation">Go to</div>
+      {% for page in palette_pages %}
+      <a href="{{ page.href }}" role="option" id="palette-p-{{ loop.index }}" aria-selected="false" tabindex="-1" data-text="{{ (page.label ~ ' ' ~ page.group ~ ' ' ~ page.aliases|default('')) | lower }}" data-page="{{ page.label|lower }}" data-tasks="{{ page.tasks|default([])|join('|')|lower }}"><svg class="i" aria-hidden="true"><use href="{{ icons }}#{{ page.icon }}"></use></svg><span>{{ page.label }}</span>{% if page.group %}<small>{{ page.group }}</small>{% endif %}</a>
+      {% endfor %}
+    </div>
+    <div role="group" aria-labelledby="palette-g-help" data-palette-group="help">
+      <div class="palette__group" id="palette-g-help" role="presentation">Help</div>
+      {% for slug, title in palette_help %}
+      <a href="/help/{{ slug }}" role="option" id="palette-h-{{ loop.index }}" aria-selected="false" tabindex="-1" data-text="{{ ('help ' ~ title) | lower }}"><svg class="i" aria-hidden="true"><use href="{{ icons }}#i-help"></use></svg><span>{{ title }}</span></a>
+      {% endfor %}
+    </div>
+    <p class="palette__empty" data-palette-empty hidden>Nothing matches. Try a name, a tag, a person or a page's name.</p>
+  </div>
+  <p class="visually-hidden" aria-live="polite" data-palette-status></p>
+  <div class="palette__foot" aria-hidden="true"><span><kbd>&uarr;</kbd> <kbd>&darr;</kbd> to move</span><span><kbd>Enter</kbd> to open</span><span><kbd>Esc</kbd> to close</span></div>
+</dialog>
+{% endif %}
+{% if user and user.role != "staff" %}
+{# 2.40.0: the quick-view panel (docs/SIDE-PANELS-SPEC.md, design calls 1 to 12). panels.js opens it on a plain left
+   click on a record link in a list marked data-quick-views, fills the body with the summary of the record's own page
+   and keeps history in step. Its wording lives here, so the panel never shows text from another page. Without
+   script it never opens and every link opens the full page. #}
+<dialog class="sheet" id="sheet" aria-labelledby="sheet-title" data-sheet>
+  <div class="sheet__head">
+    <div>
+      <h2 id="sheet-title" tabindex="-1" data-sheet-title>Quick view</h2>
+      <p data-sheet-purpose>Quick view. The list stays where you left it.</p>
+    </div>
+    <button type="button" class="btn secondary small icon-action sheet__close" data-sheet-close title="Close"><svg class="i" aria-hidden="true"><use href="{{ icons }}#i-x"></use></svg><span class="visually-hidden">Close</span></button>
+  </div>
+  <div class="sheet__body" data-sheet-body></div>
+  <form class="sheet__assign" method="post" action="/assets/0/quick-owner" data-sheet-assign hidden>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label class="sheet__assign-label" for="sheet-assign-owner">Quick assign owner</label>
+    <div class="sheet__assign-row">
+      <select id="sheet-assign-owner" name="person" data-sheet-assign-select></select>
+      <button type="submit" class="btn small" data-sheet-assign-submit>Assign</button>
+    </div>
+    <p class="sheet__assign-status" role="status" aria-live="polite" data-sheet-assign-status></p>
+  </form>
+  <div class="sheet__foot">
+    <a class="btn secondary" href="/" data-sheet-full>Open full page</a>
+    <span class="spacer"></span>
+    <span class="sheet__actions" data-sheet-actions></span>
+  </div>
+  <div hidden>
+    <span data-sheet-kind="assets">Asset</span>
+    <span data-sheet-kind="people">Person</span>
+    <span data-sheet-kind="contracts">Contract</span>
+    <span data-sheet-kind="suppliers">Supplier</span>
+    <span data-sheet-kind="requests">Software request</span>
+    <span data-sheet-msg="loading">Loading the record.</span>
+    <span data-sheet-msg="refused">This record is not part of your access.</span>
+    <span data-sheet-msg="missing">This record no longer exists, or the link is out of date.</span>
+  </div>
+</dialog>
+<script src="{{ static_url('js/panels.js') }}" defer></script>
+<script src="{{ static_url('js/context-menu.js') }}" defer></script>
+{% endif %}
+{% block scripts %}{% endblock %}
+</body>
+</html>

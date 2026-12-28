@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% from "_macros.html" import empty_note with context %}
+{% from "_macros.html" import page_head, list_controls with context %}
+{% block title %}Owner confirmations &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head("Owner confirmations", purpose="Which owners have confirmed they still hold their assets, and which are due.") %}
+    <a class="btn secondary" href="{{ csv_href }}">Download CSV</a>
+  {% endcall %}
+
+<p class="help">Every active asset with an owner, whether its owner has confirmed they still hold it, and how. Automatic confirmations, where a connector saw the asset, are shown apart from people's.</p>
+
+{{ list_controls(controls) }}
+<div class="tabs">
+  {% for tab in tabs %}
+  <a href="{{ tab.href }}"{% if tab.current %} class="active" aria-current="page"{% endif %}>{{ tab.label }} ({{ tab.count }})</a>
+  {% endfor %}
+</div>
+
+{% set searched = controls.q | trim or controls.expr %}
+{% if owners or owners_page > 1 or owners_more %}
+<div class="card">
+  <h2>By owner</h2>
+  {% if owners %}
+  <div class="table-wrap">
+    <table class="counts">
+      <thead>
+        <tr>
+          <th scope="col">Owner</th>
+          <th scope="col">Assets</th>
+          <th scope="col">Due</th>
+          <th scope="col">Confirmed by people</th>
+          <th scope="col">Confirmed automatically</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for owner in owners %}
+        <tr>
+          <td>{% if owner.kind == "team" %}Team: {{ owner.label }}{% else %}{{ owner.label }}{% endif %}</td>
+          <td>{{ owner.total }}</td>
+          <td>{% if owner.due %}<span class="badge warn">{{ owner.due }}</span>{% else %}0{% endif %}</td>
+          <td>{{ owner.by_people }}</td>
+          <td>{{ owner.automatic }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  {{ empty_note("No owners on this page.") }}
+  {% endif %}
+{% if owners_page > 1 or owners_more %}
+<nav class="pager" aria-label="Owner pages">
+  {% if owners_page > 1 %}<a class="btn secondary" href="?{{ report_url.include_query_params(owners=owners_page-1).query }}">Previous</a>{% endif %}
+  <span>Page {{ owners_page }}</span>
+  {% if owners_more %}<a class="btn secondary" href="?{{ report_url.include_query_params(owners=owners_page+1).query }}">Next</a>{% endif %}
+</nav>
+{% endif %}
+</div>
+{% endif %}
+
+<div class="card">
+  {% if rows %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          {% for column in controls.selected %}
+            {% if column == "asset" %}
+              <th scope="col">Asset</th>
+            {% elif column == "owner" %}
+              <th scope="col">Owner</th>
+            {% elif column == "status" %}
+              <th scope="col">Status</th>
+            {% elif column == "due" %}
+              <th scope="col">Next due</th>
+            {% elif column == "last" %}
+              <th scope="col">Last confirmation</th>
+            {% endif %}
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          {% for column in controls.selected %}
+            {% if column == "asset" %}
+              <td><span><a href="/assets/{{ row.asset.id }}" class="tag">{{ row.asset.asset_tag }}</a> &middot; {{ row.asset.name }}</span></td>
+            {% elif column == "owner" %}
+              <td>{% if row.owner_kind == "team" %}Team: {{ row.owner_label }}{% if row.team_members == 0 %} (team, no members){% endif %}{% else %}{{ row.owner_label }}{% endif %}</td>
+            {% elif column == "status" %}
+              <td><span class="{{ status_tones[row.status] }}">{{ status_labels[row.status] }}</span></td>
+            {% elif column == "due" %}
+              <td>{{ (row.asset.next_review | date) or "Now" }}</td>
+            {% elif column == "last" %}
+              <td>{% if row.last is none %}Never{% elif row.last.kind == "automatic" %}{{ row.last.confirmed_at | date }}, automatically: seen by {{ tool_labels.get(row.last.tool, row.last.tool or "") }}{% elif row.last.kind == "editor" %}{{ row.last.confirmed_at | date }} by {{ row.last.actor }} (editor, not the owner){% else %}{{ row.last.confirmed_at | date }} by {{ row.last.actor }}{% endif %}</td>
+            {% endif %}
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% elif page > 1 %}
+  {{ empty_note("No assets on this page.") }}
+  {% elif searched or not tabs[0].current %}
+  {{ empty_note("No assets match these filters.", controls.all_url, "Clear the search and filters") }}
+  {% else %}
+  {{ empty_note("No active assets with an owner are visible here. Assets appear when they have a person or team as their owner.") }}
+  {% endif %}
+</div>
+{% if page > 1 or more %}
+<nav class="pager" aria-label="Asset pages">
+  {% if page > 1 %}<a class="btn secondary" href="?{{ report_url.include_query_params(page=page-1).query }}">Previous</a>{% endif %}
+  <span>Page {{ page }}</span>
+  {% if more %}<a class="btn secondary" href="?{{ report_url.include_query_params(page=page+1).query }}">Next</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

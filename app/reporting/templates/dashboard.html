@@ -1,0 +1,346 @@
+{% extends "base.html" %}
+{% from "_data_macros.html" import timestamp_cell with context %}
+{% from "_freshness.html" import source_freshness %}
+{% from "_macros.html" import page_head, empty_state, empty_note with context %}
+{% block title %}Home &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+<div class="home">
+  {% set priority = summary.priority %}
+  {% set has_counts = (work and work.assets) or summary.open_cases or summary.installations %}
+  <section class="dawn" aria-labelledby="home-title">
+    <div class="dawn__sky" aria-hidden="true"></div>
+    <div class="dawn__curtain" aria-hidden="true"></div>
+    <div class="dawn__row">
+      <div class="dawn__greeting">
+        <h1 id="home-title">Hello, {{ first_name }}</h1>
+        <span class="dawn__date">{{ today | date }}</span>
+      </div>
+      <div class="dawn__meta">
+        {% if can("assets", "edit") %}
+        <a class="btn small" href="/assets/new">New asset</a>
+        {% endif %}
+        {% if can("contracts", "edit") %}
+        {% if module_on("manual_contracts") %}<a class="btn small secondary" href="/contracts/new">New contract</a>{% endif %}
+        {% endif %}
+        <a class="btn small ghost" href="/dashboard/edit">Customise</a>
+      </div>
+    </div>
+    {% if priority or summary.note or has_counts %}
+    <div class="dawn__alert{% if priority and priority.urgent %} dawn__alert--crit{% endif %}">
+      <div class="dawn__alert-main">
+        {% if priority %}
+        <span class="badge {{ priority.tone }}">{{ priority.badge }}</span>
+        <a class="dawn__priority" href="{{ filters.link(priority.href) }}">{{ priority.label }}</a>
+        {% if priority.reason %}<span class="dawn__reason">{{ priority.reason }}</span>{% endif %}
+        {% else %}
+        <span class="dawn__status">{{ summary.title }}.</span>
+        {% endif %}
+        {% if summary.note %}<span class="dawn__note">{{ summary.note }}</span>{% endif %}
+      </div>
+      {% if has_counts %}
+      <div class="dawn__counts">
+        {% if work and work.assets %}<a href="{{ filters.link(work.href) }}">{{ work.findings }} asset {{ "finding" if work.findings == 1 else "findings" }} affecting {{ work.assets }} {{ "asset" if work.assets == 1 else "assets" }}</a>{% endif %}
+        {% if summary.open_cases %}<a href="{{ filters.link('/suggestions/inbox') }}">{{ summary.open_cases }} open {{ "case" if summary.open_cases == 1 else "cases" }}</a>{% endif %}
+        {% if summary.installations %}<a href="{{ filters.link('/suggestions?view=usage') }}">{{ summary.installations }} software {{ "installation" if summary.installations == 1 else "installations" }} for review</a>{% endif %}
+      </div>
+      {% endif %}
+    </div>
+    {% endif %}
+  </section>
+
+  {# #628: Home has no list toolbar. Filtered links still carry their scope. #}
+
+  {% if source == "ready" %}
+  {% set tones = {"Overdue": "bad", "Tools and software": "info", "Waiting on you": "quiet"} %}
+  {#- #628: one figure strip. The first three segments switch the work queue (links without script, a button-less switch with it). -#}
+  <nav class="home-strip" aria-label="Work queues and assets" data-home-queues>
+    <a class="home-fig" href="{{ queue_links.attention }}" data-queue="attention"{% if queue == "attention" %} aria-current="true"{% endif %}>
+      <span class="home-fig__label">Needs attention</span>
+      <span class="home-fig__row"><span class="home-fig__n">{{ attention_total }}</span>{% if overdue_total %}<span class="badge bad">{{ overdue_total }} overdue</span>{% endif %}</span>
+    </a>
+    {% set open_suggestions_total = (suggestions_panel.total if suggestions_panel else 0) + (summary.open_cases or 0) %}
+    <a class="home-fig" href="{{ queue_links.suggestions }}" data-queue="suggestions"{% if queue == "suggestions" %} aria-current="true"{% endif %}>
+      <span class="home-fig__label">Open suggestions</span>
+      <span class="home-fig__row"><span class="home-fig__n">{{ open_suggestions_total }}</span></span>
+    </a>
+    <a class="home-fig" href="{{ queue_links.renewals }}" data-queue="renewals"{% if queue == "renewals" %} aria-current="true"{% endif %}>
+      <span class="home-fig__label">Renewals ({{ WARNING_DAYS }} days)</span>
+      <span class="home-fig__row"><span class="home-fig__n">{{ renewals | length }}{{ "+" if renewals_more }}</span>{% if renewals_cost %}<span class="home-fig__note">{{ renewals_cost | money(renewals_currency) }} a year</span>{% endif %}</span>
+    </a>
+    <a class="home-fig home-fig--plain" href="{{ filters.link('/assets?' ~ active_query) }}">
+      <span class="home-fig__label">Active assets</span>
+      <span class="home-fig__row"><span class="home-fig__n">{{ metrics.active }}</span>{% if connectors_on %}<span class="home-fig__note">{{ connectors_on }} {{ "connector" if connectors_on == 1 else "connectors" }} on</span>{% endif %}</span>
+    </a>
+  </nav>
+
+  {#- A new register: where the first records come from. Only links this person's navigation offers. #}
+  {% set start = [] %}
+  {% if not filters.active and not access_limited and not (metrics.by_stage | map(attribute=2) | sum) %}
+  {% set open_pages = [] %}
+  {% for group in nav_groups %}{% for item in group["items"] %}{% set _ = open_pages.append(item.href) %}{% for tab in item.tab_links %}{% set _ = open_pages.append(tab[1]) %}{% endfor %}{% endfor %}{% endfor %}
+  {% for href, label in [("/integrations", "Connectors"), ("/admin/people-import", "People import"), ("/import/assets", "Import a spreadsheet")] if href in open_pages %}{% set _ = start.append((href, label)) %}{% endfor %}
+  {% if user.role == "admin" %}{% set _ = start.append(("/help/setting-up", "Setting up in Help")) %}{% endif %}
+  {% endif %}
+
+  <div class="home-grid">
+    <div class="home-col">
+      <section class="card att-panel home-queue" id="queue-attention" aria-labelledby="att-title"{% if queue != "attention" %} hidden{% endif %}>
+        <div class="panel__head"><h2 id="att-title">Needs attention</h2>{% if work and work.assets %}<a class="aside" href="{{ filters.link(work.href) }}">Open full list <svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-arrow"></use></svg></a>{% endif %}</div>
+        {% if attention %}
+        <div class="home-issues-wrap">{#- not .table-wrap: short columns stay a table on a phone and scroll inside the panel #}
+          <table class="list home-issues">
+            <thead>
+              <tr><th scope="col">Issue</th><th scope="col">Scope</th><th scope="col" class="num">Count</th><th scope="col" class="c-action">Action</th></tr>
+            </thead>
+            <tbody>
+              {% for group in attention %}
+              {% for item in group["items"] %}
+              <tr>
+                <td class="c-title"><span class="badge {{ tones.get(group.label, 'warn') }}">{{ group.label }}</span> <span class="home-issues__label">{{ item.label }}</span></td>
+                <td class="c-scope quiet">{{ item.scope }}</td>
+                <td class="num">{{ item.value | thousands }}</td>
+                <td class="c-action"><a href="{{ filters.link(item.href) }}">{{ item.action }}<span class="visually-hidden"> {{ item.label }}</span></a></td>
+              </tr>
+              {% endfor %}
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% elif not start %}
+        <div class="home-queue__body">{{ empty_note(summary.title ~ "." ~ (" " ~ summary.note if summary.note else "")) }}</div>
+        {% endif %}
+        {% if start %}
+        {#- DDR-019: an empty section is one quiet line. The links are the next steps this person may take. #}
+        {% set first_steps %}The register has no assets yet. Start with {% for href, label in start %}<a href="{{ href }}">{{ label }}</a>{{ "" if loop.last else (" or " if loop.revindex0 == 1 else ", ") }}{% endfor %}.{% endset %}
+        <div class="home-queue__body">{{ empty_note(first_steps) }}{% if summary.note %}{{ empty_note(summary.note) }}{% endif %}</div>
+        {% endif %}
+      </section>
+
+      {% if suggestions_panel %}
+      <section class="card att-panel sugg-panel home-queue" id="queue-suggestions" aria-labelledby="sugg-title"{% if queue != "suggestions" %} hidden{% endif %}>
+        <div class="panel__head"><h2 id="sugg-title">Suggestions</h2><a class="aside" href="{{ filters.link('/suggestions') }}">Open full list <svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-arrow"></use></svg></a></div>
+        <ul class="sugg-counts">
+          {%- for c in suggestions_panel.checks %}
+          <li><a href="{{ filters.link('/suggestions?check=' ~ c.key) }}">{{ c.label }}</a><span class="badge warn">{{ c.count }}</span></li>
+          {%- endfor %}
+        </ul>
+        <h3 class="sugg-head">Most urgent</h3>
+        <ol class="sugg-urgent">
+          {%- for s in suggestions_panel.urgent %}
+          <li><a href="{{ s.link }}">{{ s.name }}</a><span class="help">{{ s.why }}</span></li>
+          {%- endfor %}
+        </ol>
+        <p class="sugg-foot"><a href="{{ filters.link('/suggestions') }}">See all suggestions</a></p>
+      </section>
+      {% else %}
+      <section class="card home-queue" id="queue-suggestions" aria-label="Suggestions"{% if queue != "suggestions" %} hidden{% endif %}>
+        <div class="panel__head"><h2>Suggestions</h2><a class="aside" href="{{ filters.link('/suggestions') }}">Open full list <svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-arrow"></use></svg></a></div>
+        {% if summary.open_cases %}
+        <div class="home-queue__body">
+          {{ empty_note(summary.open_cases ~ " open " ~ ("case" if summary.open_cases == 1 else "cases") ~ " waiting in the suggestions inbox.") }}
+          {% if summary.unavailable and summary.note %}{{ empty_note(summary.note) }}{% endif %}
+          <p class="sugg-foot"><a href="{{ filters.link('/suggestions/inbox') }}">Open suggestions inbox</a></p>
+        </div>
+        {% elif summary.unavailable %}
+        <div class="home-queue__body">{{ empty_note(summary.title ~ "." ~ (" " ~ summary.note if summary.note else "")) }}</div>
+        {% else %}
+        <div class="home-queue__body">{{ empty_note("No open suggestions visible. Last inbox check unconfirmed.") }}</div>
+        {% endif %}
+      </section>
+      {% endif %}
+
+      <section class="card att-panel home-queue" id="queue-renewals" aria-labelledby="renewals-title"{% if queue != "renewals" %} hidden{% endif %}>
+        <div class="panel__head"><h2 id="renewals-title">Renewals</h2><a class="aside" href="/renewals">Open full list <svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-arrow"></use></svg></a></div>
+        <div class="home-queue__body">
+        {% if renewals %}
+        {#- DDR-020: dense dates, one line per cell. The kind sits under the name rather than in a column of its own. #}
+        <div class="table-wrap">
+          <table class="list">
+            <thead>
+              <tr>
+                {% for column in filters.renewals if column != 'kind' %}
+                {% if column == 'contract' %}<th scope="col">Contract</th>
+                {% elif column == 'ends' %}<th scope="col">Ends</th>
+                {% elif column == 'notice' %}<th scope="col">Notice by</th>
+                {% elif column == 'cost' %}<th scope="col" class="num">Annual cost</th>
+                {% endif %}{% endfor %}
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in renewals %}
+              {% set badge = countdown_badge(row.notice, kind="notice") %}
+              <tr>
+                {% for column in filters.renewals if column != 'kind' %}
+                {% if column == 'contract' %}<td class="c-title"><a href="/contracts/{{ row.contract.id }}">{{ row.contract.name }}</a>{% if 'kind' in filters.renewals %}<small class="cell-sub">{{ CONTRACT_KINDS.get(row.contract.kind, row.contract.kind) }}</small>{% endif %}</td>
+                {% elif column == 'ends' %}<td class="c-date">{{ row.contract.end_date | date_dense }}</td>
+                {% elif column == 'notice' %}<td>{% if row.notice %}{{ row.notice | date_dense }} {% endif %}<span class="badge {{ badge.tone }}">{{ badge.text }}</span></td>
+                {% elif column == 'cost' %}<td class="num">{{ row.contract.annual_cost | money(row.contract.currency) if row.contract.annual_cost is not none else "" }}</td>
+                {% endif %}{% endfor %}
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <p class="home-queue__foot"><a href="/renewals">See all renewals</a></p>
+        {% else %}
+        {{ empty_note("No open renewals end within " ~ WARNING_DAYS ~ " days.") }}
+        {% endif %}
+
+        <h3 class="home-queue__sub">Expiring within {{ WARNING_DAYS }} days</h3>
+        {% if expiring %}
+        <div class="table-wrap">
+          <table class="list">
+            <thead>
+              <tr>
+                {% for column in filters.expiry if not (column == 'field' and 'asset' in filters.expiry) %}
+                {% if column == 'asset' %}<th scope="col">Asset</th>
+                {% elif column == 'field' %}<th scope="col">Field</th>
+                {% elif column == 'date' %}<th scope="col">Date</th>
+                {% elif column == 'status' %}<th scope="col">Status</th>
+                {% endif %}{% endfor %}
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in expiring %}
+              {% set badge = expiry_badge(row.date) %}
+              <tr>
+                {% for column in filters.expiry if not (column == 'field' and 'asset' in filters.expiry) %}
+                {% if column == 'asset' %}<td class="c-title"><a href="/assets/{{ row.asset.id }}">{{ row.asset.asset_tag }}</a> &middot; {{ row.asset.name }}{% if 'field' in filters.expiry %}<small class="cell-sub">{{ row.label }}</small>{% endif %}</td>
+                {% elif column == 'field' %}<td>{{ row.label }}</td>
+                {% elif column == 'date' %}<td class="c-date">{{ row.date | date_dense }}</td>
+                {% elif column == 'status' %}<td><span class="badge {{ badge.tone }}">{{ badge.text }}</span></td>
+                {% endif %}{% endfor %}
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        {{ empty_note("Nothing expires within " ~ WARNING_DAYS ~ " days.") }}
+        {% endif %}
+        </div>
+      </section>
+    </div>
+
+    <div class="home-col">
+      {% set cats = metrics.by_category | selectattr(2) | sort(attribute=2, reverse=true) | list %}
+      <div class="card">
+        <h2>Assets by category</h2>
+        {% if cats %}
+        {% set top = cats[0][2] %}
+        <ul class="home-bars">
+          {% for key, label, count in cats[:6] %}
+          <li class="home-bar">
+            <a href="{{ filters.link('/assets?category=' ~ (key | urlencode) ~ '&' ~ active_query) }}">{{ label }}</a>
+            <span class="num">{{ count }}</span>
+            <span class="home-bar__track" aria-hidden="true"><span class="home-bar__fill home-bar--{{ [1, ((count * 20 / top) | round(0, 'ceil') | int)] | max }}"></span></span>
+          </li>
+          {% endfor %}
+        </ul>
+        {% if cats | length > 6 %}<p class="home-more"><a href="{{ filters.link('/assets?' ~ active_query) }}">and {{ cats | length - 6 }} more</a></p>{% endif %}
+        {% else %}
+        {{ empty_note("No active assets yet.") }}
+        {% endif %}
+      </div>
+
+      {% if freshness_rows %}
+      {% set dot_tones = {"current": "ok", "delayed": "warn", "partial": "warn", "failed": "bad", "running": "info"} %}
+      <section class="card home-sources" aria-labelledby="sources-title">
+        <div class="home-sources__head"><h2 id="sources-title">Data sources</h2>{% if user.role == "admin" and not access_limited %}<a href="/integrations">Manage</a>{% endif %}</div>
+        <ul class="home-sources__list">
+          {% for row in freshness_rows %}
+          <li>
+            <span class="home-dot home-dot--{{ dot_tones.get(row.state, 'muted') }}" aria-hidden="true"></span>
+            <span class="home-sources__name">{{ row.tool }}{% if row.name != row.tool %} ({{ row.name }}){% endif %}{% if not row.enabled %} (switched off){% endif %}</span>
+            <div class="home-sources__when">
+              <span class="home-sources__state">{{ row.label }}</span>
+              {% if row.success_at %}<span class="home-sources__sep" aria-hidden="true">&middot;</span> {{ timestamp_cell(row.success_at, style="relative") }}{% endif %}
+            </div>
+          </li>
+          {% endfor %}
+        </ul>
+        <details class="home-sources__more">
+          <summary>Import details</summary>
+          {{ source_freshness(freshness_rows) }}
+        </details>
+      </section>
+      {% endif %}
+
+      <details class="card home-more all-counts">
+        <summary>All counts</summary>
+        <div class="grid cols-4">
+      {% for tile in tiles %}
+      <a class="stat {{ tile.tone }}" href="{{ filters.link(tile.href) }}">
+        <span class="n">{{ tile.value }}</span>
+        <span class="l">{{ tile.label }}</span>
+      </a>
+      {% endfor %}
+    </div>
+        <h3>Assets by lifecycle stage</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th scope="col">Stage</th><th scope="col" class="num">Assets</th></tr>
+            </thead>
+            <tbody>
+              {#- Stages with no assets stay out of the table; the total keeps the whole count. #}
+              {% for key, label, count in metrics.by_stage if count %}
+              <tr>
+                <td>{{ label }}</td>
+                <td class="num">{{ count }}</td>
+              </tr>
+              {% else %}
+              <tr><td colspan="2">No assets yet.</td></tr>
+              {% endfor %}
+            </tbody>
+            <tfoot>
+              <tr><th scope="row">Total</th><td class="num">{{ metrics.by_stage | map(attribute=2) | sum }}</td></tr>
+            </tfoot>
+          </table>
+        </div>
+        <h3>Assets by classification</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th scope="col">Classification</th><th scope="col" class="num">Active</th></tr>
+            </thead>
+            <tbody>
+              {% for label, count in metrics.by_classification if count %}
+              <tr>
+                <td>{{ label }}</td>
+                <td class="num">{{ count }}</td>
+              </tr>
+              {% else %}
+              <tr><td colspan="2">No active assets yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  {% else %}
+  {% if suggestions_panel %}
+  <section class="card att-panel sugg-panel" aria-labelledby="sugg-title">
+    <div class="panel__head"><h2 id="sugg-title">Suggestions</h2><span class="aside">{{ suggestions_panel.total }} {{ "suggestion" if suggestions_panel.total == 1 else "suggestions" }}</span></div>
+    <ul class="sugg-counts">
+      {%- for c in suggestions_panel.checks %}
+      <li><a href="{{ filters.link('/suggestions?check=' ~ c.key) }}">{{ c.label }}</a><span class="badge warn">{{ c.count }}</span></li>
+      {%- endfor %}
+    </ul>
+    <h3 class="sugg-head">Most urgent</h3>
+    <ol class="sugg-urgent">
+      {%- for s in suggestions_panel.urgent %}
+      <li><a href="{{ s.link }}">{{ s.name }}</a><span class="help">{{ s.why }}</span></li>
+      {%- endfor %}
+    </ol>
+    <p class="sugg-foot"><a href="{{ filters.link('/suggestions') }}">See all suggestions</a></p>
+  </section>
+  {% endif %}
+
+  {% include "_dashboard_tiles.html" %}
+  {{ source_freshness(freshness_rows) }}
+  {% endif %}
+</div>
+{% endblock %}

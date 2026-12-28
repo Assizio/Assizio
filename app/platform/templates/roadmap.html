@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block title %}Roadmap &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% set status_desc = {"Next": "Being built next, in the order listed.",
+                      "Planned": "Planned for later, with no date yet."} %}
+{{ page_head("Roadmap", purpose="What is coming to the register, grouped by theme." ~ (" It covers every edition, so some of it builds on features that Assizio Core does not have." if core_only else "")) }}
+{% if problem %}
+<div class="notice">{{ problem }}</div>
+<div class="empty-state">
+  <h2>Nothing on the roadmap has been shared yet.</h2>
+  <p>Releases that have shipped are listed under <a href="/whats-new">What's new</a>.</p>
+</div>
+{% elif roadmap %}
+<header class="rm-head">
+  <p class="rm-lede">Here is what we are building next for {{ branding.product_name }}, grouped by theme. Plans can change as we learn what customers need, so nothing here is a promise of when it will arrive. Items move to What's new when they ship.</p>
+  <p class="rm-meta">Updated {{ roadmap.taken_on | date }}</p>
+  <ul class="rm-legend">
+  {% for status in statuses %}
+    <li><span class="badge status-{{ status | lower }}"><b>{{ roadmap.counts[status] }}</b> {{ status }}</span><span class="desc">{{ status_desc[status] }}</span></li>
+  {% endfor %}
+  </ul>
+</header>
+{% if roadmap.empty %}
+<div class="empty-state">
+  <h2>Nothing on the roadmap has been shared yet.</h2>
+  <p>Releases that have shipped are listed under <a href="/whats-new">What's new</a>.</p>
+</div>
+{% else %}
+{% for p in roadmap.phases %}
+<section class="rm-phase" id="phase-{{ p.number }}" aria-labelledby="phase-{{ p.number }}-title">
+  <h2 id="phase-{{ p.number }}-title">{{ p.name }}</h2>
+  {% for item in p.items %}
+  <div class="rm-item">
+    <div class="rm-item__head"><h3>{{ item.title }}</h3><span class="badge {{ item.badge }}">{{ item.status }}</span></div>
+    {% for para in item.wording %}<p>{{ para }}</p>{% endfor %}
+  </div>
+  {% endfor %}
+</section>
+{% endfor %}
+{% endif %}
+{% else %}
+<div class="empty-state">
+  <h2>Nothing on the roadmap has been shared yet.</h2>
+  <p>Releases that have shipped are listed under <a href="/whats-new">What's new</a>.</p>
+</div>
+{% endif %}
+{% endblock %}

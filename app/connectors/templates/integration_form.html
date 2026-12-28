@@ -1,0 +1,197 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
+
+{% block title %}{{ label }} &middot; Connectors &middot; {{ branding.product_name }}{% endblock %}
+
+{% block content %}
+{% call page_head(label, suffix="configuration") %}
+    <a class="btn secondary" href="/integrations">All connectors</a>
+  {% endcall %}
+
+{{ form_errors(errors, field_ids) }}
+
+<form method="post" action="{{ form_action }}" class="form-sheet"{% if secrets_mode == 'collector' and integration is not none %} data-collector-key="{{ collector_key }}" data-collector-kid="{{ collector_kid }}" data-connection-id="{{ integration.id }}"{% endif %}>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  {% if secrets_mode == 'collector' %}
+  <div class="errors" data-collector-problem hidden role="alert" tabindex="-1"></div>
+  {% endif %}
+  <fieldset>
+  <legend>Connection</legend>
+  <p class="form-purpose">What this connection is called and the company its new assets and people go to. Names are unique, so a further connection of this kind is called by the next free number until it is renamed.</p>
+  <div class="form-grid">
+    <div>
+      <label for="field-name">Name *</label>
+      <input type="text" class="mono" id="field-name" name="name" value="{{ connection_name or '' }}" maxlength="100" required{{ invalid(errors, 'name') }}>
+      {{ field_error(errors, 'name') }}
+    </div>
+    {% if show_company %}
+    <div>
+      <label for="field-company_id">Company *</label>
+      <select id="field-company_id" name="company_id" required{{ invalid(errors, 'company_id') }}>
+        {% for company in companies %}
+        <option value="{{ company.id }}" {% if company_value == company.id|string %}selected{% endif %}>{{ company.name }}</option>
+        {% endfor %}
+      </select>
+      {{ field_error(errors, 'company_id') }}
+    </div>
+    {% else %}
+    <input type="hidden" name="company_id" value="{{ first_company_id }}">
+    {% endif %}
+    {% if runs_on %}
+    <div>
+      <label for="field-collector_id">Runs on</label>
+      <select id="field-collector_id" name="collector_id"{{ invalid(errors, 'collector_id') }}>
+        {% if hosted %}
+        <option value="" {% if not runs_value %}selected{% endif %}>Choose a collector</option>
+        {% else %}
+        <option value="" {% if not runs_value %}selected{% endif %}>This register</option>
+        {% endif %}
+        {% for value, option_label in runs_options %}
+        <option value="{{ value }}" {% if runs_value == value %}selected{% endif %}>{{ option_label }}</option>
+        {% endfor %}
+      </select>
+      {{ field_error(errors, 'collector_id') }}
+      <p class="help">{% if hosted %}This register is hosted, so systems inside your network are reached through an on-site collector. Choose one of this company's collectors.{% else %}Choose This register when this register can reach the system itself. Otherwise choose an on-site collector of this company.{% endif %}{% if not runs_options %} This company has no active collector yet: add one under <a href="/integrations#collectors">On-site collectors</a>.{% endif %}</p>
+    </div>
+    {% endif %}
+  </div>
+  </fieldset>
+
+  <fieldset>
+  <legend>Settings</legend>
+  <p class="form-purpose">How the register connects to {{ label }}. A saved secret is never shown again.</p>
+  {% if secrets_mode == 'later' %}
+  <p class="help">Save first, then type the passwords. This connection has no id yet, and each password is encrypted to it.</p>
+  {% endif %}
+  <div class="form-grid">
+    {% for spec in fields if not (spec.secret and secrets_mode == 'later') %}
+    <div{% if spec.multiline %} class="wide"{% endif %}>
+      <label for="field-{{ spec.key }}">{{ spec.label }}{% if spec.required %} *{% endif %}</label>
+      {% if spec.secret and secrets_mode == 'collector' %}
+      <input type="password" id="field-{{ spec.key }}" data-collector-secret="{{ spec.key }}" autocomplete="new-password" value=""{{ invalid(errors, spec.key) }}>
+      <div class="secret-state">
+        <span class="badge {{ 'ok' if secret_state.get(spec.key) else 'muted' }}">
+          {{ 'Set' if secret_state.get(spec.key) else 'Not set' }}
+        </span>
+        <label for="clear-{{ spec.key }}"><input type="checkbox" id="clear-{{ spec.key }}" name="clear_{{ spec.key }}" value="1"> Clear</label>
+      </div>
+      {% elif spec.secret and secrets_mode == 'waiting' %}
+      <p class="help">{{ collector.name }} has not registered yet, so its passwords cannot be typed here. Register it first, then type them.</p>
+      {% elif spec.secret %}
+      <input type="password" id="field-{{ spec.key }}" name="{{ spec.key }}" autocomplete="new-password" value=""{{ invalid(errors, spec.key) }}>
+      <div class="secret-state">
+        <span class="badge {{ 'ok' if secret_state.get(spec.key) else 'muted' }}">
+          {{ 'Saved' if secret_state.get(spec.key) else 'Not set' }}
+        </span>
+        <label for="clear-{{ spec.key }}"><input type="checkbox" id="clear-{{ spec.key }}" name="clear_{{ spec.key }}" value="1"> Clear</label>
+      </div>
+      {% elif spec.choices %}
+      <select id="field-{{ spec.key }}" name="{{ spec.key }}"{{ invalid(errors, spec.key) }}>
+        <option value=""></option>
+        {% for choice in spec.choices %}
+        <option value="{{ choice }}" {% if values.get(spec.key) == choice %}selected{% endif %}>{{ choice }}</option>
+        {% endfor %}
+      </select>
+      {% elif spec.multiline %}
+      <textarea id="field-{{ spec.key }}" name="{{ spec.key }}" rows="8" maxlength="{{ spec.max_length }}" spellcheck="false"{{ invalid(errors, spec.key) }}>{{ values.get(spec.key) or '' }}</textarea>
+      {% if spec.key == "ca_certificate" and certificates %}
+      <p class="help">Stored certificates:</p>
+      <ul>
+        {% for line in certificates %}
+        <li>{{ line }}</li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      {% else %}
+      <input type="text" class="mono" id="field-{{ spec.key }}" name="{{ spec.key }}" value="{{ values.get(spec.key) or '' }}"{{ invalid(errors, spec.key) }}>
+      {% endif %}
+      {{ field_error(errors, spec.key) }}
+      {% if spec.help %}<p class="help">{{ spec.help }}</p>{% endif %}
+      {% if spec.key == "allow_http" and not plain_http_allowed %}<p class="help">Plain http is switched off for this register. It applies only to a connection that runs on a collector which allows it.</p>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% if secrets_mode == 'collector' %}
+  <p class="help">The passwords are encrypted in this browser to {{ collector.name }}'s key before they are sent, so the register never receives them in plain text. Only the collector can open them.</p>
+  <div class="help" data-collector-js-note>
+    <noscript><p>Passwords for on-site systems need JavaScript, so they cannot be typed on this page without it. The other settings still save.</p></noscript>
+  </div>
+  {% endif %}
+  {% if observed_run %}
+  <p class="help"><strong>Observed connections, last daily run{% if observed_run.at %} ({{ observed_run.at }} UTC){% endif %}:</strong> {{ observed_run.message }} {% if observed_run.state not in ('ok',) %}<span class="badge warn">Not observing</span>{% endif %}{% if entitled("intelligence") %} Settings and the noise list are under <a href="/admin/observed-connections">Observed connections</a>.{% endif %}</p>
+  {% endif %}
+  </fieldset>
+  <p class="actions form-actions"><button type="submit" class="btn">Save changes</button></p>
+</form>
+
+{% if integration is not none %}
+{% if integration.kind in ('snow', 'configmgr') and request.state.user.company_id == integration.company_id %}
+<div class="card">
+  {% if integration.kind == 'snow' %}
+  <h2>Import a Snow export</h2>
+  <p class="help">In Snow Reports, choose Applications per computer. Schedule a complete export after the
+    inventory update. Remove user details. Include Computer name, Application, Application manufacturer,
+    Full version, Installed, Last scanned, Virtual, Server and Status. Domain is optional.</p>
+  <p class="help">Each newer scan replaces the applications for that computer. Unmatched names await
+    reconciliation. A file import does not verify the API.</p>
+  {% else %}
+  <h2>Import an installed applications report</h2>
+  <p class="help">If a hardware inventory class is unavailable, export ResourceID, Application, Publisher,
+    Version and Last hardware scan. Use active devices from this connection. The report adds evidence and
+    cannot confirm removals.</p>
+  {% endif %}
+  <form method="post" action="/integrations/c/{{ integration.id }}/{{ integration.kind }}-report" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="application-report">UTF-8 CSV{% if integration.kind == 'snow' %} or XLSX{% endif %}, up to 5 MB and 50,000 rows</label>
+    <input type="file" name="report" id="application-report" accept=".csv{% if integration.kind == 'snow' %},.xlsx{% endif %}" required>
+    <button class="btn secondary" type="submit">Import applications</button>
+  </form>
+</div>
+{% endif %}
+<div class="grid cols-2">
+  <div class="card">
+    <h2>Test connection</h2>
+    {% if collector is not none %}
+    <p class="help">Tests run on {{ collector.name }}, which runs this connection. The register does not connect to the system itself.</p>
+    {% else %}
+    <p class="help">Makes one cheap API call with the saved credentials.</p>
+    {% endif %}
+    <form method="post" action="{{ base }}/test">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="btn secondary">Test</button>
+    </form>
+  </div>
+  <div class="card">
+    <h2>Sync</h2>
+    <p class="help">
+      {% if collector is not none %}
+      {{ collector.name }} runs this connection. Sync now asks it to sync at its next contact; the result appears on the runs page.
+      {% else %}
+      A sync runs in the background; its result appears on the runs page.
+      {% endif %}
+      The connector must be enabled.
+    </p>
+    <p>
+      <form method="post" action="{{ base }}/sync">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="btn secondary">Sync now</button>
+      </form>
+      <form method="post" action="{{ base }}/toggle">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="btn secondary">
+          {{ 'Disable' if integration.enabled else 'Enable' }}
+        </button>
+      </form>
+      {% if integration.company_id == request.state.user.company_id %}
+      <a class="btn secondary" href="{{ base }}/runs">Runs</a>
+      {% endif %}
+    </p>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+{% if secrets_mode == 'collector' %}
+<script src="{{ static_url('js/collector_secrets.js') }}" defer></script>
+{% endif %}
+{% endblock %}

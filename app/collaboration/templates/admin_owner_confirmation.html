@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% from "_settings_summary.html" import settings_panel, setting_row %}
+{% from "_page_intro.html" import page_intro %}
+{% block title %}Owner confirmation &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{# DDR-017: read first. The saved frequency as facts with Change to its edit page; the categories and the last
+   automatic run are read-only. #}
+{{ page_head("Owner confirmation", purpose="How often owners confirm on My items that they still hold their assets.") }}
+
+{% call page_intro("How owner confirmation works", "Due dates, categories and reminders") %}
+  <p>Owners confirm on <a href="/my-assets">My items</a> that they still hold the assets they own. Due dates follow the frequency below, unless a category or an asset sets its own.{% if entitled("intelligence") %} To remind owners by email, add "Owner confirmations missed" to a list under <a href="/admin/email-alerts">Admin, Email alerts</a>.{% endif %}</p>
+{% endcall %}
+
+{% call settings_panel("owner-confirmation-frequency", "Frequency", "/admin/owner-confirmation/edit", "Change owner confirmation settings") %}
+  {{ setting_row("Default frequency", config.default_months ~ " months") }}
+  {{ setting_row("Count a recent connector sighting as confirmation", "On" if config.sightings_count else "Off") }}
+{% endcall %}
+
+<section class="card settings-panel" aria-labelledby="owner-confirmation-categories-title">
+  <div class="settings-panel__head"><h2 id="owner-confirmation-categories-title">Categories</h2></div>
+  <p class="panel-purpose">A category's own frequency applies to every asset in it that does not set its own. Changing a category's frequency moves the due date of every confirmed asset in it.</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Category</th>
+          <th scope="col">Key</th>
+          <th scope="col">Confirm every</th>
+          <th scope="col">Set</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in category_rows %}
+        <tr>
+          <td>{{ row.label }}</td>
+          <td><code>{{ row.key }}</code></td>
+          <td>{{ row.months }}</td>
+          <td><a href="/admin/categories/{{ row.key }}/edit">Edit {{ row.label }}</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card settings-panel" aria-labelledby="owner-confirmation-runs-title">
+  <div class="settings-panel__head"><h2 id="owner-confirmation-runs-title">Automatic confirmations</h2></div>
+  <p class="panel-purpose">The register runs them every day at 02:50 in your organisation's time zone, after the night's connector syncs.</p>
+  {% if last_run %}
+  <p>{{ last_run.at | datetime }} <span class="badge {{ 'ok' if last_run.ok else 'bad' }}">{{ 'Done' if last_run.ok else 'Failed' }}</span></p>
+  <p>{{ last_run.message }}</p>
+  {% else %}
+  <p>Not run yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block title %}View paused &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head("View paused", "No assets are shown while a filter needs repair.") %}
+<a href="/assets?all=1" class="btn secondary">All assets</a>
+{% endcall %}
+<p class="errors" role="alert">{{ problem }} Choose a valid filter and save the view again.</p>
+{% endblock %}

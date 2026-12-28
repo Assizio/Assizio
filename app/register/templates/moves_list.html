@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, no_matches, list_controls, empty_state with context %}
+{% from "_list_card.html" import card_cells %}
+{% block title %}Moves &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{{ page_head("Moves", "Assets moved between locations and people. Those still in transit are first.") }}
+
+{{ list_controls(controls) }}
+<div class="tabs">
+  {% for tab in tabs %}
+  <a href="{{ tab.href }}"{% if tab.current %} class="active" aria-current="page"{% endif %}>{{ tab.label }} ({{ tab.count }})</a>
+  {% endfor %}
+</div>
+
+{% if rows %}
+<div class="card">
+  <div class="table-wrap">
+    <table class="list is-cards">
+      <thead>
+        <tr>
+          {% for column in controls.selected %}
+            {% if column == "asset" %}
+              <th scope="col">Asset</th>
+            {% elif column == "moved_on" %}
+              <th scope="col">Date</th>
+            {% elif column == "location" %}
+              <th scope="col">Location</th>
+            {% elif column == "person" %}
+              <th scope="col">Person</th>
+            {% elif column == "status" %}
+              <th scope="col">Status</th>
+            {% elif column == "reason" %}
+              <th scope="col">Reason</th>
+            {% elif column == "moved_by" %}
+              <th scope="col">By</th>
+            {% endif %}
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for m in rows %}
+        <tr>
+          {% for column in controls.selected %}
+            {% if column == "asset" %}
+              <td class="c-title" data-card="title"><a href="/assets/{{ m.asset.id }}" class="tag">{{ m.asset.asset_tag }}</a> &middot; {{ m.asset.name }}</td>
+            {% elif column == "moved_on" %}
+              <td>{{ m.moved_on | date_dense }}</td>
+            {% elif column == "location" %}
+              <td>{% if m.from_location_id != m.to_location_id %}{{ m.from_location_name or "None" }} to {{ m.to_location_name or "None" }}{% else %}Unchanged{% endif %}</td>
+            {% elif column == "person" %}
+              <td>{% if m.from_user_id != m.to_user_id %}{{ m.from_user_name or "None" }} to {{ m.to_user_name or "None" }}{% else %}Unchanged{% endif %}</td>
+            {% elif column == "status" %}
+              <td>{% if m.status == "in_transit" %}<span class="badge info">In transit</span> {{ (today - m.moved_on).days }} day{{ "" if (today - m.moved_on).days == 1 else "s" }}{% elif m.status == "received" %}Received {{ m.received_at | date_dense }}{% else %}Done{% endif %}</td>
+            {% elif column == "reason" %}
+              <td>{{ m.reason or "None" }}</td>
+            {% elif column == "moved_by" %}
+              <td>{{ m.moved_by }}</td>
+            {% endif %}
+          {% endfor %}
+        {#- DDR-018: on a phone the chip shows only while the asset is in transit. -#}
+        {% set days_away = (today - m.moved_on).days %}
+        {% set move_chip %}{% if m.status == "in_transit" %}<span class="badge info">In transit</span>{% endif %}{% endset %}
+        {% if m.status == "in_transit" %}{% set move_state = days_away ~ (" day" if days_away == 1 else " days") ~ " in transit" %}{% elif m.status == "received" %}{% set move_state = "Received " ~ (m.received_at | date) %}{% else %}{% set move_state = None %}{% endif %}
+        {{ card_cells(sub=(((m.from_location_name or "None") ~ " to " ~ (m.to_location_name or "None")) if m.from_location_id != m.to_location_id else "Same location"), lines=[[(((m.from_user_name or "None") ~ " to " ~ (m.to_user_name or "None")) if m.from_user_id != m.to_user_id else None)], ["Moved " ~ (m.moved_on | date), move_state]], chip=move_chip | trim) }}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% elif controls.queue_filtered %}
+{{ no_matches("moves", controls.q | trim, controls.queue_clear) }}
+{% else %}
+{{ empty_state("No moves", "Use Move on an asset's page to record a move between locations or people.") }}
+{% endif %}
+{% include "_queue_pager.html" %}
+{% endblock %}

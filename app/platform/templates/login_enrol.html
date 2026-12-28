@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ branding.product_name }}</title>
+  <script src="{{ static_url('js/theme.js') }}"></script>
+  <link rel="stylesheet" href="{{ static_url('css/app.css') }}">
+  <link rel="stylesheet" href="{{ branding.css_url }}">
+  {% include "_head_icons.html" %}
+  <script src="{{ static_url('js/app.js') }}" defer></script>
+</head>
+<body>
+{% from "_macros.html" import form_errors, field_error, invalid %}
+{% set errors = [error] if error else [] %}
+<div class="login">
+  <div class="panel" role="main">
+    <div class="login__brand">
+      {% if branding.logo_light_url %}
+      <img src="{{ branding.logo_light_url }}" alt="{{ branding.organisation_name or branding.product_name }}">
+      {%- else %}
+      <div class="login__lockup"><img class="brand__lockup brand__lockup--light" src="/static/brand/assizio-lockup-light.svg" alt="{{ branding.product_name }}"><img class="brand__lockup brand__lockup--dark" src="/static/brand/assizio-lockup-dark.svg" alt="{{ branding.product_name }}"></div>
+      {% endif %}
+    </div>
+    {% if codes %}
+    <h1>Your recovery codes</h1>
+    <p class="login-purpose">Step 3 of 3. Keep these, then continue.</p>
+    <p>Your authenticator app is set up. Keep these recovery codes somewhere safe, away from your phone. Each one works once, if you cannot use the app. They are shown only now.</p>
+    <ul class="recovery-codes">
+      {% for c in codes %}
+      <li><code>{{ c }}</code></li>
+      {% endfor %}
+    </ul>
+    <form method="post" action="/account/mfa/codes.txt" class="login__download">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      {% for c in codes %}
+      <input type="hidden" name="codes" value="{{ c }}">
+      {% endfor %}
+      <button type="submit" class="btn secondary">Download as a text file</button>
+    </form>
+    <p class="login__submit"><a class="btn" href="{{ next_url }}">Continue</a></p>
+    {% else %}
+    <h1>Set up an authenticator app</h1>
+    <p class="login-purpose">Step 2 of 3. Your password was accepted.</p>
+    {# A one-field form: an error about the code shows once, under the field; the summary is for errors about
+       the whole form (the throttle). #}
+    {{ form_errors(errors | rejectattr("field") | list, lead=False) }}
+    <p>Your account must use an authenticator app, such as {{ apps | join(", ") }}. In the app, add an account and scan this code, or type in the key below. Then enter the 6-digit code the app shows.</p>
+    {% if enrolment %}
+    <div class="qr">
+      <img src="{{ enrolment.qr_data_uri }}" alt="QR code for your authenticator app" width="200" height="200">
+    </div>
+    <p class="qr-key">Key: <code>{{ enrolment.secret_text }}</code></p>
+    <p class="help">Account: {{ email }}</p>
+    {% endif %}
+    <form method="post" action="/login/enrol" class="form-grid">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div>
+        <label for="code">Code from the app</label>
+        <input type="text" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required class="code-input"{{ invalid(errors, "code") }}{% if errors %} autofocus{% endif %}>
+        {{ field_error(errors, "code") }}
+      </div>
+      <div class="login__submit">
+        <button type="submit" class="btn">Confirm and continue</button>
+      </div>
+    </form>
+    <form method="post" action="/logout" class="login__cancel">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="btn secondary">Cancel and sign out</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,17 @@
+{# DDR-016: a page's longer explanation, under its one purpose line, in a closed native disclosure. The name says
+   the question it answers ("How this page counts devices"); the summary beside it is one line of facts; the body is
+   the explanation, unchanged, and ends with a link to Help when a Help page covers it. Works without script. A single
+   sentence that changes what you do now stays outside, as one notice. #}
+{# @component
+when_to_use: More than about two lines of explanation under a page's purpose line.
+not_for: A sentence that changes what to do now (use one notice), or form field help.
+canonical_example: {% call page_intro("How this page counts devices", "30-day window", "/help/connectors") %}<p>…</p>{% endcall %}
+#}{% macro page_intro(name, summary="", help_href=None, help_label="Full explanation in Help") -%}
+<details class="page-intro">
+  <summary><span class="page-intro__name">{{ name }}</span>{% if summary %}<span class="page-intro__summary">{{ summary }}</span>{% endif %}</summary>
+  <div class="page-intro__body">
+    {{ caller() }}
+    {% if help_href %}<p class="page-intro__help"><a href="{{ help_href }}">{{ help_label }}</a></p>{% endif %}
+  </div>
+</details>
+{%- endmacro %}

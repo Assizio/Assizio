@@ -1,0 +1,17 @@
+{#- 3.14.0 (#583 Open dependency and service impact views directly from an asset): the Explorer entry links for a record
+   page's header actions. "Explore relationships" opens the page in both directions; "What this depends on" and "What
+   depends on this" open it in one direction (?direction=upstream / downstream) with the record kept as the centre, a
+   list of the same links the graph draws, their evidence (#582), and, downstream, the Affected services card.
+
+   The pattern for another record type (#603 Investigate supplier and product impact in Explorer): give the page route
+   a centre for that type (app/register/routes/explorer.py ``_page``; the direction list already works for every entity
+   type through explorer.direction_view), then call explore_actions("<type>", id) in that record's header. #}
+{# @component
+when_to_use: Link a supported record to both directions of the Explorer graph.
+not_for: An unsupported record type.
+canonical_example: {{ explore_actions("asset", asset.id) }}
+#}{% macro explore_actions(kind, ident) -%}
+<a class="btn secondary" href="/explore/{{ kind }}/{{ ident }}">Explore relationships</a>
+<a class="btn secondary" href="/explore/{{ kind }}/{{ ident }}?direction=upstream">What this depends on</a>
+<a class="btn secondary" href="/explore/{{ kind }}/{{ ident }}?direction=downstream">What depends on this</a>
+{%- endmacro %}

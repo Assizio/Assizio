@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
+{% block title %}{{ title }} &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{{ page_head(title) }}
+
+{{ form_errors(errors) }}
+
+<form method="post" action="{{ form_action }}" class="form-sheet">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+  <fieldset>
+    <legend>Identity</legend>
+    <p class="form-purpose">How the person is shown wherever they own or look after an asset.</p>
+    <div class="form-grid">
+      <div>
+        <label for="email">Email</label>
+        {% if is_admin or is_new %}
+        <input type="email" id="email" name="email" value="{{ values.get('email', '') }}" required{{ invalid(errors, 'email') }}>
+        {{ field_error(errors, 'email') }}
+        <div class="help">Used to look the person up. Only an admin can change it{{ " later" if is_new }}.</div>
+        {% else %}
+        <p class="help">{{ email_display }} (only an admin can change the email)</p>
+        {% endif %}
+      </div>
+      <div>
+        <label for="display_name">Name</label>
+        <input type="text" id="display_name" name="display_name" value="{{ values.get('display_name', '') }}" required maxlength="200"{{ invalid(errors, 'display_name') }}>
+        {{ field_error(errors, 'display_name') }}
+      </div>
+      <div>
+        <label for="department">Department</label>
+        <input type="text" id="department" name="department" value="{{ values.get('department', '') }}" maxlength="200"{{ invalid(errors, 'department') }}>
+        {{ field_error(errors, 'department') }}
+      </div>
+    </div>
+  </fieldset>
+
+  {% if not is_new %}
+  <fieldset>
+    <legend>Description and notes</legend>
+    <p class="form-purpose">Plain text, at most 5,000 characters each. Imports never change these.</p>
+    <div class="form-grid">
+      <div class="wide">
+        <label for="description">Description</label>
+        <textarea id="description" name="description" maxlength="5000"{{ invalid(errors, 'description') }}>{{ values.get('description', '') }}</textarea>
+        {{ field_error(errors, 'description') }}
+      </div>
+      <div class="wide">
+        <label for="notes">Notes</label>
+        <textarea id="notes" name="notes" maxlength="5000"{{ invalid(errors, 'notes') }}>{{ values.get('notes', '') }}</textarea>
+        {{ field_error(errors, 'notes') }}
+      </div>
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend>Account</legend>
+    <p class="help form-purpose">The role, sign-in state and password are managed in user management, not here.</p>
+    <dl class="facts">
+      <dt>Role</dt>
+      <dd>{{ role_display }}</dd>
+      <dt>Active</dt>
+      <dd>{{ "Yes" if is_active_display else "No" }}</dd>
+      <dt>Local sign-in</dt>
+      <dd>{{ "Yes" if has_password else "No" }}</dd>
+    </dl>
+  </fieldset>
+  {% endif %}
+
+  <p class="actions form-actions">
+    <button type="submit" class="btn">{{ submit_label }}</button>
+    <a class="btn secondary" href="{{ back_url }}">Cancel</a>
+  </p>
+</form>
+{% endblock %}

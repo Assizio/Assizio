@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block title %}Preview the email &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head("Preview the email", "Nothing has been sent yet. Check the recipients, the text and the records, then send.") %}
+  <a class="btn secondary" href="{{ back_href }}">Back to the list</a>
+{% endcall %}
+
+{% if dropped %}
+<p class="notice">{{ dropped }} record{{ '' if dropped == 1 else 's' }} you cannot see {{ 'was' if dropped == 1 else 'were' }} left out.</p>
+{% endif %}
+
+<section class="mail-preview" aria-labelledby="preview-title">
+  <h2 id="preview-title">What the service desk will get</h2>
+  <p><b>To:</b> {% for a in chosen %}{{ a.address }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
+  <p><b>Subject:</b> {{ subject }}</p>
+  {% if per_record %}
+  <p class="help">One email for each of the {{ count }} record{{ '' if count == 1 else 's' }}, each with a table of that record.</p>
+  {% else %}
+  <p class="help">One email for all {{ count }} record{{ '' if count == 1 else 's' }}.</p>
+  {% endif %}
+  <div class="mail-preview__text">{{ text }}</div>
+  {% include "_send_table.html" %}
+</section>
+
+<form method="post" action="/send/confirm" class="form-actions">
+  {% for name, value in hidden %}
+  <input type="hidden" name="{{ name }}" value="{{ value }}">
+  {% endfor %}
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <button type="submit" class="btn">Send email</button>
+  <button type="submit" class="btn secondary" formaction="/send">Edit</button>
+</form>
+{% endblock %}

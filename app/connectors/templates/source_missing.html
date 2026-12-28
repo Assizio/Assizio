@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, empty_note, no_matches with context %}
+{% block title %}No longer in {{ label }} &middot; {{ branding.product_name }}{% endblock %}
+
+{% block content %}
+{{ page_head("No longer in " ~ label) }}
+{% if integration is none %}
+<p>{{ label }} is not set up yet.
+  {% if user and user.role == "admin" and not access_limited %}<a class="btn" href="/integrations/{{ kind }}">Set up {{ label }}</a>{% endif %}
+</p>
+{% else %}
+<p class="help">
+  {% if last_sync %}
+  {{ noun | capitalize }}s {{ label }} has not reported for more than {{ grace }} days, measured from its last successful sync on {{ last_sync | date }}.
+  {% else %}
+  {{ label }} has not synced successfully yet.
+  {% endif %}
+</p>
+{% if retire.on %}
+<p class="help">Retiring is on: a {{ noun }} still missing {{ retire.after }} days after it is listed here is retired at the next successful sync, if it is in use, has no open check-out and no other tool still sees it.</p>
+{% endif %}
+
+{% set filtered = controls.q or controls.expr or controls.error %}
+{% if not rows and not filtered %}
+{{ empty_note("Every " ~ noun ~ " " ~ label ~ " reported in its last sync is still there.") }}
+{% else %}
+{% from "_macros.html" import list_controls with context %}
+{{ list_controls(controls) }}
+{% if not rows %}
+{{ no_matches(noun ~ "s", controls.q or "", "/integrations/" ~ kind ~ "/missing") }}
+{% else %}
+<div class="card">
+  <div class="table-wrap">
+    <table class="list">
+      <thead>
+        <tr>
+          {% for key in controls.selected %}
+          <th scope="col">{% if key == "seen" %}{{ seen }} {{ label }}{% else %}{{ labels[key] }}{% endif %}</th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          {% for key in controls.selected %}
+          {% if key == "asset_tag" %}
+          <td><a href="/assets/{{ row.asset.id }}">{{ row.asset.asset_tag }}</a></td>
+          {% elif key == "name" %}
+          <td class="c-title">{{ row.asset.name }}</td>
+          {% elif key == "category" %}
+          <td>{{ category_registry.label(row.asset.category) }}{% if row.asset.subtype %} ({{ row.asset.subtype }}){% endif %}</td>
+          {% elif key == "seen" %}
+          <td>{{ row.last_seen | date }}</td>
+          {% elif key == "days" %}
+          <td>{{ row.days_missing }}</td>
+          {% elif key == "stage" %}
+          <td>{{ LIFECYCLE_STAGES.get(row.asset.lifecycle_stage, row.asset.lifecycle_stage) }}</td>
+          {% elif key == "retire" %}
+          {% set plan = retire.plan.get(row.asset.id) %}
+          <td>{% if plan is not none %}{% if plan.due_on %}{{ plan.due_on | date }}{% else %}{{ plan.kept }}{% endif %}{% endif %}</td>
+          {% endif %}
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "_admin_pager.html" %}
+</div>
+{% endif %}
+{% endif %}
+
+<p class="help">Retire a {{ noun }} on its asset page once it has gone for good. A {{ noun }} that comes back leaves this list at the next sync.{% if not retire.on %} An admin can have the register retire {{ noun }}s that stay missing, {% if user and user.role == "admin" and not access_limited %}in the <a href="/integrations/{{ kind }}">{{ label }} settings</a>.{% else %}in the {{ label }} settings.{% endif %}{% endif %}</p>
+{% endif %}
+{% endblock %}

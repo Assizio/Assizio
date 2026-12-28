@@ -1,0 +1,46 @@
+{% from "_macros.html" import empty_note with context %}
+{# The Affected services card (3.13.0, #186): the business services a failure of this record reaches, with the path,
+   hops, criticality and RTO, and the inherited criticality. Included on the asset, business application, supplier and
+   contract pages with svc_kind and svc_id set; it draws nothing while the business services module is off. #}
+{% set panel = service_panel(svc_kind, svc_id) %}
+{% if panel %}
+{% set found = panel.affected %}
+{% set inh = panel.inherited %}
+<div class="card" id="affected-services">
+  <h2>Affected services</h2>
+  <p class="panel-purpose">The business services that would be affected if this failed: what depends on it, is hosted on it, signs in through it or is supplied by it, up to four steps away.</p>
+  {% if inh and inh.effective %}
+  <p>Own criticality: <strong>{{ inh.own_label }}</strong>. Effective: <strong>{{ inh.effective_label }}</strong>{% if inh.via %} via {{ inh.via | join(", ") }}{% endif %}.
+    {% if inh.raised %}<span class="badge warn">Rated below the service it supports</span>{% endif %}</p>
+  {% endif %}
+  {% if found.services %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Service</th>
+          <th scope="col">Criticality</th>
+          <th scope="col">RTO</th>
+          <th scope="col">Steps</th>
+          <th scope="col">Path</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in found.services %}
+        <tr>
+          <td><a href="{{ s.url }}">{{ s.name }}</a>{% if s.status != "live" %} <span class="badge muted">{{ SERVICE_STATUSES.get(s.status, s.status) }}</span>{% endif %}</td>
+          <td>{% if s.criticality %}<span class="badge info">{{ s.criticality }}: {{ s.criticality_label }}</span>{% else %}Not rated{% endif %}</td>
+          <td>{% if s.rto_minutes is none %}Not set{% elif s.rto_minutes % 60 == 0 and s.rto_minutes > 0 %}{{ s.rto_minutes // 60 }} h{% else %}{{ s.rto_minutes }} min{% endif %}</td>
+          <td>{{ s.hops }}</td>
+          <td>{% for step in s.path %}{% if not loop.first %} &rsaquo; {% endif %}<a href="{{ step.url }}">{{ step.label }}</a>{% endfor %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if found.truncated %}<p class="help">The walk was cut short, so this list may be incomplete.</p>{% endif %}
+  {% else %}
+  {{ empty_note("No business service depends on this record.") }}
+  {% endif %}
+</div>
+{% endif %}

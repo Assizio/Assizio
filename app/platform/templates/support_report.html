@@ -1,0 +1,123 @@
+{% extends "support_base.html" %}
+{% from "_macros.html" import form_errors, field_error, invalid with context %}
+{% block title %}{{ kind_labels[report.kind] }} {{ report.id }}{% endblock %}
+{% block content %}
+<p class="pr-meta"><a href="/support/reports">All reports</a></p>
+<h1>{{ kind_labels[report.kind] }} {{ report.id }}{% if report.title %}: {{ report.title }}{% endif %} <span class="badge {{ 'info' if report.status == 'open' else ('ok' if report.status == 'answered' else 'muted') }}">{{ status_labels[report.status] }}</span></h1>
+{{ form_errors(errors, ids={"reply": "reply"}) }}
+<dl class="facts">
+  <dt>From</dt>
+  <dd>{{ report.reporter_name }} ({{ report.reporter_email }})</dd>
+  <dt>Sent</dt>
+  <dd>{{ report.created_at | datetime }}</dd>
+  <dt>Page</dt>
+  <dd>{{ report.page_path }}</dd>
+  <dt>Version</dt>
+  <dd>{{ report.app_version }}</dd>
+  {% if report.kind == "feature" %}
+  <dt>People who want it</dt>
+  <dd>{{ supporters }}</dd>
+  {% endif %}
+</dl>
+{% if report.title %}
+<h2>{{ report.title }}</h2>
+{% endif %}
+<p class="pr-text">{{ report.body }}</p>
+{% for reply in replies %}
+<div class="pr-reply">
+  <p class="pr-meta"><b>{{ reply.author_label }}, {{ reply.created_at | datetime }}</b></p>
+  <p class="pr-text">{{ reply.body }}</p>
+</div>
+{% endfor %}
+{% if quick_on or draft %}
+<section class="card" id="quick-answer">
+  <h2>Quick answer</h2>
+  {% if draft and draft.outcome %}
+  <p>{% if draft.outcome == "sent" %}Sent as drafted{% elif draft.outcome == "edited" %}Sent after editing{% else %}Discarded{% endif %}, {{ draft.decided_at | datetime }}.</p>
+  {% if quick_on %}
+  <form method="post" action="/support/reports/{{ report.id }}/draft" class="pr-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-actions"><button type="submit" class="btn secondary">Draft an answer</button></div>
+  </form>
+  {% endif %}
+  {% elif draft is none or draft.status == "failed" %}
+  {% if draft %}
+  <p>The draft failed: {{ draft.failure }}</p>
+  {% endif %}
+  {% if quick_on %}
+  <form method="post" action="/support/reports/{{ report.id }}/draft" class="pr-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-actions"><button type="submit" class="btn secondary">Draft an answer</button></div>
+  </form>
+  {% endif %}
+  {% elif draft.status == "waiting" %}
+  <p>Waiting for the next run, within a minute. <a href="/support/reports/{{ report.id }}">Refresh</a></p>
+  {% elif draft.status == "drafting" %}
+  <p>Being written now. <a href="/support/reports/{{ report.id }}">Refresh</a></p>
+  {% elif draft.status == "ready" or draft.status == "cannot_answer" %}
+  {% if draft.status == "cannot_answer" %}
+  <p>The model could not answer this one.</p>
+  {% endif %}
+  <form method="post" action="/support/reports/{{ report.id }}/draft/{{ draft.id }}/send" class="pr-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div>
+      <label for="draft-text">Draft reply, edit before sending if needed</label>
+      <textarea id="draft-text" name="text" rows="6">{{ draft.text if draft.status == "ready" else "" }}</textarea>
+    </div>
+    <div class="form-actions"><button type="submit" class="btn">Send reply</button></div>
+  </form>
+  <form method="post" action="/support/reports/{{ report.id }}/draft/{{ draft.id }}/discard" class="pr-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-actions"><button type="submit" class="btn secondary">Discard</button></div>
+  </form>
+  {% endif %}
+  {% if lookups %}
+  <h3>Lookups</h3>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th scope="col">Tool</th><th scope="col">Arguments</th><th scope="col">Rows found</th></tr>
+      </thead>
+      <tbody>
+        {% for lookup in lookups %}
+        <tr>
+          <td>{{ lookup.tool }}</td>
+          <td>{% for key, value in (lookup.arguments or {}).items() %}{{ key }}: {{ value }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+          <td>{% if lookup.outcome == "refused" %}refused{% else %}{{ lookup.results }}{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+<section class="card">
+  <h2>Reply</h2>
+  <form method="post" action="/support/reports/{{ report.id }}/reply" class="pr-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div>
+      <label for="reply">Reply</label>
+      <textarea id="reply" name="reply" rows="6"{{ invalid(errors, "reply") }}>{{ reply_text }}</textarea>
+      <div class="help">The person who sent the report reads this on My reports.</div>
+      {{ field_error(errors, "reply") }}
+    </div>
+    <div class="form-actions"><button type="submit" class="btn">Send reply</button></div>
+  </form>
+</section>
+<section class="card">
+  <h2>Status</h2>
+  <form method="post" action="/support/reports/{{ report.id }}/status">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div>
+      <label for="status">Status</label>
+      <select id="status" name="status">
+        {% for value in statuses %}
+        <option value="{{ value }}"{% if report.status == value %} selected{% endif %}>{{ status_labels[value] }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="form-actions"><button type="submit" class="btn secondary">Set status</button></div>
+  </form>
+</section>
+{% endblock %}

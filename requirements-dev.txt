@@ -1,0 +1,10 @@
+-r requirements.txt
+mypy==2.5.0  # type checks for app/ (mypy.ini)
+ruff==0.17.8  # lint (ruff.toml)
+lxml==6.2.1  # Semantic HTML queries in tests (#661)
+pytest==9.2.0
+pytest-httpx==1.0.0
+PyYAML==6.0.5  # tests/test_bundle.py reads compose.yaml (2.1.0)
+pytest-xdist==3.9.0  # pytest.ini runs the suite on one worker per CPU
+pytest-split==0.11.0  # CI splits the suite across runners by the run times in .test_durations (README, "Tests")
+pytest-testmon==2.4.2  # opt-in: --testmon runs only the tests a change can affect (README, "Tests")

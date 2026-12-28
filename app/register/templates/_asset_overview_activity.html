@@ -1,0 +1,252 @@
+{% from "_macros.html" import empty_note with context %}
+{# DDR-025: the Overview's working cards, each with its own actions; the same in both layouts. #}
+{% set hidden = hidden_fields(asset.category) %}
+{% set details = (asset.attributes or {}).get('details') or {} %}
+{% set can_review = confirm_role is not none %}
+
+{% if leaver_flags %}
+<div class="notice" role="note">
+  <p><strong>Held by someone who has left:</strong></p>
+  <ul>
+    {% for role_label, person, reason_label in leaver_flags %}
+    <li>{{ role_label }}: {{ person.display_name or person.email }} ({{ reason_label }})</li>
+    {% endfor %}
+  </ul>
+  {% if can("assets", "edit") and entitled("identity") %}<p><a href="/reports/leavers">Leavers and joiners</a></p>{% endif %}
+</div>
+{% endif %}
+
+{% if requests %}
+{% set decision_tones = {"approved": "ok", "approved_conditions": "warn", "denied": "muted", "withdrawn": "muted"} %}
+<div class="card">
+  <h2>Software request</h2>
+  <dl class="facts">
+    {% for req in requests %}
+    <dt>Request</dt>
+    <dd>
+      <a href="/requests/{{ req.id }}">{{ req.fs_ticket or ('#' ~ req.id) }}</a>
+      &middot; {{ req.application_name }}
+      <span class="badge {{ decision_tones.get(req.decision, 'muted') }}">{{ REQUEST_DECISIONS.get(req.decision, req.decision) }}</span>
+    </dd>
+    {% endfor %}
+  </dl>
+</div>
+{% endif %}
+
+{% if directory_app %}
+<div class="card">
+  <h2>From Microsoft 365</h2>
+  <p class="help">Read from Microsoft 365 at each import. Change the owner or name here and the import leaves them alone.</p>
+  <dl class="facts">
+    <dt>Kind</dt>
+    <dd>{{ "Enterprise app" if directory_app.kind == "app" else "AI agent" }}</dd>
+    {% if directory_app.kind == "app" %}
+    <dt>Publisher</dt>
+    <dd>{{ directory_app.publisher or "Not set" }}</dd>
+    {% endif %}
+    <dt>Sign-in</dt>
+    <dd>{{ "Enabled" if directory_app.account_enabled else "Disabled" }}</dd>
+    <dt>Owners in Microsoft 365</dt>
+    <dd>
+      {% if directory_owners %}{% for p in directory_owners %}<a href="/people/{{ p.id }}">{{ p.display_name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}{% if directory_unknown_owners %} and {{ directory_unknown_owners }} not in the register{% endif %}
+      {% elif directory_unknown_owners %}{{ directory_unknown_owners }} not in the register
+      {% else %}None{% endif %}
+    </dd>
+    {% if directory_app.kind == "app" %}
+    <dt>Assigned</dt>
+    <dd>{{ directory_app.assigned_users }} people, {{ directory_app.assigned_groups }} groups, {{ directory_app.assigned_apps }} apps</dd>
+    {% endif %}
+    {% if directory_roles is not none %}
+    <dt>Admin roles</dt>
+    <dd>{% for r in directory_roles %}{{ r.role_name }} ({{ r.scope }}){% if not loop.last %}<br>{% endif %}{% else %}None{% endfor %}</dd>
+    {% endif %}
+    {% if directory_app.gone_at %}
+    <dt>Listing</dt>
+    <dd>No longer listed since {{ directory_app.gone_at | date }}</dd>
+    {% endif %}
+  </dl>
+  <h3>Application permissions</h3>
+  {% if directory_permissions.application %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Resource</th>
+          <th scope="col">Permission</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in directory_permissions.application %}
+        <tr><td>{{ p.resource }}</td><td>{{ p.permission }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p>None</p>
+  {% endif %}
+  <h3>Delegated permissions</h3>
+  {% if directory_permissions.delegated %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Resource</th>
+          <th scope="col">Permission</th>
+          <th scope="col">Consent</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in directory_permissions.delegated %}
+        <tr><td>{{ p.resource }}</td><td>{{ p.permission }}</td><td>{{ "Admin, for everyone" if p.consent == "admin" else p.user_count ~ " people" }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p>None</p>
+  {% endif %}
+  {% if directory_sponsors_note %}<p class="help">{{ directory_sponsors_note }}</p>{% endif %}
+</div>
+{% endif %}
+
+{% if sharepoint_site %}
+<div class="card" data-panel-summary>
+  <h2>From SharePoint</h2>
+  <p class="panel-purpose">Read from Microsoft 365 at each import. An owner chosen here is never replaced by the import.</p>
+  <dl class="facts">
+    <dt>Microsoft 365 group</dt>
+    <dd>{% if sharepoint_site.group_id is none %}No group{% else %}{{ sharepoint_site.group_name or "Not known" }}{% endif %}</dd>
+    <dt>Owners in Microsoft 365</dt>
+    <dd>
+      {% if sharepoint_site.owners_known %}
+        {% if sharepoint_owners %}{% for p in sharepoint_owners %}<a href="/people/{{ p.id }}">{{ p.display_name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}{% if sharepoint_unknown_owners > 0 %} and {{ sharepoint_unknown_owners }} not in the register{% endif %}
+        {% elif sharepoint_unknown_owners > 0 %}{{ sharepoint_unknown_owners }} not in the register
+        {% else %}None{% endif %}
+      {% else %}{{ sharepoint_no_owner_text }}{% endif %}
+    </dd>
+    <dt>Address</dt>
+    <dd>{% if sharepoint_site.web_url %}<a href="{{ sharepoint_site.web_url }}" rel="noopener noreferrer">Open in SharePoint</a>{% else %}Not known{% endif %}</dd>
+    <dt>Created</dt>
+    <dd>{{ sharepoint_site.created_in_source | date if sharepoint_site.created_in_source else "Not known" }}</dd>
+    <dt>Last changed</dt>
+    <dd>{{ sharepoint_site.modified_in_source | date if sharepoint_site.modified_in_source else "Not known" }}</dd>
+    {% if sharepoint_site.gone_at %}
+    <dt>Listing</dt>
+    <dd>No longer listed since {{ sharepoint_site.gone_at | date }}</dd>
+    {% endif %}
+  </dl>
+</div>
+{% endif %}
+
+{% if mailbox %}{% include "_mailbox_panel.html" %}{% endif %}
+
+{% include "_asset_moves_card.html" %}
+{% if repairs_card %}{% include "_asset_repairs_card.html" %}{% endif %}
+
+{% include "_asset_lifecycle.html" %}
+
+<div class="grid cols-2">
+  <div class="card" id="owner-confirmation">
+    <h2>Owner confirmation</h2>
+    <p>
+      Last confirmed: {{ (asset.last_reviewed | date) or "never" }}.
+      Next due: {{ (asset.next_review | date) or "now" }}.
+      Confirmed every {{ confirm_months }} months.
+    </p>
+    {% if can_review %}
+    <form method="post" action="/assets/{{ asset.id }}/review">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <p><button type="submit" class="btn">Confirm still held</button></p>
+    </form>
+    {% if confirm_role[0] == "editor" %}<p class="help">You are not the owner, so this is recorded as an editor's confirmation.</p>{% endif %}
+    {% else %}
+    <p class="help">Only the owner, a member of the owning team or an editor can confirm this asset.</p>
+    {% endif %}
+    {% if confirm_history %}
+    <h3>Recent confirmations</h3>
+    <ul>
+      {% for row in confirm_history %}
+      <li>{{ row.confirmed_at | date }}: {% if row.kind == "automatic" %}automatically, seen by {{ row.tool }}{% elif row.kind == "editor" %}{{ row.actor }} (editor, not the owner){% else %}{{ row.actor }}{% endif %}</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+</div>
+
+{#- #628: a vulnerability or software card on a SaaS service or a record only once a tool has reported on it. #}
+{% if "tenable" in security_summary or ("tenable" in security_tools and not not_a_device) %}
+{% set vuln_tenable = security_summary.get("tenable") %}
+<div class="card" id="vulnerabilities">
+  <h2>Vulnerabilities</h2>
+  <h3>Open vulnerabilities (Tenable)</h3>
+  {% if vuln_tenable %}
+  {% set tcounts = vuln_tenable.counts %}
+  <p>
+    <span class="badge {{ 'bad' if (tcounts.critical or 0) > 0 else 'muted' }}">Critical: {{ tcounts.critical or 0 }}</span>
+    <span class="badge {{ 'warn' if (tcounts.high or 0) > 0 else 'muted' }}">High: {{ tcounts.high or 0 }}</span>
+    <span class="badge {{ 'warn' if (tcounts.medium or 0) > 0 else 'muted' }}">Medium: {{ tcounts.medium or 0 }}</span>
+    <span class="badge muted">Low: {{ tcounts.low or 0 }}</span>
+  </p>
+  <p>From the Tenable sync on {{ vuln_tenable.synced_at | datetime }}. Open and reopened vulnerabilities that Tenable found in the last 30 days.</p>
+  <p><a href="{{ vuln_tenable.link }}" rel="noopener noreferrer" target="_blank">Open Tenable</a>. Search for this device there for the detail.</p>
+  {% else %}
+  {{ empty_note("No counts yet. They arrive with the next Tenable sync.") }}
+  {% endif %}
+  {% if security_tools.get("tenable") is false %}<p class="help">(the Tenable connector is switched off)</p>{% endif %}
+  <p class="help">Counts only. The detail stays in the tool.</p>
+</div>
+{% endif %}
+
+{# 3.10.0 (#520 Slice 1C): installed software is a thin mirror. Counts, at most ten risky titles and links to the
+   tools. This card shows highlights (app/connectors/services/software_posture.py). #}
+{% if software_card.shown or (posture_tools and not not_a_device) %}
+<div class="card" aria-labelledby="posture-heading" data-software-posture>
+  <h2 id="posture-heading">Endpoint software and posture</h2>
+  {% if installed_href %}<p><a href="{{ installed_href }}">Installed software</a></p>{% endif %}
+  {% for s in software_card.summaries %}
+  {% set eos = s.counts.eos_software_count or 0 %}
+  {% set refused = s.counts.unapproved_software_count or 0 %}
+  <p>
+    {% if s.counts.installed_app_count is not none %}<span class="badge muted">{{ s.counts.installed_app_count }} installed</span>{% endif %}
+    <span class="badge {{ 'warn' if eos > 0 else 'ok' }}">EOS: {{ eos }}</span>
+    {% if s.counts.unapproved_software_count is not none %}<span class="badge {{ 'warn' if refused > 0 else 'ok' }}">Unapproved: {{ refused }}</span>{% endif %}
+    {% if s.stale %}<span class="badge warn">Stale</span>{% endif %}
+  </p>
+  <p class="help">From the {{ s.label }} sync on {{ s.synced_at | datetime }}{% if s.stale %}; {{ s.label }} no longer lists this device{% endif %}.</p>
+  {% else %}
+  {{ empty_note("No software summary yet. It arrives with the next sync of a tool that reports installed software.") }}
+  {% endfor %}
+  {% if software_card.top_risky %}
+  <h3>Top risky software</h3>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th scope="col">Software</th><th scope="col">Version</th><th scope="col">Why</th><th scope="col">Source</th></tr>
+      </thead>
+      <tbody>
+        {% for item in software_card.top_risky %}
+        <tr>
+          <td>{{ item.name }}</td>
+          <td>{{ item.version or "Not reported" }}</td>
+          <td>{{ item.reason or "" }}</td>
+          <td>{{ posture_labels.get(item.source, item.source) if item.source else "" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  {% if software_card.links %}
+  {% for tool_label, href in software_card.links %}
+  <p><a href="{{ href }}" rel="noopener noreferrer" target="_blank">Inspect full software in {{ tool_label }} &#8599;</a></p>
+  {% endfor %}
+  {% endif %}
+  {% for kind, enabled in posture_tools.items() if not enabled %}
+  <p class="help">(the {{ posture_labels.get(kind, kind) }} connector is switched off)</p>
+  {% endfor %}
+  <p class="help">This summary shows highlights. For the full list, open the device in the source tool or search for it there.</p>
+</div>
+{% endif %}
+
+{% with svc_kind=("certificate" if asset.category == "certificate" else "asset"), svc_id=asset.id %}{% include "_affected_services.html" %}{% endwith %}

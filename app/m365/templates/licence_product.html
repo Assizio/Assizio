@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, list_controls with context %}
+{% block title %}{{ title }} &middot; {{ branding.product_name }}{% endblock %}
+{% block crumb_tail %}<li class="path__step path__record path__step--last"><span aria-current="page">{{ title }}</span></li>{% endblock %}
+{% block content %}
+{% call page_head(title, purpose="Who holds this Microsoft 365 licence.") %}
+    <a class="btn secondary" href="/licences">Back to licences</a>
+  {% endcall %}
+
+<dl class="facts licence-facts">
+  <dt>Part number</dt><dd>{{ product.sku_part_number }}</dd>
+  <dt>Status</dt><dd>{{ product.capability_status or "Not given" }}</dd>
+  {% if product.gone_at %}<dt>Listed by Microsoft</dt><dd>No longer listed since {{ product.gone_at | date }}</dd>{% endif %}
+  <dt>Description</dt><dd>{{ product.description or "Not set" }}</dd>
+  <dt>Notes</dt><dd class="notes-text">{{ product.notes or "Not set" }}</dd>
+</dl>
+
+{% if notes_editable %}
+<div class="card" id="notes" aria-labelledby="licence-notes-heading">
+  <h2 id="licence-notes-heading">Description and notes</h2>
+  <p class="help">Plain text, at most 5,000 characters each. Imports never change these.</p>
+  <form method="post" action="/records/licence_product/{{ product.id }}/notes">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-grid">
+      <div class="wide">
+        <label for="licence-description">Description</label>
+        <textarea id="licence-description" name="description" maxlength="5000">{{ product.description }}</textarea>
+      </div>
+      <div class="wide">
+        <label for="licence-notes">Notes</label>
+        <textarea id="licence-notes" name="notes" maxlength="5000">{{ product.notes }}</textarea>
+      </div>
+    </div>
+    <p><button type="submit" class="btn">Save description and notes</button></p>
+  </form>
+</div>
+{% endif %}
+
+{#- The toolbar sits above the card, as on Mailboxes, so it is not a card inside a card. The Left column shows only when someone has left. -#}
+{{ list_controls(controls) }}
+{% set left = namespace(any=false) %}
+{% for holder in holders if reasons.get(holder.id) %}{% set left.any = true %}{% endfor %}
+<div class="card">
+  <h2>Who holds it</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          {% for column in controls.selected %}
+            {% if column == "name" %}
+              <th scope="col">Person</th>
+            {% elif column == "group" %}
+              <th scope="col">Assigned through</th>
+            {% elif column == "enabled" %}
+              <th scope="col">Account</th>
+            {% elif column == "left" and left.any %}
+              <th scope="col">Left</th>
+            {% endif %}
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for holder in holders %}
+        {% set reason = reasons.get(holder.id) %}
+        <tr>
+          {% for column in controls.selected %}
+            {% if column == "name" %}
+              <td><div class="licence-person">
+            <span>{% if holder.user %}<a href="/people?q={{ holder.email | urlencode }}">{{ holder.display_name }}</a>{% else %}{{ holder.display_name }}{% endif %}{% if holder.is_guest %} <span class="badge">Guest</span>{% endif %}</span>
+            <span class="help">{{ holder.email }}{% if not holder.user %} &middot; not in the register{% endif %}</span>
+          </div></td>
+            {% elif column == "group" %}
+              <td>{{ "A group" if holder.via_group else "Directly" }}</td>
+            {% elif column == "enabled" %}
+              <td>{% if holder.account_enabled %}On{% else %}<span class="badge warn">Switched off</span>{% endif %}</td>
+            {% elif column == "left" and left.any %}
+              <td>{% if reason %}<span class="badge warn">{{ reason_labels[reason] }}</span>{% endif %}</td>
+            {% endif %}
+          {% endfor %}
+        </tr>
+        {% else %}
+        <tr><td colspan="{{ controls.selected | length }}">Nobody holds this licence.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% include "_request_chips.html" %}
+{% include "_discussion.html" %}
+{% include "_queue_pager.html" %}
+{% endblock %}

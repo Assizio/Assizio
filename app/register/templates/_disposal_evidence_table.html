@@ -1,0 +1,39 @@
+{% from "_macros.html" import empty_note with context %}
+{# 3.13.0 (#204): a list of disposal evidence items. Set before including: ev_items, ev_remove_base (the address that
+   ends before the item id; "/remove" is added here) and ev_can_remove. A link is shown only when it is https. #}
+{% if ev_items %}
+<div class="table-wrap">
+  <table class="list">
+    <caption class="visually-hidden">Disposal evidence</caption>
+    <thead>
+      <tr>
+        <th scope="col">Kind</th>
+        <th scope="col">Reference</th>
+        <th scope="col">Link</th>
+        <th scope="col">Added</th>
+        {% if ev_can_remove %}<th scope="col"><span class="visually-hidden">Remove</span></th>{% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in ev_items %}
+      <tr>
+        <td>{{ DISPOSAL_EVIDENCE_KINDS.get(item.kind, item.kind) }}</td>
+        <td>{{ item.reference }}</td>
+        <td>{% if item.url and item.url.startswith("https://") %}<a href="{{ item.url }}" rel="noopener noreferrer" target="_blank" aria-label="Open the document {{ item.reference }}">Open the document</a>{% else %}None{% endif %}</td>
+        <td>{{ item.added_at | date }}{% if item.added_by %} by {{ item.added_by }}{% endif %}</td>
+        {% if ev_can_remove %}
+        <td>
+          <form method="post" action="{{ ev_remove_base }}{{ item.id }}/remove">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="btn secondary small">Remove<span class="visually-hidden"> {{ item.reference }}</span></button>
+          </form>
+        </td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+{{ empty_note("No evidence recorded yet.") }}
+{% endif %}

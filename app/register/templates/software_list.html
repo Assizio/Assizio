@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% from "_macros.html" import empty_state, no_matches with context %}
+{% from "_macros.html" import page_head, filter_bar with context %}
+{% from "_list_card.html" import card_cells %}
+{% from "_header_more.html" import header_more %}
+{% from "_data_macros.html" import ctx_trigger with context %}
+{% set title = "Unapproved software" if report else "Software" %}
+{% block title %}{{ title }} · {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head(title, "Review decisions and the software reported by visible devices.") %}
+  {# DDR-013: no primary; More alone. #}
+  {% call header_more("software-more", title) %}
+  <a class="more-menu__item" href="{{ url(base ~ '.csv', columns=None) }}">Export CSV</a>
+  <p class="more-menu__group">Go to</p>
+  {% if report %}<a class="more-menu__item" href="{{ url('/software', from_report=None) }}">Software</a>
+  {% else %}
+  {% if delivery == 'installed' %}<a class="more-menu__item" href="/software/reports/usage?company_id={{ scope.company }}&amp;context={{ params.context }}&amp;comparison_at={{ params.comparison_at }}{% if params.expr %}&amp;expr={{ params.expr|urlencode }}{% endif %}">Installed software usage</a>{% endif %}
+  <a class="more-menu__item" href="/assets/area/software">Manual records</a>
+  {% if can('licences') %}<a class="more-menu__item" href="/licences">Licences</a>{% endif %}
+  {% endif %}
+  {% if manage_evidence and entitled("intelligence") and not report %}<a class="more-menu__item" href="/software/evidence/review?company_id={{ scope.company }}">Review evidence</a>{% endif %}
+  {% endcall %}
+{% endcall %}
+{% if area_tabs %}
+<nav class="tabs sw-tabs" aria-label="Software">
+{% for t in area_tabs %}
+  <a href="{{ t.href }}"{% if t.current %} class="active" aria-current="page"{% endif %}>{{ t.label }}{% if t.count is not none %} <span class="sw-count">{{ t.count }}</span>{% endif %}</a>
+{% endfor %}
+</nav>
+{% endif %}
+{% set panel %}
+    <div class="add-filter__grid">
+      <div><label for="company_id">Company</label><select id="company_id" name="company_id">
+        {% for company in companies %}<option value="{{ company.id }}"{% if scope.company == company.id %} selected{% endif %}>{{ company.name }}</option>{% endfor %}
+      </select></div>
+      {% for name, label, options in [('context','Use context',policy.CONTEXTS), ('decision','Decision',policy.OUTCOMES), ('freshness','Freshness',states)] %}
+      <div><label for="{{ name }}">{{ label }}</label><select id="{{ name }}" name="{{ name }}">
+        {% if name != 'context' %}<option value="">All</option>{% endif %}
+        {% if name == 'freshness' %}<option value="stale"{% if params.get(name) == 'stale' %} selected{% endif %}>Stale or unknown</option>{% endif %}
+        {% for key, text in options.items() if name != 'decision' or (report and key in ('denied','review')) or (not report and (tab != 'approved' or key in ('approved','conditional'))) %}
+        <option value="{{ key }}"{% if params.get(name) == key %} selected{% endif %}>{{ text }}</option>
+        {% endfor %}
+      </select></div>
+      {% endfor %}
+      {% for name, label in [('publisher','Operator' if delivery == 'saas' else 'Publisher'), ('source','Reporting source'), ('version','Exact version'), ('device','Device tag or hostname')] if name != 'version' or delivery == 'installed' %}
+      <div><label for="{{ name }}">{{ label }}</label><input id="{{ name }}" name="{{ name }}" type="search" value="{{ params.get(name,'') }}"></div>
+      {% endfor %}
+      {% for name, label, options in [('evidence_kind','Evidence',cloud.EVIDENCE), ('purpose','Reported use',cloud.PURPOSES), ('ai','AI classification',cloud.AI)] if name != 'ai' or delivery == 'saas' %}
+      <div><label for="{{ name }}">{{ label }}</label><select id="{{ name }}" name="{{ name }}">
+        <option value="">All</option>
+        {% for key, text in options.items() if delivery != 'saas' or key != 'installation' %}
+        <option value="{{ key }}"{% if params.get(name) == key %} selected{% endif %}>{{ text }}</option>
+        {% endfor %}
+      </select></div>
+      {% endfor %}
+      {% if delivery == 'saas' %}
+      {% for name, label in [('tenant_id','Exact tenant'), ('workspace_id','Exact workspace')] %}
+      <div><label for="{{ name }}">{{ label }}</label><input id="{{ name }}" name="{{ name }}" value="{{ params.get(name,'') }}"></div>
+      {% endfor %}
+      {% endif %}
+    </div>
+    {% if delivery == 'installed' %}
+    <label class="check"><input type="checkbox" name="new" value="1"{% if params.get('new') %} checked{% endif %}> New since approval</label>
+    <label class="check"><input type="checkbox" name="unknown_version" value="1"{% if params.get('unknown_version') %} checked{% endif %}> Missing version</label>
+    {% endif %}
+{% endset %}
+{% set clear = base ~ '?company_id=' ~ scope.company ~ '&context=' ~ params.context ~ '&tab=' ~ tab ~ '&delivery=' ~ delivery ~ '&comparison_at=' ~ params.comparison_at %}
+{% set filtering = chips or params.get('q') or params.get('decision') or params.get('kind') or params.get('new') or params.get('unknown_version') or params.get('expr') %}
+{#- DDR-019: a list with nothing in it shows the empty state alone, with no ribbon above it. -#}
+{% set nothing_yet = not rows and not filtering %}
+{% if controls and not nothing_yet %}
+{% from "_macros.html" import list_controls with context %}
+{{ list_controls(controls) }}
+{% elif not controls and not nothing_yet %}
+{{ filter_bar(base, total, "product", "products", q=params.get('q',''), placeholder="Search products",
+              panel=panel, hidden=hidden, chips=chips, clear_href=clear, filtered=chips or params.get('q')) }}
+{% endif %}
+{% if params.get('kind') %}<p>{{ kinds[params.kind] }} view · {{ omitted }} product{{ "s" if omitted != 1 }} omitted. <a href="{{ url(kind=None) }}">Show all</a></p>{% endif %}
+{#- The counts line stays on the report only; elsewhere the ribbon shows the match count. -#}
+{% if report and ((controls and total) or installations or observations or refused) %}
+<p>{% if controls %}<output>{{ total }}</output> products · {% endif %}{{ installations }} {{ 'linked asset' if delivery == 'saas' else 'installation' }}{{ "s" if installations != 1 }} · {{ observations }} observation{{ "s" if observations != 1 }} · {{ refused }} not approved</p>
+{% endif %}
+{% if rows %}
+<div class="table-wrap" data-context-menu="software">
+  <table class="list is-cards sw-table">
+    {% set selected = controls.selected if controls else ["title","decision","flags","people","devices","review"] %}
+    <thead><tr>
+      {% for k in selected %}<th scope="col"{% if k in ('devices', 'observations', 'people') %} class="num"{% endif %}>{{ labels[k] }}</th>{% endfor %}
+      <th scope="col">Action</th>
+    </tr></thead>
+    <tbody>
+    {% for p in rows %}
+    {% set shown, tone = decision_of(p) %}
+    {% set flags = flags_of(p) %}
+    {% set due = review_of(p) %}
+    {% set kind_text = 'SaaS' if delivery == 'saas' else kinds[p.kind] %}
+    {% set rec = recorded.get(p.key) %}
+    {% set decide_it = can_decide and not report and delivery == 'installed' and p.kind != 'unknown' and (rec is none or rec.needs_review) %}
+    {% set target = url('/software/' ~ p.key, page=index, columns=None) %}
+    <tr data-ctx-row data-ctx-label="{{ p.title }}" data-ctx-href="{{ target }}">
+      {% for k in selected %}
+      {% if k == "title" %}<td class="c-title" data-card="title"><a href="{{ target }}">{{ p.title }}</a>
+        <span class="sw-sub">{{ [p.publisher, kind_text] | select | join(' · ') }}</span></td>{% endif %}
+      {% if k == "publisher" %}<td>{{ p.publisher }}</td>{% endif %}
+      {% if k == "decision" %}<td><div><span class="badge {{ tone }}">{{ shown }}</span>
+      {% if p.new %}<span class="badge info">New since approval</span>{% endif %}</div></td>{% endif %}
+      {% if k == "flags" %}<td>{% for f in flags %}<span class="badge info" title="{{ {"PII": "Handles personal data", "AI": "Has an AI feature or is an AI service"}.get(f, f) }}">{{ f }}<span class="visually-hidden"> ({{ {"PII": "handles personal data", "AI": "uses AI"}.get(f, f) }})</span></span> {% else %}<span class="sw-sub">None</span>{% endfor %}</td>{% endif %}
+      {% if k == "people" %}<td class="num">{{ p.people }}</td>{% endif %}
+      {% if k == "devices" %}<td class="num">{{ p.devices|length }}</td>{% endif %}
+      {% if k == "review" %}<td>{% if due %}{% if due[1] %}<span class="badge {{ due[1] }}">{{ due[0] }}</span>{% else %}{{ due[0] }}{% endif %}{% else %}<span class="sw-sub">Not set</span>{% endif %}</td>{% endif %}
+      {% if k == "observations" %}<td class="num">{{ p.observations }}</td>{% endif %}
+      {% if k == "sources" %}<td>{{ p.sources|join(', ') or 'No current sightings' }}</td>{% endif %}
+      {% if k == "usage" %}<td>{{ cloud.panel(p).usage.status }}</td>{% endif %}
+      {% if k == "freshness" %}<td>{{ p.rows|map(attribute="state")|unique|sort|join(", ") }}</td>{% endif %}
+      {% endfor %}
+      <td><div class="row-actions"><a class="btn secondary small" href="{{ target }}{{ '#decision' if decide_it }}">{{ 'Decide' if decide_it else 'Open' }}<span class="visually-hidden"> {{ p.title }}</span></a>{{ ctx_trigger(p.title) }}</div></td>
+      {% set chip %}{% if tone != 'ok' %}<span class="badge {{ tone }}">{{ shown }}</span>{% endif %}{% endset %}
+      {{ card_cells(sub=[p.publisher, kind_text] | select | join(' · '), lines=[[shown, due[0] if due], [(p.people ~ (' person' if p.people == 1 else ' people')) if p.people, (p.devices|length) ~ (' linked asset' if delivery == 'saas' else ' installation') ~ ('s' if p.devices|length != 1 else ''), p.observations ~ ' observation' ~ ('s' if p.observations != 1 else '')], flags], chip=chip | trim) }}
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% elif filtering %}
+{{ no_matches("products", params.get('q', ''), clear) }}
+{% elif tab == 'approved' %}
+{{ empty_state("No approved products yet", "Products appear here once a decision approves them for this company and use.") }}
+{% else %}
+{{ empty_state("No software reported yet", "Products appear here once a connected tool reports software on a visible device.") }}
+{% endif %}
+{% if controls %}
+<details class="card sw-context" id="catalogue-context">
+  <summary>Catalogue context and evidence</summary>
+  <p class="sw-sub">{{ company.name }} · {{ policy.CONTEXTS[params.context] }} · {{ policy.DELIVERIES[delivery] }}</p>
+  <form action="{{ base }}" method="get">
+    {% for k,v in hidden %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+    {% if params.get('q') %}<input type="hidden" name="q" value="{{ params.q }}">{% endif %}
+    {{ panel }}
+    <button class="btn secondary" type="submit">Apply context</button>
+  </form>
+</details>
+{% endif %}
+{% if index > 1 %}<a rel="prev" href="{{ url(page=index-1) }}">Previous products</a>{% endif %}
+{% if more %}<a rel="next" href="{{ url(page=index+1) }}">Next products</a>{% endif %}
+{% endblock %}

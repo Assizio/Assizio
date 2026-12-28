@@ -1,0 +1,7 @@
+{% if pages > 1 %}
+<div class="pager">
+  {% if prev_url %}<a class="btn secondary" href="{{ prev_url }}">Previous</a>{% endif %}
+  <span>Page {{ page }} of {{ pages }}</span>
+  {% if next_url %}<a class="btn secondary" href="{{ next_url }}">Next</a>{% endif %}
+</div>
+{% endif %}

@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
+{% block title %}Authenticator app &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{{ page_head("Authenticator app", "A second step when you sign in with a password: the code your phone shows.") }}
+<div class="account-stack">
+{{ form_errors(errors, lead=False) }}
+{% if codes %}
+<div class="card">
+  <h2>Your recovery codes</h2>
+  <p class="panel-purpose">Keep these somewhere safe, away from your phone. Each one works once. They are shown only now.</p>
+  <ul class="recovery-codes">
+    {% for c in codes %}<li><code>{{ c }}</code></li>{% endfor %}
+  </ul>
+  <form method="post" action="/account/mfa/codes.txt">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% for c in codes %}<input type="hidden" name="codes" value="{{ c }}">{% endfor %}
+    <div class="panel__foot"><button type="submit" class="btn secondary">Download as a text file</button></div>
+  </form>
+</div>
+{% endif %}
+{% if has_app %}
+<div class="card">
+  <h2>New recovery codes</h2>
+  <p class="panel-purpose">An authenticator app is set up for your account since {{ enabled_at | datetime }}. Unused recovery codes: {{ remaining }}.</p>
+  <form method="post" action="/account/mfa/codes">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-grid">
+      <div>
+        <label for="codes-code">Current code</label>
+        <input type="text" id="codes-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="20" class="code-input"{{ invalid(errors, "codes-code") }}>
+        {{ field_error(errors, "codes-code") }}
+      </div>
+    </div>
+    <div class="panel__foot"><button type="submit" class="btn">Make new recovery codes</button></div>
+  </form>
+</div>
+{% if not required %}
+<div class="card">
+  <h2>Remove the app</h2>
+  <p class="panel-purpose">Your password and the current code from the app are both needed.</p>
+  <form method="post" action="/account/mfa/remove" data-confirm="Remove the authenticator app from your account?">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-grid">
+      <div>
+        <label for="remove-password">Your password</label>
+        <input type="password" id="remove-password" name="password" autocomplete="current-password"{{ invalid(errors, "remove-password") }}>
+        {{ field_error(errors, "remove-password") }}
+      </div>
+      <div>
+        <label for="remove-code">Current code</label>
+        <input type="text" id="remove-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="20" class="code-input"{{ invalid(errors, "remove-code") }}>
+        {{ field_error(errors, "remove-code") }}
+      </div>
+    </div>
+    <div class="panel__foot"><button type="submit" class="btn danger">Remove the app</button></div>
+  </form>
+</div>
+{% endif %}
+{% elif not available %}
+<div class="notice">Authenticator apps cannot be set up because ENCRYPTION_KEY is not set on the server.</div>
+{% elif enrolment %}
+<div class="card">
+  <h2>Set up an authenticator app</h2>
+  <p class="panel-purpose">Use an app such as {{ apps | join(", ") }}. Add an account in the app and scan this code, or type in the key. Then enter the 6-digit code it shows.</p>
+  <div class="qr">
+    <img src="{{ enrolment.qr_data_uri }}" alt="QR code for your authenticator app" width="200" height="200">
+  </div>
+  <p class="qr-key">Key: <code>{{ enrolment.secret_text }}</code></p>
+  <form method="post" action="/account/mfa/setup">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-grid">
+      {% if user.password_hash %}
+      <div>
+        <label for="setup-password">Your password</label>
+        <input type="password" id="setup-password" name="password" autocomplete="current-password"{{ invalid(errors, "setup-password") }}>
+        {{ field_error(errors, "setup-password") }}
+      </div>
+      {% endif %}
+      <div>
+        <label for="setup-code">Code from the app</label>
+        <input type="text" id="setup-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" class="code-input"{{ invalid(errors, "setup-code") }}>
+        {{ field_error(errors, "setup-code") }}
+      </div>
+    </div>
+    <div class="panel__foot"><button type="submit" class="btn">Confirm</button></div>
+  </form>
+</div>
+{% endif %}
+</div>
+{% endblock %}

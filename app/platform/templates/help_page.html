@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block title %}{{ title }} &middot; Help &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{# 2.31.0: the help layout (DESIGN.md section 9): the help pages on the left, the article in a 70ch column and
+   "On this page" on the right, which tracks the scroll. Narrow screens get both lists as disclosures above the
+   article. The page list is the one the route passes, so the Staff level sees only its two pages. #}
+{%- set art_for = {"getting-started": "register", "categories": "register", "ownership": "orgs", "lifecycle": "phone",
+                   "suppliers": "planet", "requests": "crystal", "connectors": "orgs", "iso27001": "crystal",
+                   "signing-in": "planet", "email": "reports", "portal": "phone"} %}
+{%- set next_for = {"getting-started": ["categories", "ownership", "connectors"],
+                    "categories": ["ownership", "lifecycle", "suppliers"],
+                    "ownership": ["lifecycle", "portal", "iso27001"],
+                    "lifecycle": ["ownership", "connectors", "iso27001"],
+                    "suppliers": ["requests", "categories", "iso27001"],
+                    "requests": ["suppliers", "categories", "iso27001"],
+                    "connectors": ["lifecycle", "email", "iso27001"],
+                    "iso27001": ["ownership", "lifecycle", "suppliers"],
+                    "signing-in": ["portal", "email", "getting-started"],
+                    "email": ["signing-in", "connectors", "ownership"],
+                    "portal": ["signing-in", "ownership", "lifecycle"]} %}
+{%- set doc = help_sections(self.article()) %}
+{%- set next = next_for.get(slug, []) | select("in", pages) | list %}
+<div class="help-layout">
+  <nav class="helpnav" aria-label="Help pages">
+    <h2>Help pages</h2>
+    <ul>
+      <li><a href="/help">All help pages</a></li>
+      {% for other, page in pages.items() %}
+      <li><a href="/help/{{ other }}"{% if other == slug %} aria-current="page"{% endif %}>{{ page[0] }}</a></li>
+      {% endfor %}
+    </ul>
+  </nav>
+
+  <article class="article">
+    <header class="help-head">
+      {{ page_head(title, purpose=pages[slug][1]) }}
+      <div class="help-head__art" aria-hidden="true">{% with art = art_for.get(slug, "register") %}{% include "_art.html" %}{% endwith %}</div>
+    </header>
+
+    <details class="helpnav-inline">
+      <summary>Help pages</summary>
+      <ul>
+        <li><a href="/help">All help pages</a></li>
+        {% for other, page in pages.items() %}
+        <li><a href="/help/{{ other }}"{% if other == slug %} aria-current="page"{% endif %}>{{ page[0] }}</a></li>
+        {% endfor %}
+      </ul>
+    </details>
+    {% if doc.toc %}
+    <details class="toc-inline">
+      <summary>On this page</summary>
+      <ul>
+        {% for anchor, text in doc.toc %}<li><a href="#{{ anchor }}" data-toc>{{ text }}</a></li>{% endfor %}
+        {% if next %}<li><a href="#s-next" data-toc>Next</a></li>{% endif %}
+      </ul>
+    </details>
+    {% endif %}
+
+    <div class="article__body">
+{{ doc.html }}
+    </div>
+
+    {% if next %}
+    <section class="hsec help-next" id="s-next">
+      <h2>Next</h2>
+      <div class="next">
+        {% for other in next %}
+        <a href="/help/{{ other }}"><b>{{ pages[other][0] }}<svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-arrow"></use></svg></b><span>{{ pages[other][1] }}</span></a>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+  </article>
+
+  {% if doc.toc %}
+  <nav class="toc" aria-label="On this page">
+    <h2>On this page</h2>
+    <ul>
+      {% for anchor, text in doc.toc %}<li><a href="#{{ anchor }}" data-toc>{{ text }}</a></li>{% endfor %}
+      {% if next %}<li><a href="#s-next" data-toc>Next</a></li>{% endif %}
+    </ul>
+  </nav>
+  {% endif %}
+</div>
+{% endblock %}

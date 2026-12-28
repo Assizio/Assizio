@@ -1,0 +1,12 @@
+# Errors a linter can prove, not style (after 3.19.1). CI runs `ruff check .` before the tests; dev/README.md, "Static checks".
+target-version = "py313"
+extend-exclude = ["app/static"]
+
+[lint]
+# F: names that are undefined, unused, imported for nothing or silently redefined.
+# B006, B015, B020, B023: shared mutable defaults, comparisons that do nothing, and loop variables reused or captured.
+select = ["F", "B006", "B015", "B020", "B023"]
+
+[lint.per-file-ignores]
+# Tests take fixtures by importing them and naming them again as arguments, and name records only to create them.
+"tests/**" = ["F401", "F402", "F811", "F841"]

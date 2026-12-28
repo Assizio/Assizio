@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid, empty_state, empty_note with context %}
+{% block title %}Merge {{ source.asset_tag }} &middot; {{ branding.product_name }}{% endblock %}
+{% block crumb_tail %}<li class="path__step path__record path__step--last"><span aria-current="page">Merge {{ source.asset_tag }}</span></li>{% endblock %}
+{% block content %}
+{% call page_head("Merge " ~ source.asset_tag ~ " into another asset", "Use this when two records describe the same thing. Everything linked to this record moves to the asset that stays.") %}
+    <a class="btn secondary" href="/assets/{{ source.id }}">Cancel</a>
+  {% endcall %}
+
+{{ form_errors(errors) }}
+
+<div class="card">
+  <h2>The duplicate</h2>
+  <dl class="facts">
+    <dt>Tag</dt>
+    <dd>{{ source.asset_tag }}</dd>
+    <dt>Name</dt>
+    <dd>{{ source.name }}</dd>
+    {% if source.hostname %}
+    <dt>Host name</dt>
+    <dd>{{ source.hostname }}</dd>
+    {% endif %}
+    {% if source.serial_number %}
+    <dt>Serial number</dt>
+    <dd>{{ source.serial_number }}</dd>
+    {% endif %}
+  </dl>
+</div>
+
+{% if target %}
+<div class="card">
+  <h2>The asset that stays</h2>
+  <dl class="facts">
+    <dt>Tag</dt>
+    <dd><a href="/assets/{{ target.id }}">{{ target.asset_tag }}</a></dd>
+    <dt>Name</dt>
+    <dd>{{ target.name }}</dd>
+  </dl>
+</div>
+
+<div class="card">
+  <h2>Compare values</h2>
+  <div class="table-wrap">
+    <table class="list">
+      <thead><tr><th scope="col">Field</th><th scope="col">{{ source.asset_tag }}</th>
+        <th scope="col">{{ target.asset_tag }}</th><th scope="col">Retained value</th><th scope="col">Reason</th></tr></thead>
+      <tbody>{% for label, old, current, kept, why in differences %}
+        <tr><th scope="row">{{ label }}</th><td>{{ old }}</td><td>{{ current }}</td><td>{{ kept }}</td><td>{{ why }}</td></tr>
+      {% endfor %}</tbody>
+    </table>
+  </div>
+  <h2>Source records</h2>
+  <p>Each key explains how a source linked its record. You decide whether the two assets are the same.</p>
+  <ul>{% for asset_id, tool, external, key, stamp in keys[:50] %}
+    <li>{{ asset_id }} · {{ tool }} · {{ external }} · {{ key }} · last listed {{ stamp | datetime }}</li>
+    {% else %}<li>No connector records.</li>{% endfor %}</ul>
+  {% if keys|length > 50 %}<p>Showing the latest 50 source records.</p>{% endif %}
+  <h2>What will happen</h2>
+  <p>Connector records move with their software observations. Duplicate links keep the existing link.
+    Manual and rule tags keep their separate sources. Earlier audit entries stay with their original record.</p>
+  <ul>
+    <li>{{ source.asset_tag }} stays in the register, retired, and points to {{ target.asset_tag }}. Its tag, printed labels and old links open {{ target.asset_tag }}, and its history is kept.</li>
+    <li>Fields {{ target.asset_tag }} already has are not changed.</li>
+    <li>It is done in one step: if anything fails, nothing is changed.</li>
+  </ul>
+  <h2>What moves to {{ target.asset_tag }}</h2>
+  {% if preview.counts %}
+  <div class="table-wrap">
+    <table class="list">
+      <thead><tr><th scope="col">Kind</th><th scope="col" class="num">Records</th></tr></thead>
+      <tbody>
+        {% for kind, count in preview.counts.items() %}
+        <tr><td>{{ kind }}</td><td class="num">{{ count }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  {{ empty_note("Nothing else is linked to " ~ source.asset_tag ~ ".") }}
+  {% endif %}
+  <h2>Blank fields that will be filled</h2>
+  {% if preview.fills or preview.custom_fills %}
+  <ul>
+    {% for name, label, value in preview.fills %}<li>{{ label }}</li>{% endfor %}
+    {% for key in preview.custom_fills %}<li>Custom field: {{ key }}</li>{% endfor %}
+  </ul>
+  {% else %}
+  <p>None: {{ target.asset_tag }} has a value wherever {{ source.asset_tag }} has one.</p>
+  {% endif %}
+</div>
+
+<form method="post" action="/assets/{{ source.id }}/merge">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="revision" value="{{ revision }}">
+  <label for="merge-reason">Reason for merging (optional)</label>
+  <input type="text" name="reason" id="merge-reason" maxlength="200">
+  <input type="hidden" name="into_id" value="{{ target.id }}">
+  <div class="form-actions">
+    <button type="submit" class="btn danger">Merge {{ source.asset_tag }} into {{ target.asset_tag }}</button>
+    <a class="btn secondary" href="/assets/{{ source.id }}/merge">Choose a different asset</a>
+    <a class="btn secondary" href="/assets/{{ source.id }}">Cancel</a>
+  </div>
+</form>
+{% else %}
+<form method="get" action="/assets/{{ source.id }}/merge">
+  <fieldset>
+    <legend>Choose the asset that stays</legend>
+    <p class="form-purpose">Type its asset tag. Only assets of the same company can be chosen.</p>
+    <div class="form-grid">
+      <div>
+        <label for="into">Asset tag</label>
+        <input type="text" id="into" name="into" value="{{ into }}" maxlength="40" autocomplete="off" required{{ invalid(errors, 'into') }}>
+        {{ field_error(errors, 'into') }}
+      </div>
+    </div>
+  </fieldset>
+  <div class="form-actions">
+    <button type="submit" class="btn">Continue</button>
+  </div>
+</form>
+
+<form method="get" action="/assets/{{ source.id }}/merge">
+  <fieldset>
+    <legend>Or search</legend>
+    <p class="form-purpose">Search the same company by tag, name, host name or serial number.</p>
+    <div class="form-grid">
+      <div>
+        <label for="q">Search</label>
+        <input type="search" id="q" name="q" value="{{ q }}" maxlength="100" autocomplete="off">
+      </div>
+    </div>
+  </fieldset>
+  <div class="form-actions">
+    <button type="submit" class="btn secondary">Search</button>
+  </div>
+</form>
+
+{% if q and not matches %}
+{{ empty_state("No matching assets", "Nothing in the same company matches that. Try the asset tag, or part of the name or serial number.") }}
+{% elif matches %}
+<div class="table-wrap">
+  <table class="list">
+    <thead><tr><th scope="col">Tag</th><th scope="col">Name</th><th scope="col">Host name</th><th scope="col">Serial number</th><th scope="col"><span class="visually-hidden">Choose</span></th></tr></thead>
+    <tbody>
+      {% for match in matches %}
+      <tr>
+        <td>{{ match.asset_tag }}</td>
+        <td>{{ match.name }}</td>
+        <td>{{ match.hostname or "" }}</td>
+        <td>{{ match.serial_number or "" }}</td>
+        <td><a class="btn secondary" href="/assets/{{ source.id }}/merge?into={{ match.asset_tag | urlencode }}" aria-label="Choose {{ match.asset_tag }} {{ match.name }}">Choose</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if matches | length >= max_candidates %}<p class="help">Showing the first {{ max_candidates }}. Narrow the search to see others.</p>{% endif %}
+{% endif %}
+{% endif %}
+{% endblock %}

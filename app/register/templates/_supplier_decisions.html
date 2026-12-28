@@ -1,0 +1,130 @@
+{% set proposed = options | default({}) %}
+{% set can_review = scope.review and status_code != 409 %}
+{% if profile.products %}
+{% if can_review %}
+<form method="post" action="/suppliers/decisions/preview">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="company_id" value="{{ scope.company }}">
+  <input type="hidden" name="key" value="{{ profile.key }}">
+  <input type="hidden" name="context" value="{{ context }}">
+  <input type="hidden" name="delivery" value="{{ delivery }}">
+  <input type="hidden" name="version" value="{{ profile.version }}">
+{% endif %}
+  <div class="card">
+    <h2>Product decisions</h2>
+    <p class="notes-text">{{ company.name }} &middot; {{ policy.CONTEXTS[context] }} &middot; {{ policy.DELIVERIES[delivery] }}</p>
+    <p>{{ profile.rule }}{% if profile.standing %} · {{ policy.OUTCOMES[profile.standing_outcome] }}{% endif %}
+      {% if profile.exceptions %}<span class="badge info">With exceptions ({{ profile.exceptions }})</span>{% endif %}
+    </p>
+    <p>{{ profile.products | length }} product{{ "s" if profile.products | length != 1 }} · {{ profile.devices | length }} {{ 'linked asset' if delivery == 'saas' else 'device' }}{{ "s" if profile.devices | length != 1 }}</p>
+    <dl class="facts">
+      {% for code, label in policy.OUTCOMES.items() %}
+      <dt>{{ label }}</dt><dd>{{ profile.counts[code] }}</dd>
+      {% endfor %}
+    </dl>
+    <div class="table-wrap">
+      <table class="supplier-portfolio">
+        <thead>
+          <tr>
+            {% if can_review %}<th scope="col">Select</th>{% endif %}
+            <th scope="col">Product</th>
+            <th scope="col" class="num">{{ 'Linked assets' if delivery == 'saas' else 'Devices' }}</th>
+            <th scope="col">Decision</th>
+            <th scope="col">Why it applies</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for product in profile.products %}
+          <tr>
+            {% if can_review %}
+            <td><input type="checkbox" name="products" value="{{ product.key }}" aria-label="Select {{ product.title }}"{% if product.key in proposed.get('products', []) %} checked{% endif %}></td>
+            {% endif %}
+            <td><div><a href="/software/{{ product.key }}?company_id={{ scope.company }}&amp;context={{ context }}{% if delivery == 'saas' %}&amp;delivery=saas{% endif %}{{ portfolio_suffix|default("") }}">{{ product.title }}</a>
+              {% for flag in ('service', 'feature') if flag in product.ai %}<span class="badge info">AI {{ flag }}</span>{% endfor %}
+              {% if entitled("intelligence") %}<br><a href="/explore/{{ 'supplier/' ~ profile.supplier_id if profile.supplier_id else 'publisher/' ~ profile.key[2:] }}?company_id={{ scope.company }}&amp;direction=downstream&amp;product={{ product.key }}&amp;context={{ context }}&amp;delivery={{ delivery }}{{ portfolio_suffix|default("") }}{% if portfolio_query %}&amp;q={{ portfolio_query|urlencode }}{% endif %}" aria-label="View impact of {{ product.title }}">View impact</a>{% endif %}</div></td>
+            <td class="num"><a href="{{ profile_url }}&amp;product={{ product.key }}#devices" aria-label="Devices with {{ product.title }}">{{ product.devices | length }}</a></td>
+            <td>
+              <div>
+                <span class="badge {{ {'approved': 'ok', 'conditional': 'warn', 'denied': 'warn'}.get(product.outcome, 'muted') }}">{{ policy.OUTCOMES[product.outcome] }}</span>
+                {% if product.override %}<span class="badge info">Product override</span>{% endif %}
+                {% if product.new %}<span class="badge info">New since approval</span>{% endif %}
+              </div>
+            </td>
+            <td><span class="notes-text">{{ product.explanation }}</span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+{% if can_review %}
+  <fieldset>
+    <legend>Review products</legend>
+    <p class="form-purpose">Bulk decisions keep product overrides, refusals, conditions and review holds. Select one product to set or clear its override, or to acknowledge a new product.</p>
+    <div class="form-grid">
+      <div>
+        <label for="mode">Apply to</label>
+        <select id="mode" name="mode">
+          {% for code, label in policy.MODES.items() %}
+          {% if (profile.supplier_id or code not in ('standing', 'remove')) and (delivery != 'saas' or code not in ('standing', 'remove', 'acknowledge')) %}
+          <option value="{{ code }}"{% if proposed.get('mode', 'selected') == code %} selected{% endif %}>{{ label }}</option>
+          {% endif %}
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="outcome">Decision</label>
+        <select id="outcome" name="outcome">
+          <option value="">Choose a decision</option>
+          {% for code, label in policy.OUTCOMES.items() %}
+          <option value="{{ code }}"{% if proposed.get('outcome') == code %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <p class="help">Leave blank when clearing an override, removing a rule or acknowledging a product.</p>
+      </div>
+      <div class="wide">
+        {% if delivery == 'saas' %}
+        <p>Decisions cover the selected use and the listed tenants or workspaces. Future workspaces need a separate decision.</p>
+        {% elif profile.supplier_id %}
+        <p>Only a standing rule covers future products. Clearing an override restores any standing rule. Choosing Needs review keeps the product on hold.</p>
+        {% else %}
+        <p>Link this publisher to a supplier before setting a standing rule for future products.</p>
+        {% endif %}
+        <label for="reason">Reason</label>
+        <textarea id="reason" name="reason" rows="2">{{ proposed.get('reason', '') }}</textarea>
+        <p class="help">Required for every change except an acknowledgement, which leaves the decision unchanged.</p>
+      </div>
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend>Approved with conditions</legend>
+    <p class="form-purpose">Complete all three fields for a conditional approval. When the review date passes, the decision moves to Needs review.</p>
+    <div class="form-grid">
+      <div class="wide">
+        <label for="conditions">Conditions</label>
+        <textarea id="conditions" name="conditions" rows="2">{{ proposed.get('conditions', '') }}</textarea>
+      </div>
+      <div>
+        <label for="owner">Owner</label>
+        <input id="owner" name="owner" type="text" value="{{ proposed.get('owner', '') }}">
+      </div>
+      <div>
+        <label for="review_date">Review date</label>
+        <input id="review_date" name="review_date" type="date" value="{{ proposed.get('review_date', '') }}">
+      </div>
+    </div>
+  </fieldset>
+  <div class="form-actions">
+    <button class="btn secondary" type="submit">Preview decision</button>
+  </div>
+</form>
+{% endif %}
+{% endif %}
+{% if scope.review and profile.history %}
+<div class="card">
+  <h2>Decision history</h2>
+  <ol>
+    {% for entry in profile.history %}<li class="notes-text">{{ entry }}</li>{% endfor %}
+  </ol>
+</div>
+{% endif %}

@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, no_matches, list_controls, empty_state with context %}
+{% from "_list_card.html" import card_cells %}
+{% block title %}Disposal batches &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{{ page_head("Disposal batches", "Assets disposed of together under one collection and one set of evidence. Closing a batch disposes of every asset in it at once.") }}
+
+{% if can_edit %}
+<div class="card">
+  <h2>Open a batch</h2>
+  <form method="post" action="/disposals/new">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-grid">
+      <div>
+        <label for="batch-reference">Reference</label>
+        <input type="text" id="batch-reference" name="reference" maxlength="120" required>
+        <div class="help">For example the collection or job number from the recycler.</div>
+      </div>
+    </div>
+    <p class="actions"><button type="submit" class="btn">Open batch</button></p>
+  </form>
+</div>
+{% endif %}
+
+{{ list_controls(controls) }}
+{% if rows %}
+<div class="table-wrap">
+  <table class="list is-cards">
+    <caption class="visually-hidden">Disposal batches, open ones first</caption>
+    <thead>
+      <tr>
+        {% for column in controls.selected %}
+          {% if column == "reference" %}
+            <th scope="col">Reference</th>
+          {% elif column == "status" %}
+            <th scope="col">Status</th>
+          {% elif column == "date" %}
+            <th scope="col">Disposal date</th>
+          {% elif column == "method" %}
+            <th scope="col">Method</th>
+          {% elif column == "assets" %}
+            <th scope="col" class="num">Assets</th>
+          {% elif column == "creator" %}
+            <th scope="col">Opened by</th>
+          {% endif %}
+        {% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        {% for column in controls.selected %}
+          {% if column == "reference" %}
+            <td class="c-title" data-card="title"><a href="/disposals/{{ row.batch.id }}">{{ row.batch.reference }}</a></td>
+          {% elif column == "status" %}
+            <td><span class="badge {{ 'info' if row.batch.status == 'open' else 'muted' }}">{{ row.batch.status | capitalize }}</span></td>
+          {% elif column == "date" %}
+            <td>{{ row.batch.disposal_date | date_dense }}</td>
+          {% elif column == "method" %}
+            <td>{{ DISPOSAL_METHODS.get(row.batch.disposal_method, "Not set") if row.batch.disposal_method else "Not set" }}</td>
+          {% elif column == "assets" %}
+            <td class="num">{{ row.count }}</td>
+          {% elif column == "creator" %}
+            <td>{{ row.batch.created_by }}</td>
+          {% endif %}
+        {% endfor %}
+        {#- DDR-018: on a phone the chip shows only while the batch is open. -#}
+        {% set batch_chip %}{% if row.batch.status == "open" %}<span class="badge info">Open</span>{% endif %}{% endset %}
+        {{ card_cells(sub=DISPOSAL_METHODS.get(row.batch.disposal_method) if row.batch.disposal_method else None, lines=[[row.count ~ (" asset" if row.count == 1 else " assets"), ("Disposal date " ~ (row.batch.disposal_date | date)) if row.batch.disposal_date else None], [("Opened by " ~ row.batch.created_by) if row.batch.created_by else None]], chip=batch_chip | trim) }}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% elif controls.queue_filtered %}
+{{ no_matches("disposal batches", controls.q | trim, controls.queue_clear) }}
+{% else %}
+{{ empty_state("No disposal batches yet", "Open a batch, add the assets that are leaving, record the evidence, then close it." if can_edit else "Nothing has been opened yet.") }}
+{% endif %}
+{% include "_queue_pager.html" %}
+{% endblock %}

@@ -1,0 +1,79 @@
+{% from "_data_macros.html" import status_chip, criticality_badge, timestamp_cell, count_link, metric_tile, attention_count, vendor_mark with context %}
+<!doctype html>
+<html lang="en-GB" data-theme="{{ theme }}" data-density="{{ density }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Data display examples</title>
+  <link rel="stylesheet" href="{{ static_url('css/app.css') }}">
+</head>
+<body>
+<main class="card">
+  <h1>Data display examples</h1>
+  <section id="import">
+    <h2>Latest import and impact</h2>
+    <div class="connector__head">{{ vendor_mark("intune") }} <strong>Microsoft Intune</strong></div>
+    <dl>
+      <dt>Latest attempt (UTC)</dt><dd>{{ status_chip("partial") }} {{ timestamp_cell(attempt) }}</dd>
+      <dt>Criticality</dt><dd>{{ criticality_badge(4) }}</dd>
+      <dt>Last success</dt><dd>{{ timestamp_cell(last_success, style="relative", freshness="current") }}</dd>
+    </dl>
+    <p>The latest import left some records incomplete. The last success remains within the source window.</p>
+    {% if permitted %}
+    <p class="actions"><span>Devices missing from this import</span> {{ count_link(0, results_href, "0 devices missing from this import") }}</p>
+    <div class="grid">
+      {{ metric_tile(12500, "Devices checked", checked_href) }}
+      <p class="actions"><a class="data-action" href="{{ review_href }}">Review partial imports {{ attention_count(1, "warn") }}</a></p>
+    </div>
+    {% endif %}
+  </section>
+  <section>
+    <h2>Import states</h2>
+    <p class="actions">
+      {% for state in IMPORT_LABELS %}{{ status_chip(state) }} {% endfor %}
+    </p>
+    <p>Unmapped state {{ status_chip("unreviewed_state") }}</p>
+    <h2>Criticality</h2>
+    <div class="actions">
+      {% for level in (1, 2, 3, 4, none) %}{{ criticality_badge(level) }} {% endfor %}
+    </div>
+  </section>
+  <section id="times">
+    <h2>Times in UTC</h2>
+    <dl>
+      <dt>Inclusive cut-off</dt><dd>{{ timestamp_cell(last_success, freshness="current") }}</dd>
+      <dt>Within a defined warning period</dt><dd>{{ timestamp_cell(warning, "relative", "aging") }}</dd>
+      <dt>Just outside the window</dt><dd>{{ timestamp_cell(outside, freshness="stale") }}</dd>
+      <dt>No policy</dt><dd>{{ timestamp_cell(attempt) }}</dd>
+      <dt>Date only</dt><dd>{{ timestamp_cell(last_success.date()) }}</dd>
+      <dt>Missing time</dt><dd>{{ timestamp_cell(none) }}</dd>
+    </dl>
+  </section>
+  {% if permitted %}
+  <section id="counts">
+    <h2>Follow-up</h2>
+    <p class="actions"><span>Devices requiring follow-up</span> {{ count_link(3, follow_up, long_name) }}</p>
+    <h2>Permitted totals without a destination</h2>
+    <p class="actions"><span>Devices in the register</span> {{ count_link(1234567890, none, "Devices in the register") }}</p>
+    <p class="actions"><span>Devices awaiting review</span> {{ count_link(none, none, "Devices awaiting review") }}</p>
+    <div class="grid cols-2">
+      {{ metric_tile(0, "Devices seen during the previous complete import for this connection") }}
+      {{ metric_tile(1234567890, "Devices in the register") }}
+      {{ metric_tile(none, "Devices awaiting review") }}
+    </div>
+    <h2>Attention counts</h2>
+    <p>New items {{ attention_count(0, "info") }}</p>
+    <p>New items {{ attention_count(12500, "info") }}</p>
+    <p>Failed checks {{ attention_count(1234567890, "crit") }}</p>
+    <p>Pending checks {{ attention_count(none, "warn") }}</p>
+  </section>
+  {% endif %}
+  <section id="marks">
+    <h2>Connector marks</h2>
+    {% for kind, name in vendors.items() %}
+    <p class="connector__head">{{ vendor_mark(kind) }} <span>{{ name }}</span></p>
+    {% endfor %}
+  </section>
+</main>
+</body>
+</html>

@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
+{% block title %}Change notification defaults &middot; {{ branding.product_name }}{% endblock %}
+{% block crumb_tail %}<li class="path__step path__step--last"><span aria-current="page">Change notification defaults</span></li>{% endblock %}
+{% block content %}
+{# DDR-017: an edit page. One form, Save changes and Cancel at its end. #}
+{{ page_head("Change notification defaults", purpose="The channel each kind uses for people who have not chosen their own. Changing a default never changes a choice a person has made.") }}
+{{ form_errors(errors, lead="The defaults were not saved.") }}
+<form method="post" action="/admin/notifications" class="stack">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <fieldset>
+    <legend>Organisation defaults</legend>
+    <div class="form-grid">
+      {% for row in rows %}
+      <div>
+        <label for="{{ row.field }}">{{ row.label }}</label>
+        <select id="{{ row.field }}" name="{{ row.field }}"{{ invalid(errors, row.field) }}>
+          {% for value, label in channels %}
+          <option value="{{ value }}"{% if row.value == value %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {% if row.note %}<p class="help">{{ row.note }}</p>{% endif %}
+        {{ field_error(errors, row.field) }}
+      </div>
+      {% endfor %}
+    </div>
+  </fieldset>
+  <p class="settings-save">
+    <button type="submit" class="btn">Save changes</button>
+    <a class="btn secondary" href="/admin/notifications">Cancel</a>
+  </p>
+</form>
+{% endblock %}

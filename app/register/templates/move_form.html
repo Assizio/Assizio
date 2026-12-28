@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
+{% block title %}Move {{ asset.asset_tag }} &middot; {{ branding.product_name }}{% endblock %}
+{% block crumb_tail %}<li class="path__step path__record path__step--last"><span aria-current="page">Move {{ asset.asset_tag }}</span></li>{% endblock %}
+{% block content %}
+{{ page_head("Move " ~ asset.asset_tag, "Change where " ~ asset.name ~ " is, who has it, or both. The move is kept in its history.") }}
+
+{{ form_errors(errors) }}
+
+<div class="card">
+  <h2>Now</h2>
+  <dl class="facts">
+    <dt>Location</dt>
+    <dd>{{ asset.location.name if asset.location else "None" }}</dd>
+    {% if can("people") %}
+    <dt>Assigned to</dt>
+    <dd>{{ (asset.assigned_user.display_name or asset.assigned_user.email) if asset.assigned_user else "No one" }}</dd>
+    {% if open %}
+    <dt>Check-out</dt>
+    <dd>Checked out to {{ open.recipient_name }}. It stays with them until it is returned; it can still move to another location.</dd>
+    {% endif %}
+    {% endif %}
+  </dl>
+</div>
+
+<form method="post" action="/assets/{{ asset.id }}/move" class="form-sheet">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <fieldset>
+    <legend>Where it is going</legend>
+    <p class="form-purpose">{% if people %}Choose a location, a person, or both. What you leave blank stays as it is.{% else %}Choose a location. The assigned person stays the same.{% endif %}</p>
+    <div class="form-grid">
+      {% if locations %}
+      <div class="col-6">
+        <label for="to_location_id">To location</label>
+        <select id="to_location_id" name="to_location_id"{{ invalid(errors, 'to_location_id') }}>
+          <option value="">Stays where it is</option>
+          {% for loc in locations %}<option value="{{ loc.id }}"{% if values.get('to_location_id') == loc.id | string %} selected{% endif %}>{{ loc.name }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, 'to_location_id') }}
+      </div>
+      {% endif %}
+      {% if people %}
+      <div class="col-6">
+        <label for="to_user_id">To person</label>
+        <select id="to_user_id" name="to_user_id"{{ invalid(errors, 'to_user_id') }}>
+          <option value="">Stays with the same person</option>
+          {% for p in people %}<option value="{{ p.id }}"{% if values.get('to_user_id') == p.id | string %} selected{% endif %}>{{ p.display_name or p.email }} &middot; {{ p.email }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, 'to_user_id') }}
+      </div>
+      <div class="wide">
+        <label for="clear_user">Leave it with no one (clears the assigned person)</label>
+        <input type="checkbox" id="clear_user" name="clear_user" value="on"{% if values.get('clear_user') %} checked{% endif %}>
+      </div>
+      {% endif %}
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend>Why and when</legend>
+    <div class="form-grid">
+      <div class="col-8">
+        <label for="reason">Reason</label>
+        <input type="text" id="reason" name="reason" maxlength="300" value="{{ values.get('reason', '') }}"{{ invalid(errors, 'reason') }}>
+        {{ field_error(errors, 'reason') }}
+      </div>
+      <div class="col-4">
+        <label for="moved_on">Date</label>
+        <input type="date" id="moved_on" name="moved_on" value="{{ values.get('moved_on', today.isoformat()) }}"{{ invalid(errors, 'moved_on') }}>
+        {{ field_error(errors, 'moved_on') }}
+      </div>
+      {% set transit_error = errors | selectattr("field", "equalto", "send_in_transit") | list %}
+      {% if can_transit or transit_error %}
+      <div class="wide">
+        <label for="send_in_transit">Send in transit</label>
+        <input type="checkbox" id="send_in_transit" name="send_in_transit" value="on"{% if values.get('send_in_transit') %} checked{% endif %}
+               {% if transit_error %}aria-invalid="true" {% endif %}aria-describedby="transit-help{% if transit_error %} err-send_in_transit{% endif %}">
+        <div class="help" id="transit-help">The asset goes to In transit and the location and person change only when someone confirms receipt.</div>
+        {{ field_error(errors, 'send_in_transit') }}
+      </div>
+      {% endif %}
+    </div>
+  </fieldset>
+  <div class="form-actions">
+    <button type="submit" class="btn">Move</button>
+    <a class="btn secondary" href="/assets/{{ asset.id }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

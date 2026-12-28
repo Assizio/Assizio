@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% from "_settings_summary.html" import settings_panel, setting_row %}
+{% block title %}Modules and modes &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{# DDR-017: read first. Each optional module and whether it is On or Off; one Change button opens the whole table. #}
+{{ page_head("Modules and modes", purpose="Turn off the workflows a specialist tool already runs for you, so the register shows one clear picture.") }}
+
+<p>Turning a module off hides its pages, buttons and navigation. Nothing is deleted: turn it back on and every record is there as before.</p>
+
+{% if edition_rows %}
+{% call settings_panel("modules-edition", "Edition and licence", licence_page if can_manage_licence else "", "Manage licence" if can_manage_licence else "", "Which Assizio edition and commercial modules are enabled on this installation.") %}
+  {% for row in edition_rows %}
+  {{ setting_row(row.label, row.value) }}
+  {% endfor %}
+{% endcall %}
+{% endif %}
+
+{% call settings_panel("modules-optional", "Optional modules", "/admin/modules/edit", "Change modules and modes", "Which of these workflows the register runs for your organisation.") %}
+  {% for row in rows %}
+  {#- The reason already says On or Off when a connector or existing records decide it. -#}
+  {{ setting_row(row.label, row.why if row.why.startswith(("On ", "Off ")) else (("On" if row.enabled else "Off") ~ ". " ~ row.why)) }}
+  {% endfor %}
+{% endcall %}
+{% endblock %}

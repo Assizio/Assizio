@@ -1,0 +1,8 @@
+{#- DDR-017 (Review 1): one status chip and one line, then Review access. The wording is access_reviews.cell_status. -#}
+{% set review, owner = reviews.get(ident, (none, none)) %}
+{% set tone, chip, line = review_status(review, owner, review_today, review_kind) %}
+<div class="review-cell">
+  <span class="badge {{ tone }}">{{ chip }}</span>
+  <span class="review-cell__line">{{ line }}</span>
+  <a href="/admin/access-reviews?company_id={{ review_company }}&amp;kind={{ review_kind }}&amp;id={{ ident }}">Review access</a>
+</div>

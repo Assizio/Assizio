@@ -1,0 +1,101 @@
+{% extends "help_page.html" %}
+{% block article %}
+{% from "_macros.html" import figure, callout %}
+<h2>Access levels</h2>
+<p>The register has four access levels. Staff see only their own items on My items. Viewer reads the whole register. Editor changes it. Admin manages users and settings. New accounts the register creates (Microsoft sign-in, people imports, people added from forms) start as Staff; existing accounts keep their level.</p>
+
+<h2>Owner, custodian and assigned user</h2>
+<ul>
+  <li>The <strong>owner</strong> is accountable for the asset. They decide its classification, approve access, and confirm the record once a year. Name one person. Where a team owns something, fill in <em>Owner group</em> as well as a named owner.</li>
+  <li>The <strong>custodian</strong> runs it day to day for the owner, for example the engineer who patches a server.</li>
+  <li>The <strong>assigned user</strong> is whoever has it now, such as the person carrying a laptop. Intune fills this in for managed devices when the primary user is already in the register.</li>
+</ul>
+{% call figure("The record header of an asset: the owner and owner group, the custodian, the assigned user and the classification, each set on the asset form.") %}
+<div class="mock__chrome"><i></i><i></i><i></i><span>Inventory, HW-0142</span></div>
+<div class="mock__body">
+  <div class="mock__side"><span>Home</span><span class="on">Inventory</span><span>Graph</span><span>Governance</span><span>Intelligence</span><span>Settings</span></div>
+  <div class="mock__main">
+    <div class="mock__row"><span class="mtag">HW-0142</span><span class="mtag">fin-lt-14</span><span class="mchip ok">In use</span></div>
+    <h3>Finance laptop 14</h3>
+    <div class="mock__facts">
+      <div><span>Owner</span><span>Priya Shah</span></div>
+      <div><span>Owner group</span><span>Finance</span></div>
+      <div><span>Custodian</span><span>Sam Okafor, service desk</span></div>
+      <div><span>Assigned user</span><span>Alex Morgan</span></div>
+      <div><span>Classification</span><span>Confidential</span></div>
+      <div><span>Confidentiality, integrity, availability</span><span>3 · 2 · 2</span></div>
+    </div>
+  </div>
+</div>
+{% endcall %}
+{% call callout("Keep No owner at zero", "warn") %}Assets with no owner show on <a href="/">Home</a> under Waiting on you as <em>No owner</em>. Auditors look for that number.{% endcall %}
+
+<h2>Confirming you still hold an asset</h2>
+<p>Owners confirm on <em>My items</em> that they still hold the assets they own. Each due asset has a <em>Confirm</em> button, and <em>Confirm all due</em> confirms everything that is due or due within 30 days in one go. Confirming sets the last confirmation to today and the next one to today plus the frequency.</p>
+<ul>
+  <li>The person named as the asset's owner may confirm it, and so may every member of the owning team; both are recorded as confirmations by the owner.</li>
+  <li>An editor or admin who is not an owner may confirm it too, recorded as confirmed by an editor, not the owner; the report shows these apart.</li>
+  <li>Nobody else may confirm, and an asset that is retired, disposed or lost is not confirmed at all.</li>
+</ul>
+<p>An asset belongs to a team when its <em>Owner group</em> field names the team, ignoring capitals and extra spaces; the asset form lists the team names to choose from. Teams are managed under <a href="/teams">Teams</a>.</p>
+<p>How often an asset is confirmed is its own <em>Confirm every (months)</em> if it has one, otherwise its category's, otherwise the organisation's default, which admins set under Settings, Ownership and check-out, Owner confirmation. Any frequency is 1 to 60 months; changing one moves the next due date of every confirmed asset on to its last confirmation plus the new frequency.</p>
+
+<h2>Automatic confirmations</h2>
+<p>Under Settings, Ownership and check-out, Owner confirmation, an organisation can tick <em>Count a recent connector sighting as confirmation</em>. When it is ticked, the register's daily check (02:50 in your organisation's time zone, after the connector syncs) confirms each due asset that a connector saw within that connector's <em>Counts as seen for</em> period. These are recorded as automatic, with the tool's name, and apart from people's confirmations; the report shows them separately. They never run over an asset that is not due.</p>
+
+<h2>The owner confirmations report</h2>
+<p><a href="/reports/confirmations">Governance, Owner confirmations</a> lists every active asset with an owner and whether its owner has confirmed it, with each asset's status (Confirmed, Due soon or Due) and its last confirmation: who, how and when. A summary per owner shows how many of its assets are due. It is meant for auditors as well as owners, and everyone at the Viewer level or above can read it. <em>Download CSV</em> gives the same rows as a file.</p>
+
+<h2>Importing people and teams</h2>
+<p>Admins can import people and team memberships under Settings, People and sign-in, People import, from Microsoft Entra ID or from a CSV file. The Entra app registration needs the Microsoft Graph application permission User.Read.All with admin consent; it can be the sign-in app registration if you add that permission. Guests and disabled accounts are skipped. Each Entra department becomes a team. New people are created at the Staff level with no password; nobody is deactivated and no existing person's role or email is changed. People who have left Entra are not changed by the import{% if entitled("identity") %}; see Leavers and joiners below{% endif %}. The CSV file has the columns <em>email</em>, <em>display_name</em>, <em>department</em> and <em>team</em>; one row per person per team, and it is checked and previewed before anything is written.</p>
+
+{% if entitled("identity") %}
+<h2>Leavers and joiners</h2>
+<p>Editors and admins see Inventory, Leavers: everyone who has left and the assets still in their name. A person counts as a leaver when their Microsoft Entra account is switched off, when it is no longer found in the Entra people import, or when their account in this register is deactivated, so the page also works without Entra.</p>
+<p>The Entra account state comes from the people import under Settings, People and sign-in, People import, with the same app registration and permission. People linked to an Entra account are marked "not found" when a complete import no longer lists them; people matched only by their email address are never marked "not found", because they may never have been in Entra.</p>
+<p>The page lists each leaver's active assets where they are the owner, custodian or assigned user, any device still checked out to them, and the teams they are in. Nothing changes on its own: nobody is deactivated, no assignment is cleared and check-out records are never touched. Edit each asset to give it a new owner or assigned user, record the return of checked-out devices, and remove the person from their teams. The asset's page also says when someone who has left holds it.</p>
+<p>People added in the last 30 days are listed under Joined, with how many assets are assigned to them, so you can see who may still need a device.</p>
+{% endif %}
+<p>The register also runs the import every day at 02:05 in your organisation's time zone, as well as when someone uses its button. One import runs at a time.</p>
+
+<h2>Licences from Microsoft 365</h2>
+<p>Editors and admins see the tenant's Microsoft 365 licences under Inventory, Licences: every product and who holds each one. It is a read-only view of who holds what, with no prices, counts or renewal dates. The licences come from the tenant the People import reads, with the same app registration.</p>
+<p>The Licences page also lists leavers who still hold a licence: people whose Microsoft Entra account is switched off or gone, or whose account in this register is deactivated. Licences assigned through a group count too, and the product page says which. Sign-in activity is not used.</p>
+<p>To import licences, add one Microsoft Graph application permission to the People import's app registration: LicenseAssignment.Read.All, for the products. User.Read.All, which the People import already has, shows who holds each licence. An admin must then grant admin consent again, because a new permission is not used until consent is granted. Organization.Read.All is no longer needed for licences. Import now on the Licences page reads them, and the register also reads them every day at 02:10 in your organisation's time zone.</p>
+{% if entitled("intelligence") %}<p>Email alert lists can include leavers who still hold a licence; see Email.</p>{% endif %}
+
+<h2>Classification</h2>
+<p>Use the classification levels configured for {{ branding.organisation_or_default }}. Admins manage the list under Settings, Classification, where they can add, rename, reorder, deactivate and delete levels to match the organisation's sensitivity labels; unless the installation has set its own, the list starts as Public, Internal, Confidential and Highly Confidential. Classify by the most sensitive information the asset holds or processes. A laptop that holds customer contracts is Confidential even though the laptop itself is ordinary.</p>
+
+<h2>Confidentiality, integrity and availability</h2>
+<p>Rate each from 1 (Low) to 4 (Critical) by the impact on {{ branding.organisation_or_default }} if it went wrong:</p>
+<ul>
+  <li>Confidentiality: the information is seen by someone who should not see it.</li>
+  <li>Integrity: the information is changed, corrupted or cannot be trusted.</li>
+  <li>Availability: nobody can use it when they need it.</li>
+</ul>
+<p><em>Criticality</em> is the overall rating and normally matches the highest of the three. It sets patching and recovery priority{% if entitled("intelligence") %}, and it becomes the impact level when assets are copied to Freshservice{% endif %}.</p>
+
+<h2>Personal data</h2>
+<p>Tick <em>Contains personal data</em> for anything holding information about identifiable people. Those assets need a lawful basis for processing and may need a DPIA, which Compliance manage in the GRC tool (ISO 27002 5.34).</p>
+
+{% if entitled("intelligence") %}
+<h2>Exploring relationships</h2>
+<p>Open <em>Explore relationships</em> on a person's page or on an asset's page to see what is connected to it. For a person that is the assets they own, look after or use, the contracts they own and the Microsoft 365 licences they hold. For an asset it is its owner, custodian and assigned user, the contracts that cover it, its links to other assets and the Azure subscription it is in. Every item shown is something you could open on its own page, so anything your access does not allow you to open is left out.</p>
+<p>Links run both ways. A link from one asset to another is shown from the asset that names it to the asset it names, and the explorer follows it in both directions, so you can see what depends on an asset as well as what it depends on. The list beside the drawing gives the same links in words, and it is the part to read with a keyboard or a screen reader.</p>
+<p>The steps control at the top of the page chooses how far out to look: two steps by default, and up to four. vCenter adds <em>Hosted on</em> links itself, from each virtual machine to the host it runs on, and keeps them up to date. Those links are marked as made by vCenter, they cannot be removed by hand, and they go when vCenter stops reporting them.</p>
+{% endif %}
+
+{% if entitled("intelligence") %}
+<h2>Tags and limited access</h2>
+<p>Tags come from a list that admins keep under Settings, Tags and limits. An asset gets a tag by hand, or from a rule. A rule is an asset list filter: it adds its tag to every asset the filter matches, it is checked again whenever assets change, and its tags cannot be removed by hand.</p>
+<p>An admin can limit a person or a team to some tags. A limited person then sees only the assets that carry one of those tags, everywhere: lists, record pages, reports, exports, search, the explorer and the API. Assets with no tags are hidden from them.</p>
+{% else %}
+<h2>Tags</h2>
+<p>Tags come from a list that admins keep under Settings, <a href="/admin/tags">Tags</a>. Tick the tags an asset carries on its own form, then filter the asset list by them.</p>
+{% endif %}
+{% if not entitled("intelligence") %}
+<h2>Owners of the register</h2>
+{% endif %}
+<p>An Owner is an Admin who always sees everything{% if entitled("intelligence") %} and can never be limited{% endif %}. Only an Owner can make or remove another Owner.</p>
+{% endblock %}

@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block title %}Print labels &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head("Print labels", "Each label has a QR code that opens the asset after sign-in, and the asset's tag." if has_address else "Each label has the asset's tag.") %}
+  <a class="btn secondary" href="/assets">Back to assets</a>
+{% endcall %}
+
+{% if dropped %}
+<p class="notice">{{ dropped }} record{{ '' if dropped == 1 else 's' }} you cannot see {{ 'was' if dropped == 1 else 'were' }} left out.</p>
+{% endif %}
+
+{% if not has_address %}
+<p class="notice">Labels are printed without a QR code until an Admin saves the register's address under Settings, Email and notifications.</p>
+{% endif %}
+
+<div class="label-designer">
+  <div>
+    {% if not has_selection %}
+    <div class="notice">
+      <p>Nothing is chosen. Tick records on the asset list and choose Print labels, or open an asset and print its label.</p>
+      <p><a href="/assets">Go to the asset list</a></p>
+    </div>
+    {% elif too_many %}
+    <div class="notice" role="status">
+      <p>More than {{ max_labels }} labels are chosen. Choose fewer records or a narrower filter. Nothing can be printed until then.</p>
+    </div>
+    {% elif count == 0 %}
+    <div class="notice" role="status">
+      <p>No records to print. The records chosen are not ones you can see.</p>
+    </div>
+    {% else %}
+    <p class="label-count" role="status">{{ count }} label{{ '' if count == 1 else 's' }}</p>
+    {% endif %}
+
+    <form method="get" action="/labels" class="form-stack" aria-labelledby="designer-title">
+      <h2 id="designer-title">Design the labels</h2>
+      {% for name, value in selection_pairs %}
+      <input type="hidden" name="{{ name }}" value="{{ value }}">
+      {% endfor %}
+
+      <div class="field">
+        <label for="f-preset">Label sheet or roll</label>
+        <select id="f-preset" name="preset">
+          {% for p in presets %}
+          <option value="{{ p.key }}"{% if p.key == preset_key %} selected{% endif %}>{{ p.name }}</option>
+          {% endfor %}
+        </select>
+        <ul class="label-presets">
+          {% for p in presets if p.note %}
+          <li>{{ p.name }}: {{ p.note }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+
+      {% if preset.sheet %}
+      <div class="field">
+        <label for="f-start">Start position</label>
+        <select id="f-start" name="start">
+          {% for i in range(1, preset.per_page + 1) %}
+          <option value="{{ i }}"{% if i == start %} selected{% endif %}>{{ i }}</option>
+          {% endfor %}
+        </select>
+        <p class="help">Start further down a part-used sheet. The labels fill from that position.</p>
+      </div>
+      {% endif %}
+
+      <fieldset>
+        <legend>Fields on the label</legend>
+        {% if preset.max_fields == 0 %}
+        <p class="help" id="fields-note">{{ preset.note }}</p>
+        {% else %}
+        <p class="help">{{ 'The tag and the QR code are' if has_address else 'The tag is' }} always printed. Tick the fields to add.</p>
+        {% endif %}
+        {% for key, label in field_labels %}
+        <label class="check"><input type="checkbox" name="fields" value="{{ key }}"{% if key in fields %} checked{% endif %}{% if preset.max_fields == 0 %} disabled aria-describedby="fields-note"{% endif %}> {{ label }}</label>
+        {% endfor %}
+      </fieldset>
+
+      <div class="form-actions">
+        <button type="submit" class="btn secondary">Update labels</button>
+      </div>
+    </form>
+  </div>
+
+  <div>
+    {% if can_print %}
+    <h2>Print</h2>
+    <p class="help">Print at actual size. Do not scale the PDF to fit the page, or the codes will not scan.</p>
+    <div class="label-actions">
+      <a class="btn secondary" href="{{ preview_href }}">Preview first sheet</a>
+      <p class="help">The preview shows the first sheet: {{ preview_count }} label{{ '' if preview_count == 1 else 's' }}.</p>
+    </div>
+    <form method="post" action="/labels.pdf" class="form-actions">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      {% for name, value in state_pairs %}
+      <input type="hidden" name="{{ name }}" value="{{ value }}">
+      {% endfor %}
+      <button type="submit" class="btn">Download PDF</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

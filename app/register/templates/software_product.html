@@ -1,0 +1,193 @@
+{% extends "base.html" %}
+{% from "_macros.html" import record_header, empty_note, form_errors, field_error, invalid with context %}
+{% from "_data_macros.html" import timestamp_cell with context %}
+{% from "_software_usage.html" import software_usage %}
+{% from "_header_more.html" import header_more %}
+{% block title %}{{ product.title }} · {{ branding.product_name }}{% endblock %}
+{% block crumb_tail %}<li class="path__step path__record path__step--last"><span aria-current="page">{{ product.title }}</span></li>{% endblock %}
+{% block content %}
+{% call record_header(product.title, kind=kinds[product.kind]) %}
+  {% call header_more("software-product-more", product.title) %}
+  <p class="more-menu__group">Go to</p>
+  <a class="more-menu__item" href="{{ url(page=params.get('page')) }}">Back to {{ 'unapproved software' if report else 'software' }}</a>
+  {% if profile and can("suppliers") %}<a class="more-menu__item" href="{{ profile }}">Review {{ 'operator' if delivery == 'saas' else 'publisher' }}</a>{% endif %}
+  {% if product.rows and can("suppliers") and entitled("intelligence") %}<a class="more-menu__item" href="{{ impact(product.key) }}">View impact</a>{% endif %}
+  {% endcall %}
+{% endcall %}
+<p>{{ product.publisher }} · {{ policy.CONTEXTS[params.context] }} · {{ policy.DELIVERIES[delivery] }}</p>
+{% set shown, tone = decision_of(product) %}
+<p><strong>{{ shown }}</strong>{% if shown != "No decision" %} · {{ product.explanation }}{% endif %}
+{% if product.new %}<span class="badge info">New since approval</span>{% endif %}</p>
+{% set label_ai = {"none": "None", "feature": "AI feature", "service": "AI service"} %}
+<section class="card sw-decision" id="decision">
+  <h2>Decision</h2>
+  {% if decision_open %}
+  {{ form_errors(decision_errors, ids={'decision': 'decision-choice', 'next_review': 'decision-review', 'personal_data': 'decision-pd', 'ai_use': 'decision-ai', 'notes': 'decision-notes'}) }}
+  <form method="post" action="/software/{{ product.key }}/decision?company_id={{ scope.company }}&amp;context={{ params.context }}&amp;delivery={{ delivery }}&amp;comparison_at={{ params.comparison_at }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-grid">
+      <div class="col-3">
+        <label for="decision-choice">Decision</label>
+        <select id="decision-choice" name="decision"{{ invalid(decision_errors, 'decision') }}>
+          <option value="approved"{% if decision_values.decision == 'approved' %} selected{% endif %}>Approved</option>
+          <option value="denied"{% if decision_values.decision == 'denied' %} selected{% endif %}>Not approved</option>
+        </select>
+        {{ field_error(decision_errors, 'decision') }}
+      </div>
+      <div class="col-3">
+        <label for="decision-review">Next review</label>
+        <input type="date" id="decision-review" name="next_review" value="{{ decision_values.next_review }}"{{ invalid(decision_errors, 'next_review') }}>
+        {{ field_error(decision_errors, 'next_review') }}
+        <div class="help">Defaults to a year from today. Leave empty for no review date.</div>
+      </div>
+      <div class="col-3">
+        <label for="decision-pd">Personal data</label>
+        <select id="decision-pd" name="personal_data"{{ invalid(decision_errors, 'personal_data') }}>
+          <option value="">Not assessed</option>
+          <option value="yes"{% if decision_values.personal_data == 'yes' %} selected{% endif %}>Yes</option>
+          <option value="no"{% if decision_values.personal_data == 'no' %} selected{% endif %}>No</option>
+        </select>
+        {{ field_error(decision_errors, 'personal_data') }}
+      </div>
+      <div class="col-3">
+        <label for="decision-ai">AI use</label>
+        <select id="decision-ai" name="ai_use"{{ invalid(decision_errors, 'ai_use') }}>
+          <option value="">Not assessed</option>
+          {% for key, text in label_ai.items() %}<option value="{{ key }}"{% if decision_values.ai_use == key %} selected{% endif %}>{{ text }}</option>{% endfor %}
+        </select>
+        {{ field_error(decision_errors, 'ai_use') }}
+      </div>
+      <div class="wide">
+        <label for="decision-notes">Notes</label>
+        <textarea id="decision-notes" name="notes" rows="3" maxlength="2000"{{ invalid(decision_errors, 'notes') }}>{{ decision_values.notes }}</textarea>
+        {{ field_error(decision_errors, 'notes') }}
+      </div>
+    </div>
+    <button type="submit" class="btn">Save decision</button>
+  </form>
+  {% else %}
+  <dl class="facts">
+    <dt>Decision</dt><dd><span class="badge {{ tone }}">{{ shown }}</span></dd>
+    {% if decision %}
+    <dt>Next review</dt><dd>{% set due = review_of(product) %}{% if due %}{{ decision.next_review.day }} {{ decision.next_review.strftime('%b %Y') }}{% if due[1] %} <span class="badge {{ due[1] }}">{{ due[0] }}</span>{% endif %}{% else %}Not set{% endif %}</dd>
+    <dt>Personal data</dt><dd>{{ {'yes': 'Yes', 'no': 'No'}.get(decision.personal_data, 'Not assessed') }}</dd>
+    <dt>AI use</dt><dd>{{ label_ai.get(decision.ai_use, 'Not assessed') }}</dd>
+    {% if decision.notes %}<dt>Notes</dt><dd class="notes-text">{{ decision.notes }}</dd>{% endif %}
+    {% if decision.decided_by %}<dt>Decided by</dt><dd>{{ decision.decided_by }}{% if decision.decided_at %} · {{ decision.decided_at.day ~ ' ' ~ decision.decided_at.strftime('%b %Y') }}{% endif %}</dd>{% endif %}
+    {% else %}
+    <dt>Recorded decision</dt><dd>None yet</dd>
+    {% endif %}
+  </dl>
+  {% endif %}
+</section>
+{% if module_on("software_requests") and can("requests") and product.requests %}
+<p>Original decisions {% for id in product.requests %}<a href="/requests/{{ id }}">Request {{ id }}</a> {% endfor %}</p>
+{% endif %}
+{% if activity.rows %}{{ software_usage(activity) }}{% else %}
+<section class="card sw-usage" aria-labelledby="sw-usage-title">
+  <h2 id="sw-usage-title">Software activity</h2>
+  <p class="empty-note"><span class="badge muted">Usage unknown</span> No measured software activity has been recorded for this product.</p>
+</section>
+{% endif %}
+<section class="card">
+  <h2>{{ "Linked assets" if delivery == "saas" else "Devices" }} ({{ total }})</h2>
+  {% if controls %}{% from "_macros.html" import list_controls with context %}{{ list_controls(controls) }}
+  {% else %}
+  <form method="get" action="{{ path }}">
+    {% for name, value in params.items() if name not in ('search','device_page') %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+    <div class="form-grid">
+      <div><label for="search">Device tag or hostname</label><input type="search" id="search" name="search" value="{{ params.get('search','') }}"></div>
+    </div>
+    <div class="form-actions"><button type="submit" class="btn secondary">Search devices</button>
+      {% if params.get('search') %}<a href="{{ url(path, page=params.get('page')) }}">Clear search</a>{% endif %}
+    </div>
+  </form>
+  {% endif %}
+  {% if devices %}
+  <p class="help">Each device appears once. Observation and import times are in UTC.</p>
+  <div class="table-wrap">
+    <table>
+      {% set selected = controls.selected if controls else labels %}
+      <thead><tr>{% for k in selected %}<th scope="col">{{ labels[k] }}</th>{% endfor %}</tr></thead>
+      {% for id, evidence in devices %}
+      <tbody data-asset-id="{{ id }}">
+        {% for r in evidence %}
+        <tr>
+          {% set first = loop.first %}
+          {% for k in selected %}
+          {% if k == "device" %}{% if first %}<th scope="rowgroup" rowspan="{{ evidence|length }}"><div><a href="/assets/{{ id }}">{{ r.tag }}</a>
+          {% if r.hostname %}<br>{{ r.hostname }}{% endif %}{% if r.assigned %}<br>{{ r.assigned }}{% endif %}
+          <br><a href="/software?company_id={{ scope.company }}&amp;asset_id={{ id }}&amp;delivery={{ delivery }}&amp;context={{ params.context }}&amp;comparison_at={{ params.comparison_at }}" aria-label="All software on this device, {{ r.tag }}">All software on this device</a></div></th>{% endif %}{% endif %}
+          {% if k == "darktrace_last_seen" %}<td>{{ dates.get(id, {}).get("darktrace") or "No visible observation" }}</td>{% endif %}
+          {% if k == "source" %}<td>{{ r.source }}</td>{% endif %}
+          {% if k == "version" %}<td>{% if r.detail is defined %}{{ cloud.EVIDENCE[r.detail.kind] }}{% elif can("suppliers") and entitled("intelligence") %}<a href="{{ impact(product.key, r) }}">{{ r.version or 'Unknown version' }}</a>{% else %}{{ r.version or 'Unknown version' }}{% endif %}</td>{% endif %}
+          {% if k == "observed" %}<td>{{ timestamp_cell(r.observed) }}</td>{% endif %}
+          {% if k == "imported" %}<td>{{ timestamp_cell(r.imported) }}</td>{% endif %}
+          {% if k == "freshness" %}<td>{{ states[r.state] }}</td>{% endif %}
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+      {% endfor %}
+    </table>
+  </div>
+  {% else %}{{ empty_note("No current devices match this view.") }}{% endif %}
+  {% if index > 1 %}<a rel="prev" href="{{ url(path, device_page=index-1, page=params.get('page'), search=params.get('search')) }}">Previous devices</a>{% endif %}
+  {% if more %}<a rel="next" href="{{ url(path, device_page=index+1, page=params.get('page'), search=params.get('search')) }}">Next devices</a>{% endif %}
+</section>
+{% if can_link or linked %}
+<section class="card" id="applications">
+  <h2>Business apps</h2>
+  {% if application_error %}{{ form_errors([application_error]) }}{% endif %}
+  <p class="panel-purpose">A link records a dependency. It leaves the software decision and purchasing contracts unchanged.</p>
+  {% for app in apps if app.id in linked %}
+  <p><a href="/business-apps/{{ app.id }}">{{ app.name }}</a></p>
+  {% if can_link %}
+  <form method="post" action="{{ path }}/applications">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="company_id" value="{{ scope.company }}">
+    <input type="hidden" name="context" value="{{ params.context }}">
+    <input type="hidden" name="delivery" value="{{ delivery }}">
+    <input type="hidden" name="application_id" value="{{ app.id }}">
+    <input type="hidden" name="action" value="unlink">
+    <label class="check"><input type="checkbox" name="confirm" required value="yes"> Remove the link to {{ app.name }}</label>
+    <button type="submit" class="btn secondary">Unlink</button>
+  </form>
+  {% endif %}
+  {% endfor %}
+  {% if can_link %}
+  {% for app in apps if app.name|lower in product.title|lower or product.title|lower in app.name|lower %}
+  <p>Possible duplicate · <a href="/business-apps/{{ app.id }}">{{ app.name }}</a></p>
+  {% endfor %}
+  {% for action, label in [('link','Link existing'), ('create','Create business application')] if (action == 'link' and apps) or (action == 'create' and owners) %}
+  <details>
+    <summary>{{ label }}</summary>
+    <form method="post" action="{{ path }}/applications">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="company_id" value="{{ scope.company }}">
+      <input type="hidden" name="context" value="{{ params.context }}">
+      <input type="hidden" name="delivery" value="{{ delivery }}">
+      <input type="hidden" name="action" value="{{ action }}">
+      <div class="form-grid">
+        {% if action == 'create' %}
+        <div><label for="app-name">Application name</label><input type="text" id="app-name" name="name" value="{{ product.title }}" maxlength="200" required></div>
+        <div><label for="owner-id">Owner</label><select id="owner-id" name="owner_id" required>
+          <option value="">Choose an owner</option>
+          {% for owner in owners %}<option value="{{ owner.id }}">{{ owner.display_name }}</option>{% endfor %}
+        </select></div>
+        {% else %}
+        <div><label for="app-id">Business application with an owner</label><select id="app-id" name="application_id" required>
+          <option value="">Choose an application</option>
+          {% for app in apps if app.owner_id and app.id not in linked %}<option value="{{ app.id }}">{{ app.name }}</option>{% endfor %}
+        </select></div>
+        {% endif %}
+      </div>
+      <label class="check"><input type="checkbox" name="confirm" required value="yes"> Confirm the owner and product relationship</label>
+      <div class="form-actions"><button type="submit" class="btn">{{ label }}</button></div>
+    </form>
+  </details>
+  {% endfor %}
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

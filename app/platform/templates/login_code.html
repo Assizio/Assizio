@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ branding.product_name }}</title>
+  <script src="{{ static_url('js/theme.js') }}"></script>
+  <link rel="stylesheet" href="{{ static_url('css/app.css') }}">
+  <link rel="stylesheet" href="{{ branding.css_url }}">
+  {% include "_head_icons.html" %}
+  <script src="{{ static_url('js/app.js') }}" defer></script>
+</head>
+<body>
+{% from "_macros.html" import form_errors, field_error, invalid %}
+{% set errors = [error] if error else [] %}
+<div class="login">
+  <div class="panel" role="main">
+    <div class="login__brand">
+      {% if branding.logo_light_url %}
+      <img src="{{ branding.logo_light_url }}" alt="{{ branding.organisation_name or branding.product_name }}">
+      {%- else %}
+      <div class="login__lockup"><img class="brand__lockup brand__lockup--light" src="/static/brand/assizio-lockup-light.svg" alt="{{ branding.product_name }}"><img class="brand__lockup brand__lockup--dark" src="/static/brand/assizio-lockup-dark.svg" alt="{{ branding.product_name }}"></div>
+      {% endif %}
+    </div>
+    <h1>Enter your code</h1>
+    <p class="login-purpose">Step 2 of 2. Your password was accepted.</p>
+    {% if flash %}
+    <div class="flash">{{ flash }}</div>
+    {% endif %}
+    {# A one-field form: an error about the code shows once, under the field; the summary is for errors about
+       the whole form (the throttle). #}
+    {{ form_errors(errors | rejectattr("field") | list, lead=False) }}
+    <p>Open your authenticator app and enter the 6-digit code it shows for {{ email }}. If you have lost your phone, enter one of your recovery codes instead.</p>
+    <form method="post" action="/login/code" class="form-grid">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div>
+        <label for="code">Code</label>
+        <input type="text" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="20" required autofocus class="code-input"{{ invalid(errors, "code") }}>
+        {{ field_error(errors, "code") }}
+      </div>
+      <div class="login__submit">
+        <button type="submit" class="btn">Continue</button>
+      </div>
+    </form>
+    <form method="post" action="/logout" class="login__cancel">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="btn secondary">Cancel and sign out</button>
+    </form>
+  </div>
+</div>
+</body>
+</html>

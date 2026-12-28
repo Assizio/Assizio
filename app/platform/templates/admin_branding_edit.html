@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
+{% block title %}Change branding &middot; {{ branding.product_name }}{% endblock %}
+{% block crumb_tail %}<li class="path__step path__step--last"><span aria-current="page">Change branding</span></li>{% endblock %}
+{% block content %}
+{# DDR-017: the branding edit page. One form (name, message, accent colour, logos), Save changes and Cancel at its end. #}
+{{ page_head("Change branding", purpose="Your organisation's name, logo, accent colour and sign-in message. The product itself stays Assizio.") }}
+
+{{ form_errors(errors, lead="The settings were not saved.") }}
+
+<form method="post" action="/admin/branding" enctype="multipart/form-data">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+  <fieldset id="branding-organisation-fields">
+    <legend>Organisation</legend>
+    <div class="form-grid">
+      <div>
+        <label for="organisation_name">Organisation name</label>
+        <input type="text" id="organisation_name" name="organisation_name" value="{{ values.get('organisation_name', '') }}" maxlength="100"{{ invalid(errors, "organisation_name") }}>
+        {{ field_error(errors, "organisation_name") }}
+        <div class="help">Shown in emails and reports, and read out by screen readers as the alternative text of your logos. Optional, up to 100 characters.</div>
+      </div>
+      <div class="wide">
+        <label for="login_message">Sign-in page message</label>
+        <textarea id="login_message" name="login_message" rows="3" maxlength="500"{{ invalid(errors, "login_message") }}>{{ values.get('login_message', '') }}</textarea>
+        {{ field_error(errors, "login_message") }}
+        <div class="help">Shown above the sign-in form. Line breaks are kept. Optional, up to 500 characters.</div>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset id="branding-accent-fields">
+    <legend>Accent colour</legend>
+    <div class="form-grid">
+      <div>
+        <label for="primary">Primary</label>
+        <div class="branding-colour">
+          <input type="text" id="primary" name="primary" value="{{ values.get('primary', '') }}" pattern="#[0-9a-fA-F]{6}" maxlength="7" required data-colour-pair="primary_picker"{{ invalid(errors, "primary") }}>
+          <input type="color" id="primary_picker" name="primary_picker" value="{{ values.get('primary', '') }}" data-colour-pair="primary" aria-label="Pick the primary colour">
+        </div>
+        {{ field_error(errors, "primary") }}
+        <div class="help">Hex, such as #6a48b9. The accent: buttons, links, the current page in the navigation and the focus outline. Every accent shade is worked out from it. White text sits on this colour, so it needs 4.5:1 against white.</div>
+      </div>
+    </div>
+    <p class="help">Status colours (problem, warning, healthy, information, idle) are fixed and cannot be branded: they carry meaning and must not change between pages. Type the hex value in the text box or use the colour picker: the colour picker needs JavaScript, the text box does not.</p>
+    <div class="brand-live-wrap" data-brand-live hidden>
+      <div class="brand-live">
+        <div class="brand-live__theme" data-brand-theme="light">
+          <h3>Light theme</h3>
+          <div class="brand-live__row">
+            <span class="btn small">Primary button</span>
+            <a href="#primary">Link</a>
+            <span class="branding-nav-sample">Current page</span>
+            <span class="brand-live__tint">Selected</span>
+          </div>
+        </div>
+        <div class="brand-live__theme is-dark" data-brand-theme="dark">
+          <h3>Dark theme</h3>
+          <div class="brand-live__row">
+            <span class="btn small">Primary button</span>
+            <a href="#primary">Link</a>
+            <span class="branding-nav-sample">Current page</span>
+            <span class="brand-live__tint">Selected</span>
+          </div>
+        </div>
+      </div>
+      <p class="brand-live__note" data-brand-note aria-live="polite"></p>
+    </div>
+  </fieldset>
+
+  <fieldset id="branding-files-fields">
+    <legend>Logos and favicon</legend>
+    <div class="branding-files">
+      <div class="upload">
+        <label for="logo_light">Logo for light backgrounds: sign-in page and light sidebar</label>
+        {% if branding.logo_light_url %}
+        <div class="logo-box light"><img src="{{ branding.logo_light_url }}" alt="Current logo for light backgrounds"></div>
+        {% endif %}
+        <input type="file" id="logo_light" name="logo_light" accept=".png,.webp,.svg,image/png,image/webp,image/svg+xml"{{ invalid(errors, "logo_light") }}>
+        {{ field_error(errors, "logo_light") }}
+        {% if branding.logo_light_url %}
+        <div class="branding-remove"><input type="checkbox" id="remove_logo_light" name="remove_logo_light" value="yes"> <label for="remove_logo_light">Remove</label></div>
+        {% endif %}
+        <div class="help">PNG, WebP or SVG, up to 512 KB. Shown on the sign-in panel and in the sidebar in the light theme. Uploading replaces the current file; leave the box empty to keep it.</div>
+      </div>
+      <div class="upload">
+        <label for="logo_dark">Logo for dark backgrounds: dark sidebar</label>
+        {% if branding.logo_dark_url %}
+        <div class="logo-box dark"><img src="{{ branding.logo_dark_url }}" alt="Current logo for dark backgrounds"></div>
+        {% endif %}
+        <input type="file" id="logo_dark" name="logo_dark" accept=".png,.webp,.svg,image/png,image/webp,image/svg+xml"{{ invalid(errors, "logo_dark") }}>
+        {{ field_error(errors, "logo_dark") }}
+        {% if branding.logo_dark_url %}
+        <div class="branding-remove"><input type="checkbox" id="remove_logo_dark" name="remove_logo_dark" value="yes"> <label for="remove_logo_dark">Remove</label></div>
+        {% endif %}
+        <div class="help">PNG, WebP or SVG, up to 512 KB. Shown in the sidebar in the dark theme: use white or pale artwork. Leave the box empty to keep the current file.</div>
+      </div>
+      <div class="upload">
+        <label for="favicon">Favicon</label>
+        {% if branding.favicon_url %}
+        <div class="logo-box light"><img src="{{ branding.favicon_url }}" alt="Current favicon"></div>
+        {% endif %}
+        <input type="file" id="favicon" name="favicon" accept=".png,.webp,.svg,image/png,image/webp,image/svg+xml"{{ invalid(errors, "favicon") }}>
+        {{ field_error(errors, "favicon") }}
+        {% if branding.favicon_url %}
+        <div class="branding-remove"><input type="checkbox" id="remove_favicon" name="remove_favicon" value="yes"> <label for="remove_favicon">Remove</label></div>
+        {% endif %}
+        <div class="help">PNG, WebP or SVG, up to 128 KB. The tab icon. Leave the box empty to keep the current file.</div>
+      </div>
+    </div>
+    <p class="help">SVG files are served sandboxed: a script inside one cannot reach the application.</p>
+  </fieldset>
+
+  <p class="settings-save">
+    <button type="submit" class="btn">Save changes</button>
+    <a class="btn secondary" href="/admin/branding">Cancel</a>
+  </p>
+</form>
+{% endblock %}
+{% block scripts %}
+<script src="{{ static_url('js/branding-form.js') }}" defer></script>
+{% endblock %}

@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, list_controls, filter_builder, empty_state, edit_link, no_matches with context %}
+{% from "_list_card.html" import card_cells %}
+{% from "_header_more.html" import header_more with context %}
+{% block title %}Software requests &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% set decision_tones = {"approved": "ok", "approved_conditions": "warn", "denied": "muted", "withdrawn": "muted"} %}
+{% call page_head("Software requests", "Requests are raised and reviewed in your service desk. Record each decision here so approved software traces back to its approval.", tip_key="page_requests") %}
+    {% if can("requests", "edit") %}
+    <a class="btn" href="/requests/new">Record a decision</a>
+    {% endif %}
+  {% endcall %}
+
+{{ list_controls(controls) }}
+<details data-legacy-controls{% if request.query_params.get("fb") or (builder and builder.chips) %} open{% endif %}>
+  <summary>Existing filters</summary>
+{{ filter_builder(builder, total, "request", "requests", q=q, placeholder="Application, ticket or requester email") }}
+</details>
+
+{% if requests %}
+<div class="table-wrap" data-quick-views="requests">
+  <table class="list is-cards">
+    <thead>
+      <tr>
+        {% for column in (controls.selected if controls else ['application_name', 'fs_ticket', 'application_type', 'decision', 'decision_date', 'reviews', 'asset']) %}
+          {% if column == "application_name" %}
+            <th scope="col">Application</th>
+          {% elif column == "fs_ticket" %}
+            <th scope="col">Ticket</th>
+          {% elif column == "application_type" %}
+            <th scope="col">Type</th>
+          {% elif column == "decision" %}
+            <th scope="col">Decision</th>
+          {% elif column == "decision_date" %}
+            <th scope="col">Decision date</th>
+          {% elif column == "reviews" %}
+            <th scope="col">Reviews</th>
+          {% elif column == "asset" %}
+            <th scope="col">Asset</th>
+          {% endif %}
+        {% endfor %}
+        <th scope="col">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for req in requests %}
+      {% set complete = req.reviews | selectattr("outcome", "in", ("approved", "approved_conditions", "not_required")) | list | length %}
+      <tr>
+        {% for column in (controls.selected if controls else ['application_name', 'fs_ticket', 'application_type', 'decision', 'decision_date', 'reviews', 'asset']) %}
+          {% if column == "application_name" %}
+            <td class="c-title" data-card="title"><a href="/requests/{{ req.id }}">{{ req.application_name }}</a></td>
+          {% elif column == "fs_ticket" %}
+            <td>
+          {% if req.fs_url %}
+          <a href="{{ req.fs_url }}" rel="noopener">{{ req.fs_ticket or '#' ~ req.id }}</a>
+          {% else %}
+          {{ req.fs_ticket or '#' ~ req.id }}
+          {% endif %}
+        </td>
+          {% elif column == "application_type" %}
+            <td>{{ APPLICATION_TYPES.get(req.application_type, 'Not set') if req.application_type else 'Not set' }}</td>
+          {% elif column == "decision" %}
+            <td><span class="badge {{ decision_tones.get(req.decision, 'muted') }}">{{ REQUEST_DECISIONS.get(req.decision, req.decision) }}</span></td>
+          {% elif column == "decision_date" %}
+            <td>{{ req.decision_date | date_dense or 'Not set' }}</td>
+          {% elif column == "reviews" %}
+            <td>{{ complete }} of {{ REVIEW_STAGES | length }} approved</td>
+          {% elif column == "asset" %}
+            <td>
+          {% if req.asset_id %}
+          <a class="tag" href="/assets/{{ req.asset.id }}">{{ req.asset.asset_tag }}</a>
+          {% else %}
+          None
+          {% endif %}
+        </td>
+          {% endif %}
+        {% endfor %}
+        {#- DDR-018: on a phone the chip is the decision; the facts are the ticket, the decision date and the reviews. -#}
+        {% set decision_chip %}<span class="badge {{ decision_tones.get(req.decision, 'muted') }}">{{ REQUEST_DECISIONS.get(req.decision, req.decision) }}</span>{% endset %}
+        {% set ticket = req.fs_ticket or ('#' ~ req.id) %}
+        {{ card_cells(sub="Ticket " ~ ticket, lines=[[APPLICATION_TYPES.get(req.application_type) if req.application_type else None, ("Decided " ~ (req.decision_date | date)) if req.decision_date else None], [complete ~ " of " ~ (REVIEW_STAGES | length) ~ " reviews approved", ("Asset " ~ req.asset.asset_tag) if req.asset_id else None]], chip=decision_chip | trim) }}
+        <td data-card="actions">
+          <div class="row-actions">
+          {% if can("requests", "edit") %}
+          {{ edit_link('/requests/' ~ req.id ~ '/edit', req.application_name) }}
+          {% endif %}
+          </div>
+          {% if can("requests", "edit") %}
+          {% call header_more("request-more-" ~ req.id, req.application_name) %}
+            <a class="more-menu__item" href="/requests/{{ req.id }}/edit">Edit</a>
+          {%- endcall %}
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if pages > 1 %}
+<div class="pager">
+  {% if prev_url %}
+  <a class="btn secondary" href="{{ prev_url }}">Previous</a>
+  {% endif %}
+  <span>Page {{ page }} of {{ pages }} ({{ total }} requests)</span>
+  {% if next_url %}
+  <a class="btn secondary" href="{{ next_url }}">Next</a>
+  {% endif %}
+</div>
+{% endif %}
+{% elif builder.filtered or controls.expr %}
+{{ no_matches("requests", q, controls.all_url) }}
+{% elif can("requests", "edit") %}
+{{ empty_state("No software requests recorded", "Record the first decision once your service desk has approved or denied a request.", action_href="/requests/new", action_label="Record a decision") }}
+{% else %}
+{{ empty_state("No software requests recorded", "Decisions appear here once an editor records them.") }}
+{% endif %}
+{% endblock %}

@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
+{% block title %}Change email settings &middot; {{ branding.product_name }}{% endblock %}
+{% block crumb_tail %}<li class="path__step path__step--last"><span aria-current="page">Change email settings</span></li>{% endblock %}
+{% block content %}
+{# DDR-017: the email settings' edit page. One form, Save changes and Cancel at its end. The SMTP and Microsoft 365
+   groups say which method they belong to; with script, method.js hides the group for the method not chosen. #}
+{{ page_head("Change email settings", purpose="How the register sends email and who it comes from.") }}
+
+{{ form_errors(errors, lead="The settings were not saved.") }}
+
+<form method="post" action="/admin/email" data-method-form>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+  <fieldset id="transport" tabindex="-1"{{ invalid(errors, "transport") }}>
+    <legend>How to send</legend>
+    {{ field_error(errors, "transport") }}
+    <div class="form-grid">
+      {% for key in transports %}
+      <div>
+        <input type="radio" id="transport-{{ key }}" name="transport" value="{{ key }}" {% if values.get('transport') == key %}checked{% endif %}>
+        <label for="transport-{{ key }}">{{ transport_labels.get(key) }}</label>
+      </div>
+      {% endfor %}
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Sender</legend>
+    {% if 'managed' in transports %}
+    <p class="form-purpose">The sender and connection settings below apply only to your organisation's own mail service.</p>
+    {% endif %}
+    <div class="form-grid">
+      <div>
+        <label for="from_address">Address to send from</label>
+        <input type="text" id="from_address" name="from_address" value="{{ values.get('from_address', '') }}" maxlength="254"{{ invalid(errors, "from_address") }}>
+        {{ field_error(errors, "from_address") }}
+        <div class="help">With Microsoft 365 this is the mailbox the register sends as.</div>
+      </div>
+      <div>
+        <label for="from_name">Sender name</label>
+        <input type="text" id="from_name" name="from_name" value="{{ values.get('from_name', '') }}" maxlength="100"{{ invalid(errors, "from_name") }}>
+        {{ field_error(errors, "from_name") }}
+        <div class="help">Shown with mail server (SMTP) sending. Microsoft 365 shows the mailbox's own name.</div>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset{% if "smtp" not in invalid_methods %} data-method="smtp"{% endif %}>
+    <legend>Used only with a mail server (SMTP)</legend>
+    <div class="form-grid">
+      <div>
+        <label for="smtp_host">Mail server</label>
+        <input type="text" id="smtp_host" name="smtp_host" value="{{ values.get('smtp_host', '') }}" maxlength="253"{{ invalid(errors, "smtp_host") }}>
+        {{ field_error(errors, "smtp_host") }}
+        <div class="help">The host name or IP address of the server, without https:// or a port.</div>
+      </div>
+      <div>
+        <label for="smtp_port">Port</label>
+        <input type="number" id="smtp_port" name="smtp_port" value="{{ values.get('smtp_port', '') }}" min="1" max="65535"{{ invalid(errors, "smtp_port") }}>
+        {{ field_error(errors, "smtp_port") }}
+        <div class="help">Leave blank for the usual port for the security setting.</div>
+      </div>
+      <div>
+        <label for="smtp_security">Connection security</label>
+        <select id="smtp_security" name="smtp_security"{{ invalid(errors, "smtp_security") }}>
+          {% for key in securities %}
+          <option value="{{ key }}" {% if values.get('smtp_security') == key %}selected{% endif %}>{{ security_labels.get(key) }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, "smtp_security") }}
+      </div>
+      <div>
+        <label for="smtp_username">User name</label>
+        <input type="text" id="smtp_username" name="smtp_username" value="{{ values.get('smtp_username', '') }}" maxlength="254"{{ invalid(errors, "smtp_username") }}>
+        {{ field_error(errors, "smtp_username") }}
+        <div class="help">Leave blank for a relay that does not ask for a sign-in.</div>
+      </div>
+      <div>
+        <label for="smtp_password">Password</label>
+        <input type="password" id="smtp_password" name="smtp_password" autocomplete="new-password" maxlength="512"{{ invalid(errors, "smtp_password") }}>
+        {{ field_error(errors, "smtp_password") }}
+        <div class="help">{% if config.has_smtp_password %}A password is stored. Leave blank to keep it.{% else %}The password is encrypted with the server key and is never shown again.{% endif %}</div>
+      </div>
+      {% if config.has_smtp_password %}
+      <div>
+        <input type="checkbox" id="clear_smtp_password" name="clear_smtp_password" value="on" {% if values.get('clear_smtp_password') %}checked{% endif %}>
+        <label for="clear_smtp_password">Remove the stored password</label>
+      </div>
+      {% endif %}
+    </div>
+  </fieldset>
+
+  <fieldset{% if "graph" not in invalid_methods %} data-method="graph"{% endif %}>
+    <legend>Used only with Microsoft 365 (Microsoft Graph)</legend>
+    <div class="form-grid">
+      <div>
+        <label for="graph_tenant_id">Directory (tenant) ID</label>
+        <input type="text" id="graph_tenant_id" name="graph_tenant_id" value="{{ values.get('graph_tenant_id', '') }}" maxlength="80"{{ invalid(errors, "graph_tenant_id") }}>
+        {{ field_error(errors, "graph_tenant_id") }}
+        <div class="help">The organisation's tenant, such as 00000000-0000-0000-0000-000000000000.</div>
+      </div>
+      <div>
+        <label for="graph_client_id">Application (client) ID</label>
+        <input type="text" id="graph_client_id" name="graph_client_id" value="{{ values.get('graph_client_id', '') }}" maxlength="80"{{ invalid(errors, "graph_client_id") }}>
+        {{ field_error(errors, "graph_client_id") }}
+        <div class="help">The application (client) ID of the app registration.</div>
+      </div>
+      <div>
+        <label for="graph_client_secret">Client secret</label>
+        <input type="password" id="graph_client_secret" name="graph_client_secret" autocomplete="new-password" maxlength="512"{{ invalid(errors, "graph_client_secret") }}>
+        {{ field_error(errors, "graph_client_secret") }}
+        <div class="help">{% if config.has_graph_secret %}A client secret is stored. Leave blank to keep it.{% else %}The secret is encrypted with the server key and is never shown again.{% endif %}</div>
+      </div>
+    </div>
+  </fieldset>
+
+  <p class="settings-save">
+    <button type="submit" class="btn">Save changes</button>
+    <a class="btn secondary" href="/admin/email">Cancel</a>
+  </p>
+</form>
+{% endblock %}
+{% block scripts %}<script src="{{ static_url('js/method-fields.js') }}" defer></script>{% endblock %}

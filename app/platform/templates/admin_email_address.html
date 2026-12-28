@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
+{% block title %}Change the register address &middot; {{ branding.product_name }}{% endblock %}
+{% block crumb_tail %}<li class="path__step path__step--last"><span aria-current="page">Register address</span></li>{% endblock %}
+{% block content %}
+{{ page_head("Change the register address", purpose="The public address people use to reach the register.") }}
+{{ form_errors(register_address_errors, lead="The address was not saved.") }}
+<form method="post" action="/admin/email/register-address">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <p class="form-purpose">Every link the register sends starts from it: invitations, password resets{% if entitled("intelligence") %}, email alerts, coverage gap alerts{% endif %} and notifications. Leave it blank to clear it.</p>
+  <div class="form-grid">
+    <div>
+      <label for="register_address">The register's address</label>
+      <input type="text" id="register_address" name="register_address" value="{{ register_address_value }}" maxlength="200"{{ invalid(register_address_errors, "register_address") }}>
+      {{ field_error(register_address_errors, "register_address") }}
+      <div class="help">Such as https://assets.example.org.{% if https_only %} It must start with https://.{% endif %}</div>
+    </div>
+  </div>
+  <p class="settings-save">
+    <button type="submit" class="btn">Save changes</button>
+    <a class="btn secondary" href="/admin/email">Cancel</a>
+  </p>
+</form>
+{% endblock %}

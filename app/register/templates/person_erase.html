@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
+{% block title %}Erase {{ person.display_name }} &middot; {{ branding.product_name }}{% endblock %}
+{% block crumb_tail %}<li class="path__step path__record path__step--last"><span aria-current="page">Erase {{ person.display_name }}</span></li>{% endblock %}
+{% block content %}
+{% call page_head("Erase " ~ person.display_name, "Replace this person's name, email address and other identifying details with a token.") %}
+    <a class="btn secondary" href="/people/{{ person.id }}">Cancel</a>
+  {% endcall %}
+
+{{ form_errors(errors) }}
+
+<div class="callout callout--warn">
+  <p><strong>This cannot be undone.</strong> Once erased, {{ person.display_name }} cannot be recognised again from this register.</p>
+</div>
+
+<div class="card">
+  <h2>What will happen</h2>
+  <ul>
+    <li>Their name and email address are replaced, everywhere the register holds them, by "Erased person" and a random reference. The same reference is used on all of their records, so the history still reads as one person's.</li>
+    <li>The audit log keeps every event, with its time and what happened. Only the name and email address in it are replaced.</li>
+    <li>Assets, contracts and requests they owned stay, now owned by the erased person. Choose a new owner for them if you need one.</li>
+    <li>Their sign-in, API tokens, saved filters, notifications, team membership and Microsoft 365 account details held here are deleted. They can no longer sign in.</li>
+    <li>Their reports and dashboard are handed to you, as when a person is deleted.</li>
+    <li>It is done in one step: if anything fails, nothing is changed.</li>
+  </ul>
+  <h2>What it does not do</h2>
+  <ul>
+    <li>Their name written inside someone else's note, comment or asset name is not found, so it stays.</li>
+    <li>Backups made before today still hold them until those backups expire.</li>
+    <li>Microsoft 365 and other connected tools are not changed. Remove the person there first, or the next import lists them again.</li>
+  </ul>
+</div>
+
+<form method="post" action="/people/{{ person.id }}/erase">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <fieldset>
+    <legend>Confirm</legend>
+    <p class="form-purpose">Type the person's name to confirm: {{ person.display_name }}</p>
+    <div class="form-grid">
+      <div>
+        <label for="confirm_name">Name</label>
+        <input type="text" id="confirm_name" name="confirm_name" autocomplete="off" required{{ invalid(errors, 'confirm_name') }}>
+        {{ field_error(errors, 'confirm_name') }}
+      </div>
+    </div>
+  </fieldset>
+  <div class="form-actions">
+    <button type="submit" class="btn danger">Erase {{ person.display_name }} permanently</button>
+    <a class="btn secondary" href="/people/{{ person.id }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

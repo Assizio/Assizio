@@ -1,0 +1,17 @@
+{# Supply a document-unique id (reserve its -title suffix too) and a plain text label.
+   Call outside other forms. Keep a normal link or GET path in the caller.
+   Mark a local GET draft with data-popover-draft and its unchanged URL with data-popover-cancel. #}
+{# @component
+when_to_use: Offer a short, non-modal choice alongside its trigger with a working inline fallback.
+not_for: The current filter sheet, modal confirmations, long tasks or nested forms.
+canonical_example: {% call popover_menu("c5-room", "Choose room") %}<a href="?room=north">North store</a>{% endcall %}
+#}{% macro popover_menu(id, label) -%}
+<div class="control-menu">
+  <button class="btn secondary control-trigger" type="button" popovertarget="{{ id }}">{{ label }}</button>
+  <div class="control-popover" id="{{ id }}" popover="auto" role="group" aria-labelledby="{{ id }}-title">
+    <p id="{{ id }}-title"><strong>{{ label }}</strong></p>
+    {{ caller() }}
+    <button class="btn secondary control-close" type="button" popovertarget="{{ id }}" popovertargetaction="hide">Close</button>
+  </div>
+</div>
+{%- endmacro %}

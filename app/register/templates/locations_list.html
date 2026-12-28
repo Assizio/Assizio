@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% from "_macros.html" import form_errors, page_head, list_controls, filter_bar, empty_state, edit_link, delete_button, no_matches with context %}
+{% block title %}Locations &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head("Locations", "The sites and rooms where physical assets are kept, and where virtual machines are hosted.", tip_key="page_locations") %}
+    {% if can("assets", "edit") %}
+    <a class="btn" href="/locations/new">New location</a>
+    {% endif %}
+  {% endcall %}
+
+{% if error %}
+{{ form_errors([error], lead=False) }}
+{% endif %}
+
+{% if controls %}{{ list_controls(controls) }}{% else %}{{ filter_bar("/locations", total, "location", "locations", q=q, placeholder="Name or address", clear_href="/locations", filtered=q | trim != "") }}{% endif %}
+
+{% if locations %}
+<div class="table-wrap">
+  <table class="list locations-list">
+    <thead>
+      <tr>
+        {% for column in (controls.selected if controls else ['name', 'kind', 'address', 'assets']) %}
+          {% if column == "name" %}
+            <th scope="col">Name</th>
+          {% elif column == "kind" %}
+            <th scope="col">Kind</th>
+          {% elif column == "address" %}
+            <th scope="col">Address</th>
+          {% elif column == "assets" %}
+            <th scope="col" class="num">Assets</th>
+          {% endif %}
+        {% endfor %}
+        <th scope="col">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for location in locations %}
+      <tr>
+        {% for column in (controls.selected if controls else ['name', 'kind', 'address', 'assets']) %}
+          {% if column == "name" %}
+            <td class="c-title">{{ location.name }}</td>
+          {% elif column == "kind" %}
+            <td>{{ location.kind or "Not set" }}</td>
+          {% elif column == "address" %}
+            <td>{{ location.address or "Not set" }}</td>
+          {% elif column == "assets" %}
+            <td class="num">{{ asset_counts.get(location.id, 0) }}</td>
+          {% endif %}
+        {% endfor %}
+        <td>
+          <div class="row-actions">
+            {# X4: the labels for this location's assets, and a stock-take here (services/stocktake.can_run). #}
+            {% if location_actions.labels.get(location.id) %}
+            <a class="btn secondary small" href="{{ location_actions.labels[location.id] }}" aria-label="Print labels for this location, {{ location.name }}">Print labels for this location</a>
+            {% elif location.id in location_actions.labels_over %}
+            <span class="help">Too many assets to print labels for at once.</span>
+            {% endif %}
+            {% if location_actions.stock_take %}
+            <form method="post" action="/stock-takes/new">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <input type="hidden" name="location_id" value="{{ location.id }}">
+              <button type="submit" class="btn secondary small" aria-label="Start a stock-take here, {{ location.name }}">Start a stock-take here</button>
+            </form>
+            {% endif %}
+            {% if can("assets", "edit") %}
+            {{ edit_link('/locations/' ~ location.id ~ '/edit', location.name) }}
+            {% endif %}
+            {% if user and user.role == "admin" %}
+            {{ delete_button('/locations/' ~ location.id ~ '/delete', 'Delete the location ' ~ location.name ~ '?', location.name) }}
+            {% endif %}
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if pages > 1 %}
+<div class="pager">
+  {% if prev_url %}
+  <a class="btn secondary" href="{{ prev_url }}">Previous</a>
+  {% endif %}
+  <span>Page {{ page }} of {{ pages }} ({{ total }} total)</span>
+  {% if next_url %}
+  <a class="btn secondary" href="{{ next_url }}">Next</a>
+  {% endif %}
+</div>
+{% endif %}
+{% elif q or (controls and controls.expr) %}
+{{ no_matches("locations", q, controls.clear_filters_url if controls else "/locations") }}
+{% elif can("assets", "edit") %}
+{{ empty_state("No locations yet", "Add the offices, data centres and rooms where you keep equipment, then pick one on each asset.", action_href="/locations/new", action_label="New location") }}
+{% else %}
+{{ empty_state("No locations yet", "No location has been added yet. An editor or an admin can add them.") }}
+{% endif %}
+{% endblock %}

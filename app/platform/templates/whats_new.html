@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block title %}What's new &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{{ page_head("What's new", purpose="The releases of Assizio Core, newest first, in plain words." if core_only else "Every release of the register from 2.0.0, newest first, in plain words.") }}
+{% if problem %}
+<div class="notice">{{ problem }}</div>
+{% else %}
+{% if needs_admin %}
+<section class="card wn-admin">
+  <h2>Needs an admin</h2>
+  <p class="panel-purpose">These releases have something for an admin to do.</p>
+  <ul>
+  {% for r in needs_admin %}
+    <li><a href="#{{ r.anchor }}">{{ r.version }}</a> ({{ r.date | date }}) {{ r.admin[0] }}</li>
+  {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% for r in releases %}
+<section class="wn-release" id="{{ r.anchor }}" aria-labelledby="{{ r.anchor }}-title">
+  <header>
+    <h2 id="{{ r.anchor }}-title">Version {{ r.version }}{% if loop.first %} <span class="badge info">Latest</span>{% endif %}</h2>
+    <time datetime="{{ r.date.isoformat() }}">{{ r.date | date }}</time>
+  </header>
+  <p class="wn-summary">{{ r.summary }}</p>
+  {% if r.admin %}
+  <div class="wn-group wn-group--admin">
+    <h3><span class="badge warn">Needs an admin</span></h3>
+    <ul>
+    {% for s in r.admin %}
+      <li>{{ s }}</li>
+    {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+  {% if r.changed %}
+  <div class="wn-group">
+    <h3>What changed</h3>
+    <ul>
+    {% for s in r.changed %}
+      <li>{{ s }}</li>
+    {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+  {% if r.fixed %}
+  <div class="wn-group">
+    <h3>What was fixed</h3>
+    <ul>
+    {% for s in r.fixed %}
+      <li>{{ s }}</li>
+    {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+</section>
+{% endfor %}
+{% endif %}
+{% endblock %}

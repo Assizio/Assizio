@@ -1,0 +1,42 @@
+{% from "_macros.html" import empty_note with context %}
+{# The supplier is shared. Only the selected company's permitted paths belong here. #}
+<section class="card" id="{{ 'other-services' if unattributed else 'affected-services' }}" aria-labelledby="{{ 'other' if unattributed else 'supplier' }}-services-title">
+  <h2 id="{{ 'other' if unattributed else 'supplier' }}-services-title">{% if unattributed %}Supplier links without product attribution{% else %}Mapped business services{% endif %}</h2>
+  {% if not services_on %}
+  <p class="help">Business service mapping is switched off. You can still inspect the other links below.</p>
+  {% else %}
+  <p class="panel-purpose">{% if unattributed %}These supplier paths are excluded from product results.{% elif impact.delivery == "saas" %}Only measured activity on a visible device can lead to a service through that device or a verified product link.{% elif impact.products %}Each service appears once via a matching device or verified application.{% else %}Each service appears once with its shortest visible path from the supplier.{% endif %}
+    This check follows up to four steps, even when the graph shows fewer. Missing links can leave services out.</p>
+  {% if supplier_impact.truncated %}
+  <div class="notice" role="note"><p>Partial results. The search reached its limit before it could check all service paths.</p></div>
+  {% endif %}
+  {% if supplier_impact.services %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Service</th>
+          <th scope="col">Owner</th>
+          <th scope="col">Criticality</th>
+          <th scope="col">Recovery time objective</th>
+          <th scope="col">Path</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for service in supplier_impact.services %}
+        <tr>
+          <td><a href="{{ service.url }}">{{ service.name }}</a>{% if service.status != "live" %} <span class="badge muted">{{ SERVICE_STATUSES.get(service.status, service.status) }}</span>{% endif %}</td>
+          <td>{{ service.owner_label or "Unavailable" }}</td>
+          <td>{{ service.criticality_label }}</td>
+          <td>{% if service.rto_minutes is none %}Not set{% elif service.rto_minutes % 60 == 0 and service.rto_minutes > 0 %}{{ service.rto_minutes // 60 }} h{% else %}{{ service.rto_minutes }} min{% endif %}</td>
+          <td><span>{% for step in service.path %}{% if not loop.first %} &rsaquo; {% endif %}<a href="{{ centre.href if step.type == 'supplier' and loop.first else step.url }}">{{ step.label }}</a>{% endfor %}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% elif not supplier_impact.truncated %}
+  {{ empty_note("No mapped business services are visible within four steps.") }}
+  {% endif %}
+  {% endif %}
+</section>

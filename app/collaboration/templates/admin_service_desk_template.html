@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
+{% set heading = "Change a service desk template" if editing else "Add a service desk template" %}
+{% block title %}{{ heading }} &middot; {{ branding.product_name }}{% endblock %}
+{% block crumb_tail %}<li class="path__step path__step--last"><span aria-current="page">{{ "Change template" if editing else "Add a template" }}</span></li>{% endblock %}
+{% block content %}
+{# DDR-017: the edit page for one custom template (or a new one). One form, Save changes and Cancel at its end. #}
+{{ page_head(heading, purpose="The wording of an email about selected records. {count} is the number of records and {sender} the sender's name.") }}
+{{ form_errors(errors, ids={"name": "tpl-name", "subject": "tpl-subject", "text": "tpl-text"}, lead="The template was not saved.") }}
+
+{% set name = values.get('name', editing.name if editing else '') %}
+{% set subject = values.get('subject', editing.subject if editing else '') %}
+{% set text = values.get('text', editing.body if editing else '') %}
+<form method="post" action="{{ '/admin/service-desk/templates/%d/edit'|format(editing.id) if editing else '/admin/service-desk/templates/add' }}" class="form-stack">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div class="field">
+    <label for="tpl-name">Name</label>
+    <input type="text" id="tpl-name" name="name" value="{{ name }}" maxlength="100"{{ invalid(errors, "name") }}>
+    {{ field_error(errors, "name") }}
+  </div>
+  <div class="field">
+    <label for="tpl-subject">Subject</label>
+    <input type="text" id="tpl-subject" name="subject" value="{{ subject }}" maxlength="{{ max_subject }}"{{ invalid(errors, "subject") }}>
+    {{ field_error(errors, "subject") }}
+  </div>
+  <div class="field">
+    <label for="tpl-text">Text</label>
+    <textarea id="tpl-text" name="text" rows="6" maxlength="{{ max_body }}"{{ invalid(errors, "text") }}>{{ text }}</textarea>
+    {{ field_error(errors, "text") }}
+  </div>
+  <p class="settings-save">
+    <button type="submit" class="btn">Save changes</button>
+    <a class="btn secondary" href="/admin/service-desk">Cancel</a>
+  </p>
+</form>
+{% endblock %}

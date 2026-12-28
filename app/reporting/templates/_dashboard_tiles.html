@@ -1,0 +1,264 @@
+{# Home's tiles (2.48.0, Task Z3): one card per tile of the viewer's dashboard, in order. The cards come from
+   routes/dashboard.home_cards; a tile the viewer may not see is only its "not available" note and a Remove button. #}
+{% from "_macros.html" import empty_state with context %}
+{% if cards %}
+<section class="home-tiles" aria-label="Your dashboard">
+  {% for card in cards %}
+  <div class="home-tile home-tile--{{ card.size }}">
+    {% if not card.available %}
+    <section class="card tile-unavailable" aria-label="Tile not available to you">
+      <p>This tile is not available to you</p>
+      <form method="post" action="/dashboard/edit" class="tile-remove">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="action" value="remove">
+        <input type="hidden" name="index" value="{{ card.index }}">
+        <input type="hidden" name="back" value="home">
+        <button type="submit" class="btn secondary small">Remove</button>
+      </form>
+    </section>
+    {% elif card.paused %}
+    <section class="card tile-unavailable">
+      <p>Saved filter paused. A condition is unavailable. Review the filter or choose another tile.</p>
+      <a href="/dashboard/edit">Customise</a>
+    </section>
+    {% elif card.error %}
+    <section class="card tile-unavailable" aria-label="Tile could not be shown">
+      <p>This tile could not be shown. The cause is in the server log.</p>
+      <form method="post" action="/dashboard/edit" class="tile-remove">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="action" value="remove">
+        <input type="hidden" name="index" value="{{ card.index }}">
+        <input type="hidden" name="back" value="home">
+        <button type="submit" class="btn secondary small">Remove</button>
+      </form>
+    </section>
+    {% elif card.kind == "figure" or card.kind == "filter" or card.kind == "list_view" %}
+    <a class="stat {{ card.tone }}" href="{{ filters.link(card.href) }}">
+      <span class="n">{{ card.value }}</span>
+      <span class="l">{{ card.label }}</span>
+    </a>
+    {% elif card.kind == "attention" %}
+    <section class="card att-panel" aria-labelledby="tile-{{ card.index }}-title">
+      <div class="panel__head"><h2 id="tile-{{ card.index }}-title">Needs attention</h2><span class="aside">Most urgent first</span></div>
+      {% if card.groups %}
+      <div class="att-list">
+        {% for group in card.groups %}
+        <div class="att-group">{{ group.label }}</div>
+        {% for item in group["items"] %}
+        <a class="att att--{{ item.tone }}" href="{{ filters.link(item.href) }}">
+          <span class="att__count">{{ item.value }}</span>
+          <span class="att__text"><b>{{ item.label }}</b></span>
+          <span class="att__go">{{ item.action }}<svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-arrow"></use></svg></span>
+        </a>
+        {% endfor %}
+        {% endfor %}
+      </div>
+      {% else %}
+      {{ empty_state(summary.title, summary.note, art="crystal") }}
+      {% endif %}
+    </section>
+    {% elif card.kind == "expiring" %}
+    <section class="card" aria-labelledby="tile-{{ card.index }}-title">
+      <h2 id="tile-{{ card.index }}-title">Expiring within {{ WARNING_DAYS }} days</h2>
+      <div class="table-wrap">
+        <table>
+            <thead>
+              <tr>
+                {% for column in filters.expiry %}
+                {% if column == 'asset' %}<th scope="col">Asset</th>
+                {% elif column == 'field' %}<th scope="col">Field</th>
+                {% elif column == 'date' %}<th scope="col">Date</th>
+                {% elif column == 'status' %}<th scope="col">Status</th>
+                {% endif %}{% endfor %}
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in card.rows %}
+              {% set badge = expiry_badge(row.date) %}
+              <tr>
+                {% for column in filters.expiry %}
+                {% if column == 'asset' %}<td><a href="/assets/{{ row.asset.id }}">{{ row.asset.asset_tag }}</a> &middot; {{ row.asset.name }}</td>
+                {% elif column == 'field' %}<td>{{ row.label }}</td>
+                {% elif column == 'date' %}<td>{{ row.date | date }}</td>
+                {% elif column == 'status' %}<td><span class="badge {{ badge.tone }}">{{ badge.text }}</span></td>
+                {% endif %}{% endfor %}
+              </tr>
+              {% else %}
+              <tr><td colspan="{{ filters.expiry | length }}">Nothing expires within {{ WARNING_DAYS }} days.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+      </div>
+    </section>
+    {% elif card.kind == "renewals" %}
+    <section class="card" aria-labelledby="tile-{{ card.index }}-title">
+      <h2 id="tile-{{ card.index }}-title">Renewals due within {{ WARNING_DAYS }} days</h2>
+      <div class="table-wrap">
+        <table>
+            <thead>
+              <tr>
+                {% for column in filters.renewals %}
+                {% if column == 'contract' %}<th scope="col">Contract</th>
+                {% elif column == 'kind' %}<th scope="col">Kind</th>
+                {% elif column == 'ends' %}<th scope="col">Ends</th>
+                {% elif column == 'notice' %}<th scope="col">Notice by</th>
+                {% elif column == 'cost' %}<th scope="col" class="num">Annual cost</th>
+                {% endif %}{% endfor %}
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in card.renewals %}
+              {% set badge = countdown_badge(row.notice, kind="notice") %}
+              <tr>
+                {% for column in filters.renewals %}
+                {% if column == 'contract' %}<td><a href="/contracts/{{ row.contract.id }}">{{ row.contract.name }}</a></td>
+                {% elif column == 'kind' %}<td>{{ CONTRACT_KINDS.get(row.contract.kind, row.contract.kind) }}</td>
+                {% elif column == 'ends' %}<td>{{ row.contract.end_date | date }}</td>
+                {% elif column == 'notice' %}<td>{% if row.notice %}{{ row.notice | date_dense }} {% endif %}<span class="badge {{ badge.tone }}">{{ badge.text }}</span></td>
+                {% elif column == 'cost' %}<td class="num">{{ row.contract.annual_cost | money(row.contract.currency) if row.contract.annual_cost is not none else "" }}</td>
+                {% endif %}{% endfor %}
+              </tr>
+              {% else %}
+              <tr><td colspan="{{ filters.renewals | length }}">No open renewals end within {{ WARNING_DAYS }} days.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+      </div>
+    </section>
+    {% elif card.kind == "breakdowns" %}
+    {# #278 (3.1.0): today's Home's breakdown tables, counted for the viewer as the other figures are. #}
+    <section class="card" aria-labelledby="tile-{{ card.index }}-title">
+      <h2 id="tile-{{ card.index }}-title">{% if card.tables | length > 1 %}Breakdowns{% elif card.tables[0] == "category" %}Assets by category{% elif card.tables[0] == "stage" %}Assets by lifecycle stage{% else %}Assets by classification{% endif %}</h2>
+      {% for table in card.tables %}
+      {% if card.tables | length > 1 %}<h3 class="tile__sub">{% if table == "category" %}By category{% elif table == "stage" %}By lifecycle stage{% else %}By classification{% endif %}</h3>{% endif %}
+      <div class="table-wrap">
+        <table>
+          {% if table == "category" %}
+          <thead><tr><th scope="col">Category</th><th scope="col" class="num">Active</th></tr></thead>
+          <tbody>
+            {% for key, label, count in card.metrics.by_category %}
+            <tr><td><a href="{{ filters.link('/assets?category=' ~ (key | urlencode) ~ '&' ~ active_query) }}">{{ label }}</a></td><td class="num">{{ count }}</td></tr>
+            {% else %}
+            <tr><td colspan="2">No active assets yet.</td></tr>
+            {% endfor %}
+          </tbody>
+          {% elif table == "stage" %}
+          <thead><tr><th scope="col">Stage</th><th scope="col" class="num">Assets</th></tr></thead>
+          <tbody>
+            {% for key, label, count in card.metrics.by_stage %}
+            <tr><td>{{ label }}</td><td class="num">{{ count }}</td></tr>
+            {% else %}
+            <tr><td colspan="2">No assets yet.</td></tr>
+            {% endfor %}
+          </tbody>
+          {% else %}
+          <thead><tr><th scope="col">Classification</th><th scope="col" class="num">Active</th></tr></thead>
+          <tbody>
+            {% for label, count in card.metrics.by_classification %}
+            <tr><td>{{ label }}</td><td class="num">{{ count }}</td></tr>
+            {% else %}
+            <tr><td colspan="2">No active assets yet.</td></tr>
+            {% endfor %}
+          </tbody>
+          {% endif %}
+        </table>
+      </div>
+      {% endfor %}
+    </section>
+    {% elif card.kind == "trend" %}
+    <section class="card trend" aria-labelledby="tile-{{ card.index }}-title">
+      <h2 id="tile-{{ card.index }}-title">{{ card.title }}</h2>
+      {% if card.note %}
+      <p class="help">{{ backfill_text }}</p>
+      {% endif %}
+      {% if card.rows %}
+      <p class="trend__latest">Latest figure: <strong>{{ card.latest_value }}</strong> on {{ card.latest_day }}.
+        {% if card.link %}<a href="{{ filters.link(card.link) }}">See the records behind today's figure</a>{% endif %}</p>
+      <div class="trend__chart">{{ card.chart }}</div>
+      <details class="trend__table">
+        <summary>Figures as a table</summary>
+        <table class="list">
+          <caption class="visually-hidden">{{ card.title }}, by day</caption>
+          <thead>
+            <tr><th scope="col">Date</th><th scope="col">Value</th></tr>
+          </thead>
+          <tbody>
+            {% for day, value in card.rows %}
+            <tr><th scope="row">{{ day }}</th><td>{{ value }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </details>
+      {% else %}
+      <p class="trend__empty">{{ empty_text }}</p>
+      {% endif %}
+    </section>
+    {% elif card.kind == "report" and entitled("intelligence") %}
+    <section class="card report-tile" aria-labelledby="tile-{{ card.index }}-title">
+      <h2 id="tile-{{ card.index }}-title">{{ card.title }}</h2>
+      {% if card.show == "figure" %}
+      <a class="stat ok" href="/reports/builder/{{ card.report_id }}">
+        <span class="n">{{ card.value }}</span>
+        <span class="l">{{ card.label }}</span>
+      </a>
+      {% elif card.show == "table" %}
+      <div class="table-wrap">
+        <table class="list report-table">
+          <caption class="visually-hidden">{{ card.title }}, the first ten rows or groups</caption>
+          <thead>
+            <tr>
+              {% for label, numeric in card.columns %}
+              <th scope="col"{% if numeric %} class="num"{% endif %}>{{ label }}</th>
+              {% endfor %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for entry in card.entries %}
+            {% if entry.group %}
+            <tr class="report-group">
+              <th scope="rowgroup" colspan="{{ card.columns | length }}">{{ entry.label }} <span class="muted">({{ entry.count }})</span></th>
+            </tr>
+            {% else %}
+            <tr>
+              {% for text, numeric in entry.cells %}
+              <td{% if numeric %} class="num"{% endif %}>{{ text }}</td>
+              {% endfor %}
+            </tr>
+            {% endif %}
+            {% else %}
+            <tr><td colspan="{{ card.columns | length }}">No records match this report.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="help">{% if card.more %}The first ten rows or groups are shown. {% endif %}<a href="/reports/builder/{{ card.report_id }}">Open the whole report</a></p>
+      {% else %}
+      {% if card.chart %}
+      <div class="report-chart__figure">{{ card.chart }}</div>
+      <details class="trend__table">
+        <summary>Figures as a table</summary>
+        <table class="list">
+          <caption class="visually-hidden">{{ card.title }}, by group, as in the chart</caption>
+          <thead>
+            <tr><th scope="col">Group</th><th scope="col" class="num">{{ card.figure }}</th></tr>
+          </thead>
+          <tbody>
+            {% for label, text in card.chart_rows %}
+            <tr><td>{{ label }}</td><td class="num">{{ text }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </details>
+      {% else %}
+      <p class="help">{{ card.note }}</p>
+      {% endif %}
+      <p class="help"><a href="/reports/builder/{{ card.report_id }}">Open the whole report</a></p>
+      {% endif %}
+    </section>
+    {% endif %}
+  </div>
+  {% endfor %}
+</section>
+{% else %}
+{{ empty_state("Your dashboard has no tiles", "Add tiles on the customise page, or start from a ready-made dashboard.", art="crystal", action_href="/dashboard/edit", action_label="Customise") }}
+{% endif %}

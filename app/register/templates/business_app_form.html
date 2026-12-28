@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
+{% block title %}{{ title }} &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{{ page_head(title) }}
+
+{{ form_errors(errors) }}
+
+{# @component
+scope: local
+when_to_use: Choose a related record by ID on this edit form.
+not_for: Free text or multiple selections.
+canonical_example: {{ select_id("owner_id", "Owner", users, "display_name") }}
+#}{% macro select_id(name, label, items, text_attr, empty="None", help=None, cls="") -%}
+<div{% if cls %} class="{{ cls }}"{% endif %}>
+  <label for="{{ name }}">{{ label }}</label>
+  <select id="{{ name }}" name="{{ name }}"{{ invalid(errors, name) }}>
+    <option value="">{{ empty }}</option>
+    {% for item in items %}
+    <option value="{{ item.id }}" {% if values.get(name) == item.id|string %}selected{% endif %}>{{ item[text_attr] }}</option>
+    {% endfor %}
+  </select>
+  {{ field_error(errors, name) }}
+  {% if help %}<div class="help">{{ help }}</div>{% endif %}
+</div>
+{%- endmacro %}
+
+<form method="post" action="{{ form_action }}" class="form-sheet">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+  <fieldset>
+    <legend>Application</legend>
+    <p class="form-purpose">What the application is, where it runs and whether it is still in use.</p>
+    <div class="form-grid">
+      <div class="wide">
+        <label for="name">Name</label>
+        <input type="text" id="name" name="name" value="{{ values.get('name', '') }}" required maxlength="200"{{ invalid(errors, 'name') }}>
+        {{ field_error(errors, 'name') }}
+      </div>
+      <div class="wide">
+        <label for="description">Description</label>
+        <textarea id="description" name="description"{{ invalid(errors, 'description') }}>{{ values.get('description', '') }}</textarea>
+      </div>
+      <div class="col-3">
+        <label for="status">Status</label>
+        <select id="status" name="status"{{ invalid(errors, 'status') }}>
+          {% for key, text in APP_STATUSES.items() %}
+          <option value="{{ key }}" {% if values.get('status', 'active') == key %}selected{% endif %}>{{ text }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, 'status') }}
+      </div>
+      <div class="col-3">
+        <label for="hosting_type">Hosting</label>
+        <select id="hosting_type" name="hosting_type"{{ invalid(errors, 'hosting_type') }}>
+          <option value="">Not set</option>
+          {% for key, text in APP_HOSTING_TYPES.items() %}
+          <option value="{{ key }}" {% if values.get('hosting_type') == key %}selected{% endif %}>{{ text }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, 'hosting_type') }}
+      </div>
+      <div class="col-6">
+        <label for="entra_app_id">Entra app ID</label>
+        <input type="text" class="mono" id="entra_app_id" name="entra_app_id" value="{{ values.get('entra_app_id', '') }}" maxlength="64"{{ invalid(errors, 'entra_app_id') }}>
+        {{ field_error(errors, 'entra_app_id') }}
+        <div class="help">The application ID of its Entra enterprise app, when people sign in to it with Microsoft.</div>
+      </div>
+      {% if companies %}
+      {{ select_id("company_id", "Company", companies, "name", empty="The first company", cls="col-6") }}
+      {% endif %}
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Ownership</legend>
+    <p class="form-purpose">ISO 27002 5.9 expects every application to have an owner who is accountable for it.</p>
+    <div class="form-grid">
+      {{ select_id("owner_id", "Owner", users, "display_name", help="The person accountable for the application.") }}
+      {{ select_id("owner_team_id", "Owning team", teams, "name") }}
+      {{ select_id("supplier_id", "Supplier", suppliers, "name", help="Who provides or hosts it. Their DPA status comes from the supplier record.") }}
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Classification and data</legend>
+    <p class="form-purpose">Ratings run from 1 (Low) to 4 (Critical), as on assets and suppliers.</p>
+    <div class="form-grid">
+      {% for field, label in (("criticality", "Criticality"), ("confidentiality", "Confidentiality"), ("integrity", "Integrity"), ("availability", "Availability")) %}
+      <div class="col-3">
+        <label for="{{ field }}">{{ label }}</label>
+        <select id="{{ field }}" name="{{ field }}"{{ invalid(errors, field) }}>
+          <option value="">Not rated</option>
+          {% for value, text in RATING_LABELS.items() %}
+          <option value="{{ value }}" {% if values.get(field) == value|string %}selected{% endif %}>{{ value }}: {{ text }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, field) }}
+      </div>
+      {% endfor %}
+      <div class="col-6">
+        <label for="data_classification">Data classification</label>
+        <select id="data_classification" name="data_classification"{{ invalid(errors, 'data_classification') }}>
+          <option value="">Not classified</option>
+          {% for level in classification_levels %}
+          <option value="{{ level.name }}" {% if values.get('data_classification') == level.name %}selected{% endif %}>{{ level.name }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, 'data_classification') }}
+      </div>
+      <div class="col-6">
+        <label for="processes_pii">Processes personal data</label>
+        <input type="checkbox" id="processes_pii" name="processes_pii" value="on" {% if values.get('processes_pii') %}checked{% endif %}>
+      </div>
+    </div>
+  </fieldset>
+
+  <p class="actions form-actions sticky">
+    <button type="submit" class="btn">{{ submit_label }}</button>
+    <a class="btn secondary" href="{{ back_url }}">Cancel</a>
+  </p>
+</form>
+{% endblock %}

@@ -1,0 +1,27 @@
+{# Task X2: the top bar panel's fragment (GET /notifications/panel). No layout: notifications.js puts it in the panel region.
+   #318 (3.1.0): the list scrolls inside a panel of capped height; the footer with Clear and All notifications stays in
+   view. Clear marks every notification read (POST /notifications/read, all=1); notifications.js sends it without
+   leaving the page and loads the panel again. #}
+<div class="notif-panel__in">
+  <p class="notif-panel__head"><b>Notifications</b> <span>{{ unread }} unread</span></p>
+  {% if items %}
+  <ul class="notif-panel__list">
+    {% for n in items %}
+    <li class="notif-panel__item{% if not n.read %} is-unread{% endif %}">
+      <a href="{{ n.link or '/notifications' }}">{{ n.sentence }}</a>
+      <span class="notif-panel__meta"><span class="notif-kind">{{ n.kind_label }}</span>{% if n.at %} <time datetime="{{ n.at.isoformat() }}">{{ n.at | datetime }}</time>{% endif %}{% if not n.read %} <span class="badge info">Unread</span>{% endif %}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="notif-panel__empty">You have no notifications.</p>
+  {% endif %}
+  <div class="notif-panel__foot">
+    <form method="post" action="/notifications/read" data-notif-clear>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="all" value="1">
+      <button type="submit" class="btn secondary small"{% if not unread %} disabled{% endif %}>Clear</button>
+    </form>
+    <a class="btn small" href="/notifications">All notifications</a>
+  </div>
+</div>

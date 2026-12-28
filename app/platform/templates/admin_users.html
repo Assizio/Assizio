@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, edit_link, icon with context %}
+{% from "_header_more.html" import header_more %}
+{% block title %}People and sign-in &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% if tab == "end_users" %}
+{% set lede = "People who sign in only to see and confirm their own items (My items)." %}
+{% else %}
+{% set lede = "People who sign in to the register: Viewers, Editors, Admins, the Owner and custom roles." %}
+{% endif %}
+{% call page_head("People and sign-in", purpose=lede) %}
+    {# DDR-013: New user is the primary; Review access is not in the panel, so it stays in More. #}
+    {% call header_more("users-more", "People and sign-in") %}
+    <p class="more-menu__group">Go to</p>
+    <a class="more-menu__item" href="/admin/access-reviews">Review access</a>
+    {% if user.is_owner %}<a class="more-menu__item" href="/admin/users/owner">Transfer ownership</a>{% endif %}
+    {% endcall %}
+    {% if tab != "end_users" %}
+    <a class="btn" href="/admin/users/new">New user</a>
+    {% endif %}
+  {% endcall %}
+
+{% if error %}
+{{ form_errors([error], lead=false) }}
+{% endif %}
+
+{% from "_macros.html" import list_controls with context %}
+{{ list_controls(controls) }}
+<div class="card">
+  <div class="table-wrap">
+    <table class="users list">
+      <thead>
+        <tr>{% for key in controls.selected %}<th scope="col">{{ labels[key] }}</th>{% endfor %}</tr>
+      </thead>
+      <tbody>
+        {% for person in users %}
+        <tr>
+          {% for key in controls.selected %}
+          {% if key == "name" %}
+          <td class="c-title"><a href="/people/{{ person.id }}">{{ person.display_name }}</a>
+            {%- if (person.locked_until and person.locked_until > now) or (person.mfa_failures and person.mfa_failures >= 100) %} <span class="badge warn">Locked</span>{% endif -%}
+            {%- if person.is_break_glass %} <span class="badge info">Break-glass</span>{% endif -%}
+            {%- if person.email and "email" not in controls.selected %}<small>{{ person.email }}</small>{% endif %}</td>
+          {% elif key == "email" %}
+          <td>{{ person.email }}</td>
+          {% elif key == "role" %}
+          <td>{% set role_name = custom_names.get(person.custom_role_id, ROLE_NAMES['custom']) if person.role == 'custom' else ROLE_NAMES[person.role] %}<span class="badge info" title="{{ role_name if person.role == 'custom' else ROLE_LABELS[person.role] }}">{{ 'Owner' if person.is_owner else role_name }}</span>{% if tab != "end_users" and person.id in limited_ids %} <span class="badge warn">Limited</span>{% endif %}</td>
+          {% elif key == "active" %}
+          <td>
+            <span class="badge {{ 'quiet' if person.is_active else 'muted' }}">{{ 'Active' if person.is_active else 'Deactivated' }}</span>
+          </td>
+          {% elif key == "locked" %}
+          <td>
+            {% if person.locked_until and person.locked_until > now %}
+            <span class="badge warn">Locked until {{ person.locked_until | datetime }}</span>
+            <form method="post" action="/admin/users/{{ person.id }}/unlock">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn secondary" aria-label="Unlock {{ person.display_name or person.email }}">Unlock</button>
+            </form>
+            {% elif person.mfa_failures and person.mfa_failures >= 100 %}
+            <span class="badge warn">App locked</span>
+            <form method="post" action="/admin/users/{{ person.id }}/unlock">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn secondary" aria-label="Unlock {{ person.display_name or person.email }}">Unlock</button>
+            </form>
+            {% else %}
+            <span class="badge muted">No</span>
+            {% endif %}
+          </td>
+          {% elif key == "local" %}
+          <td>
+            <span class="badge {{ 'ok' if person.password_hash else 'muted' }}">{{ 'Yes' if person.password_hash else 'No' }}</span>
+            {% if person.mfa_enabled_at and tab != "end_users" %}
+            <span class="badge info">App</span>
+            {% endif %}
+          </td>
+          {% elif key == "microsoft" %}
+          <td>
+            <span class="badge {{ 'ok' if person.entra_object_id else 'muted' }}">{{ 'Connected' if person.entra_object_id else 'No' }}</span>
+          </td>
+          {% elif key == "emergency" %}
+          <td>
+            {% if person.is_break_glass %}
+            <span class="badge warn">Yes</span>
+            {% endif %}
+          </td>
+          {% elif key == "state" %}
+          <td>{% if person.entra_account_state %}<span class="badge {{ 'muted' if person.entra_account_state == 'disabled' else ('warn' if person.entra_account_state == 'not_found' else 'quiet') }}">{{ ENTRA_STATE_LABELS[person.entra_account_state] }}</span>{% else %}<span class="badge muted">Not imported</span>{% endif %}</td>
+          {% elif key == "actions" %}
+          <td>
+            <div class="row-actions">
+              {#- DDR-020: with the Locked column hidden, Unlock moves here so a locked account can still be opened. -#}
+              {% if "locked" not in controls.selected and ((person.locked_until and person.locked_until > now) or (person.mfa_failures and person.mfa_failures >= 100)) %}
+              <form method="post" action="/admin/users/{{ person.id }}/unlock">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="btn secondary small">Unlock<span class="visually-hidden"> {{ person.display_name }}, {% if person.locked_until and person.locked_until > now %}locked until {{ person.locked_until | datetime }}{% else %}app locked{% endif %}</span></button>
+              </form>
+              {% endif %}
+              {{ edit_link('/admin/users/' ~ person.id ~ '/edit', person.display_name) }}
+              {% if user.is_owner or not person.is_owner %}<a href="/admin/access-reviews?company_id={{ review_company }}&amp;kind=person&amp;id={{ person.id }}">Review access<span class="visually-hidden"> for {{ person.display_name }}</span></a>{% endif %}
+              {% if person.id != user.id %}
+              <form method="post" action="/admin/users/{{ person.id }}/deactivate" data-confirm="Deactivate {{ person.display_name }}? They will be signed out and cannot sign in.">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="btn danger small icon-action" title="Deactivate">{{ icon("user-off") }}<span class="visually-hidden">Deactivate {{ person.display_name }}</span></button>
+              </form>
+              {% endif %}
+            </div>
+          </td>
+          {% elif key == "last_used" %}
+          <td class="c-date">{{ person.last_sign_in_at | datetime_dense if person.last_sign_in_at else "Never" }}</td>
+          {% endif %}
+          {% endfor %}
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="{{ controls.selected | length or 1 }}">{% if controls.error %}No results while this view is paused.{% elif controls.q or controls.expr %}No accounts match.{% elif tab == "end_users" %}No end users yet. People get an end user sign-in when they first sign in with Microsoft, or when you add one.{% else %}Nobody signs in to the register yet.{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% include "_admin_pager.html" %}
+{% endblock %}

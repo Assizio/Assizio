@@ -1,0 +1,7 @@
+{% if queue_prev or queue_next %}
+<nav class="pager" aria-label="Results pages">
+  {% if queue_prev %}<a href="{{ queue_prev }}">Previous</a>{% endif %}
+  <span>Page {{ queue_page }} ({{ queue_total }} total)</span>
+  {% if queue_next %}<a href="{{ queue_next }}">Next</a>{% endif %}
+</nav>
+{% endif %}

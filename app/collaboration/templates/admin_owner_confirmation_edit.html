@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
+{% block title %}Change owner confirmation settings &middot; {{ branding.product_name }}{% endblock %}
+{% block crumb_tail %}<li class="path__step path__step--last"><span aria-current="page">Change owner confirmation settings</span></li>{% endblock %}
+{% block content %}
+{# DDR-017: an edit page. One form, Save changes and Cancel at its end. #}
+{{ page_head("Change owner confirmation settings", purpose="How often owners confirm that they still hold their assets.") }}
+{{ form_errors(errors, lead="The settings were not saved.") }}
+
+<form method="post" action="/admin/owner-confirmation">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+  <fieldset>
+    <legend>Frequency</legend>
+    <div class="form-grid">
+      <div>
+        <label for="default_months">Default frequency (months)</label>
+        <input type="number" id="default_months" name="default_months" value="{{ months }}" min="1" max="60"
+          {% if invalid(errors, "default_months") %}aria-invalid="true" aria-describedby="err-default_months default_months-help"
+          {% else %}aria-describedby="default_months-help"{% endif %}>
+        {{ field_error(errors, "default_months") }}
+        <div class="help" id="default_months-help">Used for every category and asset that does not set its own. A change moves the due date of every asset that has been confirmed.</div>
+      </div>
+      <div>
+        <input type="checkbox" id="sightings_count" name="sightings_count" value="on" {% if sightings %}checked{% endif %}>
+        <label for="sightings_count">Count a recent connector sighting as confirmation</label>
+        <div class="help">When ticked, the scheduled command confirms each due asset that a connector saw within that connector's Counts as seen for period. These confirmations are recorded as automatic, apart from people's, and the report shows them separately.</div>
+      </div>
+    </div>
+  </fieldset>
+
+  <p class="settings-save">
+    <button type="submit" class="btn">Save changes</button>
+    <a class="btn secondary" href="/admin/owner-confirmation">Cancel</a>
+  </p>
+</form>
+{% endblock %}

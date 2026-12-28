@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, filter_bar, empty_state, no_matches with context %}
+
+{% block title %}Discovered assets &middot; {{ branding.product_name }}{% endblock %}
+
+{% block content %}
+{% set labels = labels or {"name":"Name", "asset_tag":"Asset ID", "category":"Category", "source":"Source", "last_seen":"Last seen", "notes":"Notes"} %}
+{{ page_head("Discovered assets", "Devices a connector found that nobody has triaged yet. Accept the ones that belong in the register and retire the rest.") }}
+
+{% if controls %}{% from "_macros.html" import list_controls with context %}{{ list_controls(controls) }}
+{% else %}{{ filter_bar("/discovered", total, "asset waiting", "assets waiting", search=False) }}{% endif %}
+
+{% if assets %}
+{#- 3.1.0 (#324, combined list and panel): one line per row and a tick box. Ticked rows are accepted or retired
+    together from the floating bulk bar; a row's own Accept opens the same small panel for that row alone. Without
+    script the panel's fields sit in the bar above the table, and a row's buttons post the whole form with row=<id>. #}
+<form method="post" action="/discovered/bulk" class="bulk-form triage" id="triage" aria-label="Triage">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="page" value="{{ page }}">
+  {% if controls.q %}<input type="hidden" name="q" value="{{ controls.q }}">{% endif %}
+  {% if controls.expr %}<input type="hidden" name="expr" value="{{ controls.expr|tojson|forceescape }}">{% endif %}
+  {% if request.query_params.get("all") == "1" %}<input type="hidden" name="all" value="1">{% endif %}
+  <input type="hidden" name="page_ids" value="{{ assets | map(attribute='id') | join(',') }}">
+  <div class="bulk-bar" role="group" aria-label="Selected assets">
+    <div class="bulk-bar__select">
+      <label class="bulk-bar__check"><input type="checkbox" name="select_page" value="1" id="select-page"> Select all on this page</label>
+    </div>
+    <p class="bulk-bar__state" aria-live="polite">Tick assets, or use a row&rsquo;s own buttons. The owner and classification you pick apply to every asset you accept.</p>
+    <div class="bulk-bar__actions">
+      <div class="triage-panel" id="triage-panel">
+        <input type="hidden" name="row" value="" data-triage-row>
+        <div class="triage-panel__field">
+          <label for="triage-owner">Owner</label>
+          <select id="triage-owner" name="owner_id">
+            <option value="">Leave empty</option>
+            {% for person in users %}
+            <option value="{{ person.id }}">{{ person.display_name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="triage-panel__field">
+          <label for="triage-classification">Classification</label>
+          <select id="triage-classification" name="classification">
+            <option value="">Leave empty</option>
+            {% for value, label in classification_choices %}
+            <option value="{{ value }}">{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <button type="submit" class="btn" name="op" value="accept" data-triage-submit>Accept selected</button>
+      </div>
+      <button type="submit" class="btn danger" name="op" value="retire" data-triage-retire data-confirm-button="Retire the selected assets? Use this for devices that should not be in the register.">Retire selected</button>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table class="list list--discovered">
+      <thead>
+        <tr>
+          <th scope="col" class="c-select"><span class="visually-hidden">Select</span></th>
+{% for key in (controls.selected if controls else labels) %}<th scope="col">{{ labels[key] }}</th>{% endfor %}
+          <th scope="col"><span class="visually-hidden">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for asset in assets %}
+        <tr>
+          <td class="c-select"><label><input type="checkbox" name="ids" value="{{ asset.id }}" id="sel-{{ asset.id }}"><span class="visually-hidden">Select {{ asset.asset_tag }} {{ asset.name }}</span></label></td>
+{% for key in (controls.selected if controls else labels) %}
+{% if key == "name" %}<td><a href="/assets/{{ asset.id }}">{{ asset.name }}</a>{% if asset.hostname %}<small class="mono">{{ asset.hostname }}</small>{% endif %}</td>{% endif %}
+{% if key == "asset_tag" %}<td><span class="tag">{{ asset.asset_tag }}</span></td>{% endif %}
+{% if key == "category" %}<td>{{ category_registry.label(asset.category) }}</td>{% endif %}
+{% if key == "source" %}<td>{{ asset.source }}</td>{% endif %}
+{% if key == "last_seen" %}<td>{% if asset.last_seen %}{{ asset.last_seen | datetime }}{% else %}Not reported{% endif %}</td>{% endif %}
+{% if key == "notes" %}<td class="c-notes">{% if asset.notes %}{{ asset.notes[:80] }}{% else %}None{% endif %}</td>{% endif %}
+{% endfor %}
+          <td>
+            <div class="row-actions">
+              <button type="submit" class="btn secondary small" formaction="/discovered/bulk?op=accept" name="row" value="{{ asset.id }}" data-triage-accept="{{ asset.asset_tag }}" aria-label="Accept {{ asset.asset_tag }} {{ asset.name }}">Accept</button>
+              <button type="submit" class="btn danger small" formaction="/discovered/bulk?op=retire" name="row" value="{{ asset.id }}" data-confirm-button="Retire {{ asset.asset_tag }}? Use this for devices that should not be in the register." aria-label="Retire {{ asset.asset_tag }} {{ asset.name }}">Retire</button>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</form>
+<div class="pager">
+  {% if prev_url %}<a class="btn secondary" href="{{ prev_url }}">Previous</a>{% endif %}
+  <span>Page {{ page }} of {{ pages }} &middot; {{ total }} asset{{ 's' if total != 1 }}</span>
+  {% if next_url %}<a class="btn secondary" href="{{ next_url }}">Next</a>{% endif %}
+</div>
+{% elif controls.q or controls.expr %}
+{{ no_matches("discovered assets", controls.q, controls.all_url) }}
+{% else %}
+{{ empty_state("Nothing discovered is waiting for triage", "When a connector finds a device the register does not know, it waits here until someone accepts or retires it.", action_href="/assets", action_label="Go to all assets") }}
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ static_url('js/bulk-select.js') }}" defer></script><script src="{{ static_url('js/discovered.js') }}" defer></script>{% endblock %}

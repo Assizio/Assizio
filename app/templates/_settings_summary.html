@@ -1,0 +1,28 @@
+{# DDR-017: Settings read first. One panel per topic shows the saved values as labelled facts with a Change
+   link-button to that topic's edit page; missing values read "Not set" or "Never", and a secret only "Set" or
+   "Not set". The caller block holds the <div> rows (setting_row) or any short text. #}
+{# @component
+when_to_use: One topic of a Settings page as read-only facts, with Change to its edit page.
+not_for: Actions that act now (Send a test email, Test connection): those get a panel of their own.
+canonical_example: {% call settings_panel("email-sending", "Sending", "/admin/email/edit", "Change email settings") %}{{ setting_row("Method", "Off") }}{% endcall %}
+#}{% macro settings_panel(id, title, change_href=None, change_label="Change", purpose=None) -%}
+<section class="card settings-panel" aria-labelledby="{{ id }}-title">
+  <div class="settings-panel__head">
+    <h2 id="{{ id }}-title">{{ title }}</h2>
+    {% if change_href %}<a class="btn secondary small" href="{{ change_href }}">{{ change_label }}<span class="visually-hidden"> ({{ title }})</span></a>{% endif %}
+  </div>
+  {% if purpose %}<p class="panel-purpose">{{ purpose }}</p>{% endif %}
+  {%- set body = caller() %}
+  {% if "settings-row" in body %}<dl class="facts settings-facts">{{ body }}</dl>{% else %}{{ body }}{% endif %}
+</section>
+{%- endmacro %}
+
+{# @component
+when_to_use: One labelled saved value inside a settings_panel; a blank value reads as `empty`.
+not_for: Editable fields, or values outside a Settings summary.
+canonical_example: {{ setting_row("Sender", config.from_address) }}
+#}{% macro setting_row(label, value, empty="Not set", multiline=False) -%}
+{#- multiline keeps a long text's own line breaks, such as check-out terms. -#}
+<div class="settings-row"><dt>{{ label }}</dt>
+  <dd{% if value is none or value == "" %} class="is-empty"{% elif multiline %} class="multiline"{% endif %}>{{ empty if value is none or value == "" else value }}</dd></div>
+{%- endmacro %}

@@ -1,0 +1,1530 @@
+[
+  {
+    "version": "4.1.1",
+    "date": "2026-12-27",
+    "summary": "A maintenance release that corrects the version label on self-hosted installations and matches links, Help and release notes to your edition.",
+    "admin": [
+      "If you run the register on your own server, set up your own backups. The Backups page and Help used to say that copies were made for you, which is true only of registers we host."
+    ],
+    "changed": [
+      "What's new lists the releases and changes that apply to the edition you run.",
+      "On a register you run yourself, Backups and Help say what to copy and who to ask.",
+      "People are told about a new version as soon as it is running, without anyone opening What's new first."
+    ],
+    "fixed": [
+      "Self-hosted installations are now labelled with the version they run. 4.1.0 was labelled 4.0.0.",
+      "The details shown when you point at a label stay closed after you press Escape.",
+      "Pages, menus and Help no longer link to features that your register does not include."
+    ],
+    "core": {
+      "summary": "A maintenance release that corrects the version label on self-hosted installations and matches links, Help and release notes to Assizio Core.",
+      "admin": [
+        "If you run the register on your own server, set up your own backups. The Backups page and Help used to say that copies were made for you, which is true only of registers we host."
+      ],
+      "changed": [
+        "What's new lists the releases and changes that apply to the edition you run.",
+        "On a register you run yourself, Backups and Help say what to copy and who to ask.",
+        "People are told about a new version as soon as it is running, without anyone opening What's new first."
+      ],
+      "fixed": [
+        "Self-hosted installations are now labelled with the version they run. 4.1.0 was labelled 4.0.0.",
+        "The details shown when you point at a label stay closed after you press Escape.",
+        "Pages, menus and Help no longer link to features that your register does not include."
+      ]
+    }
+  },
+  {
+    "version": "4.1.0",
+    "date": "2026-12-27",
+    "summary": "Clean separation between free Assizio Core and optional Assizio Intelligence and Assizio Identity editions, with offline signed licence verification.",
+    "admin": [
+      "Assizio Core now runs cleanly on its own without commercial add-ons installed, while Assizio Intelligence and Assizio Identity load only in licensed commercial editions.",
+      "Offline signed licences are now the only way to activate commercial modules across both hosted and self-hosted registers.",
+      "Commercial add-ons track their own database upgrades independently alongside Core upgrades."
+    ],
+    "changed": [
+      "Navigation, pages, scheduled tasks and server commands show only the modules installed and licensed for your register.",
+      "Sample company loading works cleanly in Assizio Core without requiring commercial connectors."
+    ],
+    "fixed": [
+      "New API tokens always receive read-only access by default when created directly.",
+      "Record pages no longer show links or buttons for commercial features that are not installed."
+    ],
+    "core": {
+      "summary": "Assizio Core runs on its own, without the commercial add-ons.",
+      "admin": [],
+      "changed": [
+        "Navigation and scheduled tasks show only what Assizio Core includes."
+      ],
+      "fixed": [
+        "New API tokens always receive read-only access by default when created directly."
+      ]
+    }
+  },
+  {
+    "version": "4.0.0",
+    "date": "2026-12-26",
+    "summary": "Open-core Assizio Core launch with clickable posture strips, a tabbed Identity workspace, quick-inspect triage drawers, field provenance, context maps and right-click menus.",
+    "admin": [
+      "Assizio now separates free Assizio Core from optional Assizio Intelligence and Assizio Identity modules under Settings, Modules and modes.",
+      "Self-hosted installations unlock commercial modules with an offline signed licence key, with a 30-day grace period and read-only fallback if a licence expires.",
+      "Microsoft Entra guest accounts are no longer linked automatically to existing Assizio accounts by email address.",
+      "New local passwords are checked against a built-in list of common passwords, and newly issued API tokens redirect cleanly so refreshing the page never issues a second token."
+    ],
+    "changed": [
+      "Asset and Identity lists open with clickable summary figures that filter the list in one click.",
+      "Asset rows show quiet vendor badges for connected discovery tools, and the Identity directory groups people, enterprise apps, AI agents and service accounts into clean tabs.",
+      "Selecting Quick inspect on a row opens a slide-over summary drawer with quick owner assignment, and record details show which tool supplied each field and when.",
+      "Asset, service and person overview pages show a compact context map of immediate connections, and saved views can be pinned to Home, turned into alert links or exported as dated evidence.",
+      "Right-clicking any row or choosing its menu button opens quick actions matching your permissions, including multi-select bulk actions."
+    ],
+    "fixed": [
+      "Home no longer displays an all-clear banner alongside outstanding work, and every Home figure links straight to the records it counts.",
+      "Navigation search finds common IT tasks directly, and tab strips re-measure their scroll indicators after fonts finish loading.",
+      "Inventory differences with Expected devices only now exclude endpoints and hardware peripherals when comparing against vCenter or Azure."
+    ],
+    "core": {
+      "summary": "The first release of Assizio Core, with clickable summary figures, quick inspection from lists and right-click menus.",
+      "admin": [
+        "Microsoft Entra guest accounts are no longer linked automatically to existing Assizio accounts by email address.",
+        "New local passwords are checked against a built-in list of common passwords, and newly issued API tokens redirect cleanly so refreshing the page never issues a second token."
+      ],
+      "changed": [
+        "The asset list opens with clickable summary figures that filter the list in one click.",
+        "Selecting Quick inspect on a row opens a slide-over summary drawer with quick owner assignment, and record details show which tool supplied each field and when.",
+        "Saved views can be pinned to Home or exported as dated evidence.",
+        "Right-clicking any row or choosing its menu button opens quick actions matching your permissions, including multi-select bulk actions."
+      ],
+      "fixed": [
+        "Home no longer displays an all-clear banner alongside outstanding work, and every Home figure links straight to the records it counts.",
+        "Navigation search finds common IT tasks directly, and tab strips re-measure their scroll indicators after fonts finish loading."
+      ]
+    }
+  },
+  {
+    "version": "3.19.1",
+    "date": "2026-12-17",
+    "summary": "Clearer access between companies, controls that are easier to press and read, and Help that matches the menus.",
+    "admin": [
+      "Check custom roles that check devices out. They now need view access to People.",
+      "If you have two or more companies, people can open and change only their own company's records. An Owner can still manage the people and accounts of every company.",
+      "With two or more companies, new assets and people join the company of whoever adds them, and only an Owner can put an asset in another company.",
+      "With two or more companies, give each service account a company. Until you do, it cannot open or add records."
+    ],
+    "changed": [
+      "A contract shows the same urgency wherever it appears.",
+      "Buttons, tick boxes, Help tips and menu links are easier to press, and search on a phone has a Close button.",
+      "Password and telephone fields have clearer edges, and text on selected items stays readable whatever colour your organisation uses.",
+      "Wide tables can be scrolled with the keyboard, and screen readers hear which record a row's button acts on.",
+      "Help matches the current menus and covers Home, filters and saved views, suggestions, the Explorer, disposal batches and deliveries.",
+      "The printed ISO 27001 register leaves out the list controls and says what it was filtered to."
+    ],
+    "fixed": [
+      "A device on loan can be retired only after its return is recorded.",
+      "Bulk changes apply only to the assets the list showed you.",
+      "Missing-device warnings follow the connection that last reported the device.",
+      "The keyboard stays inside the phone menu while it is open, and Escape closes one thing at a time.",
+      "On a phone, missing-device reviews and the Seen by details on an asset have their labels back.",
+      "Import errors are announced and easier to find.",
+      "Home's figures and the skip link no longer move when you ask for reduced motion."
+    ]
+  },
+  {
+    "version": "3.19.0",
+    "date": "2026-12-16",
+    "summary": "Clearer lists, forms and reports, and tighter rules on who can see and change records.",
+    "admin": [
+      "Check custom roles. Without access to People, a role can no longer change who owns, looks after or uses an asset, and gets no name suggestions in comments.",
+      "Admins now manage the on-site collectors of their own company. Owners can still manage all of them.",
+      "Disabling an account signs that person out everywhere. They need to sign in again if you enable it later.",
+      "When you upgrade a collector on Windows, clear its update address to switch it to manual updates."
+    ],
+    "changed": [
+      "After you edit a person or supplier, Save and Cancel take you back to the record you started from.",
+      "See the devices a person owns or has been assigned from the count on their page, or with the new Owner or assigned user filter.",
+      "Bulk changes list every asset that could not be changed, with the reason. Closing a disposal batch needs access to every asset in it.",
+      "Criticality reads Low, Medium, High or Critical. Everyday values are quieter, so warnings stand out, and missing values say Not set.",
+      "Home shows when notice is due on a contract, or how long ago you missed it.",
+      "A person's data export includes the access reviews they took part in.",
+      "Inventory differences filters work in a browser without scripts."
+    ],
+    "fixed": [
+      "An asset cannot be disposed of while its move awaits receipt, and a late stock-take correction no longer moves a disposed asset.",
+      "Two people who record a return or change a disposal batch at the same time no longer overwrite each other.",
+      "An incomplete Microsoft 365 import keeps the last confirmed licence holders, and you can see every leaver who still holds a licence.",
+      "Review due counts every connection, and software refused in Snow appears in Unapproved software.",
+      "Lists and reports tell you when nothing matches your filters and offer a way to clear them.",
+      "When a form cannot be saved, keyboard focus moves to the errors and each one leads to its field."
+    ]
+  },
+  {
+    "version": "3.18.1",
+    "date": "2026-12-16",
+    "summary": "Stricter checks on every release and hosted upgrade, with small corrections to Explorer and Suppliers.",
+    "admin": [],
+    "changed": [
+      "Hosted upgrades run exactly the software whose signature was checked, keep your managed settings in place, and finish only when background jobs are running.",
+      "Each release is checked against the exact version that was reviewed. The protection of the audit log is tested every time.",
+      "More tests confirm that Microsoft 365 lists, alerts and token lists show people only what they are allowed to see, and that access review decisions need a fresh sign-in check.",
+      "The on-site collector download contains only reviewed files."
+    ],
+    "fixed": [
+      "Labels on the Explorer keep their proper width when fonts load late.",
+      "The Suppliers portfolio menu scrolls within the screen on a phone.",
+      "Contracts and Renewals say Not set when a date is missing."
+    ]
+  },
+  {
+    "version": "3.18.0",
+    "date": "2026-12-15",
+    "summary": "Completes the visual overhaul across Home, Renewals, Inventory differences, Explorer Blast Radius, Mailboxes, Teams, Suppliers and Software evidence review.",
+    "admin": [
+      "Software evidence review is now separate from connector and API source settings. Manage file sources and API connections from Settings under Software sources."
+    ],
+    "changed": [
+      "Home opens with a slimmer greeting header, a Scope column and clearer task actions in the work queue, and relative update times for each data source.",
+      "Renewals aligns every band cleanly with separate Days left and Notice status columns and calm urgency indicators across Renewals, Contracts and Suppliers.",
+      "Inventory differences centres on one shaded comparison matrix with concise UTC cut-off times and compact Shared filters rows.",
+      "Explorer follows your chosen Light or Dark theme, starts higher on the screen, uses distinct icons for each record type, and docks an interactive five-metric Blast Radius bar above the graph with a drill-down drawer.",
+      "Filter in the list toolbar opens a compact anchored menu right under the button. Mailboxes, Teams and Suppliers bring results above the fold with a compact Portfolio and roles menu on Suppliers and a slide-over New team sheet."
+    ],
+    "fixed": [
+      "The bulk actions bar stays clear of the navigation sidebar, shows full stage names without cutting them off, and no longer flashes when a list loads.",
+      "Suggestions, Trends, Asset detail and Software resolve pill clipping, alignment gaps, stage duration counts and timestamp formatting.",
+      "Overdue renewal badges no longer overlap adjacent dates, Discovered asset rows fit cleanly on phones, and label roll names read in full on desktop."
+    ]
+  },
+  {
+    "version": "3.17.0",
+    "date": "2026-12-14",
+    "summary": "A clearer layout throughout: one place to search and filter every list, record pages with every detail in one panel, and forms in numbered sections.",
+    "admin": [
+      "Tell staff about the new layout before you upgrade. Saved views, dashboards and column choices carry over unchanged."
+    ],
+    "changed": [
+      "Home shows four figures at the top. Choose one to see that list of work beside the asset categories and data sources.",
+      "Search, filter, choose columns and save a view from the same bar on every list. On a phone, records show as short cards.",
+      "Asset, contract and person pages keep the work on the left and every detail in one panel on the right. Delete and similar actions sit under More.",
+      "Forms are split into numbered sections with help under each field. Settings pages show the current values first, with Change to edit them.",
+      "Record a review date, personal data, AI use and notes for each software decision. The software list shows PII and AI flags and when each review is due.",
+      "Hover over a trend graph, or use the arrow keys, to read each day's figure. Compare what each tool sees in one grid."
+    ],
+    "fixed": [
+      "Keyboard and screen reader users can read the trend graphs and scroll long tables. The notification bell keeps its name on a phone.",
+      "A cloud service, certificate or record is no longer marked as missing from device tools.",
+      "The Save button on a phone sits above the navigation bar instead of behind it."
+    ]
+  },
+  {
+    "version": "3.16.0",
+    "date": "2026-12-12",
+    "summary": "Save the records and columns you need, then follow outstanding work from Home to resolution.",
+    "admin": [
+      "Review who is responsible for accounts, connections and assistant access. Check any services that still need a company.",
+      "Check the organisation time zone for scheduled messages and imports. Review the effects before withdrawing connection evidence."
+    ],
+    "changed": [
+      "Combine groups of conditions, filter by tags and choose the order of columns. Share a saved view with a team. Each person sees only the records they can access.",
+      "See how long an asset has been in its current stage. Compare conflicting details before merging records and check why a match was made.",
+      "Confirm that equipment has arrived from My assets. Find a page by typing the task you want to complete.",
+      "Assign a case, review its history and track a service desk ticket. Check that the underlying problem has cleared before closing the case.",
+      "See rule checks and AI suggestions on separate tabs. Software reports distinguish zero recorded activity from missing information."
+    ],
+    "fixed": [
+      "When a saved condition becomes unavailable, the view pauses and explains what to do.",
+      "Search for assets and contracts beyond the first 500 choices. Move through long lists with the keyboard and return to the control you last used."
+    ]
+  },
+  {
+    "version": "3.15.0",
+    "date": "2026-12-12",
+    "summary": "See which devices and services depend on a product, then check the evidence behind each link.",
+    "admin": [
+      "Choose whether to import software from Snow License Manager, Microsoft Intune or Configuration Manager.",
+      "Review supplier and product decisions for each company, use and delivery type. An individual refusal still applies when the supplier’s other products are approved.",
+      "AI enrichment is off by default. Turn it on separately from quick answers and review the proposed use before enabling it."
+    ],
+    "changed": [
+      "Find approved and discovered software together. Open a product to see its versions, reporting tools and devices.",
+      "Use Explorer to follow a version to affected devices, Business apps and services. Large results can be downloaded as a filtered list.",
+      "Check which cloud services have recorded activity. The service, tenant and workspace stay separate, and an assignment alone does not count as use.",
+      "Coverage gaps is now Inventory differences. Compare two tools side by side or limit the list to expected devices.",
+      "Device activity shows when a device last reported and explains how the dates were compared.",
+      "Home loads suggestions faster on large registers. Assistant answers link to the records behind them."
+    ],
+    "fixed": [
+      "An incomplete software import keeps the previous evidence and shows when the last complete import finished.",
+      "If someone else saves an asset first, you can compare the latest record before trying again."
+    ]
+  },
+  {
+    "version": "3.14.0",
+    "date": "2026-12-12",
+    "summary": "Open an asset to see what it depends on and which services depend on it.",
+    "admin": [
+      "Software history starts with the first complete import after the update. Earlier device summaries stay in place."
+    ],
+    "changed": [
+      "Explorer shows the sources and dates behind each link and flags older evidence.",
+      "When business services are on, Explorer shows whether a service raises the importance of a record.",
+      "Software imports keep individual titles and versions alongside device summaries. The same laptop counts once across sources.",
+      "Home and the lists it opens use the same rules for active assets and upcoming deadlines."
+    ],
+    "fixed": [
+      "Contract downloads follow the filters on the list.",
+      "The summary leaves out renewal counts when you cannot view contracts."
+    ]
+  },
+  {
+    "version": "3.13.1",
+    "date": "2026-12-12",
+    "summary": "Home shows outstanding suggestions even when no dates are due.",
+    "admin": [],
+    "changed": [
+      "Home loads fewer records when showing upcoming expiries and renewals."
+    ],
+    "fixed": [
+      "Active assets opens the active list and Total assets includes retired records."
+    ]
+  },
+  {
+    "version": "3.13.0",
+    "date": "2026-12-11",
+    "summary": "The full life of an asset in one place: stage history, loans, stock, repairs, moves and disposals, plus business services, dependency suggestions, merging duplicates and a self-checking audit log.",
+    "admin": [
+      "API tokens now expire. Every token you already have will stop working 365 days after this update unless you rotate it, and you are warned 14 and 3 days before. Integrations can use their own service accounts under Settings, People and access, Service accounts.",
+      "To let Assizio suggest server dependencies from Microsoft Defender, grant the Microsoft Graph application permission ThreatHunting.Read.All and switch on Observe server connections for the Defender connection.",
+      "Repairs, stockrooms and business services are new modules, off until their first record exists. You can switch them on or off under Settings, Register set-up, Modules and modes.",
+      "A disposed asset now needs evidence such as a certificate, so the Suggestions inbox may list many older disposals at first. Admins set the thresholds for the new lifecycle checks under Suggestions.",
+      "Microsoft Defender no longer adds a separate asset for each piece of software. The old untouched ones are retired on the next sync, and Home's Unapproved software number now counts only titles a review turned down."
+    ],
+    "changed": [
+      "Each asset now keeps a history of its stages and shows how long it has been in the current one. Two new stages, In transit and Pending disposal, join the list.",
+      "Loans can have a return date, with a reminder before it is due and a notice once it is late.",
+      "You can mark locations as stockrooms, see what is in stock and get a suggestion when a model runs low.",
+      "Disposals now record how each asset was wiped and who took it, with links to the certificates, and can be done in batches.",
+      "You can track repairs and RMAs from the asset page, including what was done with the data before it left.",
+      "You can record an asset moving to a new person or site and see it until it arrives.",
+      "The Suggestions inbox now spots overdue repairs, moves and loans, disposals without evidence and low stock, and any card can be sent to the service desk.",
+      "Assizio can now suggest which servers depend on each other, from Azure and from the connections Defender or the on-site collector sees.",
+      "You can now record business services, see which ones each server, app or supplier supports, and find gaps in their recovery plans. The ISO 27001 audit pack gains a business continuity section.",
+      "You can merge two records of the same asset into one from the asset page, and the Discovery tab shows how each connector record was matched.",
+      "The audit log now protects itself against changes behind the scenes, and an administrator can check it is intact.",
+      "If you open a page above your access level, you now see what you need, what you have and who can change it.",
+      "People pages now show access levels by name, not by code.",
+      "The roadmap now matches how Freshservice and Snow work with the register today, and the help and the Tags and limits and Companies pages now say plainly who can see what."
+    ],
+    "fixed": [
+      "Connection tests now explain unexpected failures in plain words."
+    ]
+  },
+  {
+    "version": "3.12.0",
+    "date": "2026-12-10",
+    "summary": "A record card in the Explorer, new releases in your notifications, tables that fit their panels on every screen, and clearer help.",
+    "admin": [
+      "The register's address for coverage gap alert emails is now set once, under Settings, Email and notifications. If you had saved one on the coverage alerts page, it has been moved there.",
+      "Admins can switch usage information off for the whole organisation under Settings, Backups and usage, Usage information. It cannot be switched off for one person.",
+      "The on-site collector can now find its updates by itself once the update address is allowed through your firewall. The collector guide gives the address."
+    ],
+    "changed": [
+      "Clicking a record in the Explorer opens a small card beside it with its main details and quick buttons, instead of a full-height panel. More details still opens the full panel.",
+      "New releases appear in the notification centre with a short summary and a link to What's new.",
+      "The joiners list now shows 100 people a page with page buttons, instead of stopping at 500.",
+      "Menu names now match the page headings, and the help no longer asks you to run anything on a server.",
+      "A device whose serial number matches an asset but whose Entra device ID differs is now added as a new asset with a note, and the asset list can show devices that share a serial number."
+    ],
+    "fixed": [
+      "Tables no longer spill past the edge of their panel, on phones or at compact density.",
+      "An asset can no longer be linked to itself.",
+      "Connector forms no longer offer plain http addresses that would be refused."
+    ]
+  },
+  {
+    "version": "3.11.0",
+    "date": "2026-12-10",
+    "summary": "The Explorer now shows every link the register already knows about, including licences, and keeps them up to date as records change.",
+    "admin": [
+      "The database updates automatically on start-up and the relationship graph is rebuilt once in the background. Until that finishes the Explorer may show fewer links than usual.",
+      "For demos and testing, a new command-line option fills an empty register with an invented company, its people, assets, contracts and Microsoft 365 data. The deployment guide explains how to run it."
+    ],
+    "changed": [
+      "The Explorer shows owners, custodians, the person a device is assigned to, locations, teams and team members, and Microsoft 365 licences, as the old Relationship Explorer did.",
+      "Links in the Explorer update a few seconds after you change a record, without waiting for the nightly sync."
+    ],
+    "fixed": [
+      "When a record has nothing linked, the message now sits below its name instead of over it, and the breadcrumb at the top follows the record you re-centre on."
+    ]
+  },
+  {
+    "version": "3.10.0",
+    "date": "2026-12-10",
+    "summary": "Brings together the new four-part menu, Business apps register, read-only Freshservice contracts, an interactive dependency Explorer, an ISO 27001 audit pack, a proactive Governance inbox and nine read-only assistant tools.",
+    "admin": [
+      "The database updates automatically on start-up to add contract sync details, the Business apps register, endpoint software summaries, the relationship graph and the unified Governance inbox. Nothing is removed.",
+      "Settings, Register set-up, Modules and modes lets you turn manual contracts, software requests, check-outs and stock-takes on or off. A module that already holds records stays on, and turning one off hides it without deleting anything.",
+      "With Freshservice connected and Sync contracts on, contracts come from Freshservice each night or when you press Sync contracts now. They open in Freshservice with one click and their source details cannot be changed here.",
+      "AI enrichment proposals only run when quick answers are configured and switched on, and every proposal stays pending until a person accepts or edits it."
+    ],
+    "changed": [
+      "The menu is grouped into Inventory, Graph, Governance and Intelligence, with Requests shown only while that module is on. Software requests default to off while Freshservice runs your service desk, and check-outs and stock-takes default to off unless they already hold records.",
+      "Business apps, under Inventory, records each business application with its owner, supplier, ratings, personal data and links to contracts and assets, flagging unowned, unclassified, missing data processing agreement and expiring contract risks.",
+      "The asset page shows a compact Endpoint software and posture card with installed, end-of-support and unapproved counts, the riskiest titles and links to view the full software list in Defender or Tenable.",
+      "Explorer now maps dependencies automatically across vCenter, Azure, Microsoft 365, Entra, certificates, contracts, suppliers, teams and business applications, with an interactive dark and light canvas, Radial, Flow and Force layouts, Blast Radius simulation, manual relationship creation and PNG or SVG snapshot export.",
+      "Reports now includes an ISO 27001 audit pack with eight built-in governance and cross-tool risk lenses and CSV export.",
+      "The Governance inbox combines cross-silo risk checks (coverage drift, personal data at compound risk, high-impact renewals, leaver access exposure and critical-path certificate expiries) with optional AI enrichment proposals that offer one-click Accept, Edit and Accept, Snooze and Dismiss.",
+      "Connected AI assistants gain nine read-only governance tools covering entity search, record detail, structured register queries, blast-radius graph traversal, security posture, coverage gaps, ISO 27001 compliance gaps, person access and open suggestions."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "3.9.0",
+    "date": "2026-12-09",
+    "summary": "Tightens custom-role permissions across reports, exports, alerts and team limits, and improves background job, search and sync reliability.",
+    "admin": [
+      "The database updates automatically on start-up to prevent tags or teams that carry access limits from being removed while those limits are still in place.",
+      "Custom roles now follow their area permissions consistently across built-in reports, bulk exports, contract exports, alert lists, saved filters and the Home attention card."
+    ],
+    "changed": [
+      "Adding a member to or renaming a team that carries a tag access limit now requires an Administrator with no access limit, matching member removal.",
+      "Assistant sign-in errors are shown on the register page instead of redirecting unapproved assistants away automatically."
+    ],
+    "fixed": [
+      "Staff members who belong to an owning team now receive owner confirmation notifications in the register.",
+      "Custom roles with permission to edit assets now see the recipient list on the Check-out tab and triage controls on the software report.",
+      "Slow searches now show a clear message instead of an error page, and unusual digits in web addresses no longer cause server errors.",
+      "Multi-tenant Microsoft 365 imports now report a failure if any tenant fails to import, and background imports retry cleanly after unexpected errors.",
+      "Lost or stolen devices are now excluded from warranty lookups and recognised properly after service desk sync checks."
+    ]
+  },
+  {
+    "version": "3.8.0",
+    "date": "2026-12-09",
+    "summary": "Moves the bundled database to version 18 so new installations start on the latest long-term database platform.",
+    "admin": [
+      "Fresh installations use the new version 18 database automatically. Any existing test installation running version 17 should back up and restore into a fresh database volume as described in the deployment guide."
+    ],
+    "changed": [
+      "The bundled database now runs version 18."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "3.7.1",
+    "date": "2026-12-09",
+    "summary": "A behind-the-scenes release that speeds up our release checks so smaller updates and fixes can ship faster, with no changes to the register itself.",
+    "admin": [
+      "No database changes or configuration updates are needed for this release."
+    ],
+    "changed": [
+      "Release checks now focus on the areas each update touches, while the full safety sweep runs automatically every week in the background."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "3.7.0",
+    "date": "2026-12-08",
+    "summary": "A security and reliability release: AI assistants' changes are confirmed in your browser, sign-in and attacks on access tokens are recorded, administrators can erase a person or export what is held about them, and syncs, emails and exports are safer on large registers.",
+    "admin": [
+      "Three database changes run on upgrade. Finished stock-takes from before the upgrade get a saved record of their results, with a note on their page.",
+      "The background worker must be running for service desk emails and for notification emails: they are now sent by it.",
+      "A new setting, Changes an hour for each assistant (Settings, AI assistants), limits how many changes each AI assistant connection can make. It starts at 10.",
+      "Hosted servers need a few one-off steps before the next upgrade (a signer file, a metadata block and a restore-test key file). The deployment guide lists them.",
+      "Rebuild the Exchange worker image to get the large-tenant fix."
+    ],
+    "changed": [
+      "When an AI assistant wants to change an asset, you now confirm it yourself on a page in the register, and assistants can no longer make changes without that step.",
+      "Setting up an authenticator app or connecting a Microsoft account now asks for your password, and when an administrator removes a Microsoft tenant, people from it are signed out straight away.",
+      "Failed sign-ins and attacks on the register's access tokens are now recorded in the logs and audit log, and a password typed into the email box is no longer saved.",
+      "Sending records to the service desk is safer: emails go out in the background, a double click cannot send twice, and you can see which emails failed and try them again.",
+      "An administrator can now erase a person, which replaces their name and email address everywhere with a token while keeping the history, and can download everything the register holds about a person in one file.",
+      "If an old encryption key is lost, an administrator can now clear the saved passwords and secrets that can no longer be read, and is told exactly which ones to enter again.",
+      "Big reports now download as Excel or CSV when they are too long for a PDF, and Home loads faster on large registers.",
+      "Slow or oversized answers from vendors can no longer hold a sync for hours or use up memory.",
+      "There is now a security policy saying how to report a problem privately, and a runbook for what to do if a key, token or account is stolen.",
+      "Builds now refuse any software package that does not match its recorded checksum, and hosted upgrades check that each release was signed and approved by our own release process."
+    ],
+    "fixed": [
+      "A one-off empty answer from Microsoft 365 or an on-site collector no longer wipes out records you already hold.",
+      "Editing an asset no longer freezes details that a sync updated in the meantime, and finished stock-takes now stay exactly as they were when finished.",
+      "Full Access and Send As for very large Microsoft 365 tenants now finish over a few nightly runs instead of never completing.",
+      "If the background worker stops or a daily job stops running, the hosted service status check now flags it, and a job that could not save its result keeps trying."
+    ]
+  },
+  {
+    "version": "3.6.1",
+    "date": "2026-12-08",
+    "summary": "Security fixes: alerts stop reaching deactivated people, people limited by tag see less of Microsoft 365, sign-in is harder to guess at, and tag rule changes appear in the audit log.",
+    "admin": [
+      "If people reach the register directly on every network address rather than through your reverse proxy, block the Exchange worker's web address at the proxy or firewall. The deployment guide explains how."
+    ],
+    "changed": [
+      "When a tag rule adds or removes its tag, the audit log now says which rule did it and which assets it changed."
+    ],
+    "fixed": [
+      "An alert could still email a deactivated person when their address had been typed into its recipients. It no longer does.",
+      "People limited by tag could see Microsoft 365 mailboxes, SharePoint sites and apps whose linked asset had been deleted. They no longer can.",
+      "Repeated sign-in attempts from addresses in the same IPv6 network are now counted together, so changing address no longer gets round the limit. A busy server now asks people to wait a moment rather than leaving sign-in hanging.",
+      "The connection the Exchange worker uses now refuses requests that come through a proxy."
+    ]
+  },
+  {
+    "version": "3.6.0",
+    "date": "2026-12-08",
+    "summary": "Each person has a new Account access page showing what their Microsoft 365 accounts can reach, Suggestions point out risky access, and the Licences page is now a simple view of who holds what.",
+    "admin": [
+      "After upgrading, open Settings, Tags and limits and look for rules marked Broken. A rule whose filter relied on a category, custom field or choice that has since been removed has had its tags taken off. Correct its filter and save it to apply it again. People limited to that tag may see fewer assets until you do.",
+      "To see last sign-in times on Account access, grant the app registration the AuditLog.Read.All permission. Your organisation also needs an Entra ID P1 or P2 licence. Without these, everything else still works and sign-in times show as not known.",
+      "Licence prices, costs, renewal dates, bought and assigned numbers and the download of licences to reclaim have gone, with the graph, report and suggestion built on them. The renewals email alert has gone too, and alert lists that only covered renewals are switched off. The register no longer needs the Organization.Read.All permission for licences.",
+      "When you change where a connection or the mail server points (its address, certificate, port or user name), enter its password again in the same save, or the change is refused."
+    ],
+    "changed": [
+      "Account access, on each person's page for Editors and Admins, shows their accounts, devices and other assets, admin roles, apps, mailboxes and SharePoint sites in one place. Where something has not been collected it says not known rather than none.",
+      "Suggestions now point out admin accounts nobody has used for a while, leavers who still have access, apps with powerful permissions and guests with privileged access.",
+      "AI assistants you have connected can answer what one person's accounts can reach, for Editors and Admins.",
+      "The Licences page shows each Microsoft 365 product, who holds it, and anyone who has left but still holds a licence. The licence email alert now lists those leavers."
+    ],
+    "fixed": [
+      "If a tag rule's filter relied on a category, custom field or choice that was later removed, the rule could add its tag to every asset, and people limited to that tag could see more than intended. Such a rule now stops and its tags come off until it is fixed. The register also refuses to remove a category, custom field or choice while a rule uses it.",
+      "A saved connection or mail server password could be kept when the address it was for was changed. The register now asks for it again.",
+      "Turning Import ESXi hosts on or off no longer clears a vCenter connection's saved password.",
+      "A collector that is revoked, or registered again with a new key, no longer keeps the passwords saved for it."
+    ]
+  },
+  {
+    "version": "3.5.0",
+    "date": "2026-12-07",
+    "summary": "Backups are signed so a tampered copy is refused, the settings menu is easier to find your way around, and the register now always carries the Assizio name with your organisation's logo and colour.",
+    "admin": [
+      "Hosted registers sign their backups, and a restore refuses any copy that is unsigned, signed by someone else or changed. Older copies still open with a warning.",
+      "Branding is simpler: you set your organisation's name, logos, favicon, accent colour and sign-in message. Renaming the product, fonts, footer text, extra colours and branding packs are gone, and any values saved for them are ignored.",
+      "Email and alerts is now four items: Email and notifications, Alerts, Ownership and check-out, and Service desk. Register access is now People and sign-in. Old links still work."
+    ],
+    "changed": [
+      "The sign-in page and help home say what the register is for in a few plain words.",
+      "The native phone app is no longer planned. The register works in a phone's browser, including scanning labels for a stock-take."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "3.4.0",
+    "date": "2026-12-07",
+    "summary": "Imports and syncs now run in the background, scheduled jobs run inside the register instead of on the server's clock, notifications you asked to receive by email are emailed, and a number of security and reliability faults are fixed.",
+    "admin": [
+      "Upgrading needs one step on the server: remove its old scheduled jobs. The register's new worker runs them now, on UTC times. The deployment guide has the commands.",
+      "Only an Owner can change an Owner's email address or remove their authenticator app, and only an Admin whose access is not limited can change anyone's email address.",
+      "Deleting a person hands their reports and dashboard to you, so shared reports keep working. The audit log records the hand-over.",
+      "The register can now run more than one web process for busy organisations. The deployment guide, \"Web workers\", explains the settings."
+    ],
+    "changed": [
+      "Import now, Look up now and Sync now start the job in the background and answer at once. The page shows the result when it finishes.",
+      "Suggesting people to @mention needs permission to edit the record, and finds anyone in large organisations."
+    ],
+    "fixed": [
+      "Notifications set to Email are now emailed. If email is not set up they stay unread in the register instead of disappearing.",
+      "What's new no longer notifies everyone twice when two people open it at the same moment.",
+      "A report that takes too long shows a message instead of an error page.",
+      "Warranty lookups are no longer held up by duplicate or malformed serial numbers.",
+      "A Snow sync that receives a broken page now fails instead of reporting success.",
+      "A wrong encryption key set on the first start after an upgrade is refused instead of being kept."
+    ]
+  },
+  {
+    "version": "3.3.0",
+    "date": "2026-12-07",
+    "summary": "A reliability and security release: sign-in, invitations and AI assistant approvals are tightened, imports from Microsoft, Exchange and on-site collectors cope better with long runs and faults, several pages are faster, and a number of crashes are fixed.",
+    "admin": [
+      "An AI assistant approved by someone who could not change records can no longer change them, even if that person is later given more access. Reconnect an assistant if it should make changes.",
+      "Sending records to the service desk is limited to 1000 emails at a time, and each address receives them once.",
+      "A company that still has an on-site collector cannot be deleted. Move or remove the collector first; the message names it.",
+      "Old AI assistant activity is now tidied away: call records after 90 days, and assistants nobody has used for 90 days."
+    ],
+    "changed": [
+      "Custom roles can now export a selection and keep their own saved filters with view access, and a role that may edit people or suppliers sees the edit controls.",
+      "A custom role with access to contracts only can connect an AI assistant, and the approval page lists only what it can use.",
+      "AI assistants can find assets and contracts by the owner's email address.",
+      "Home, mailboxes, notifications and suggestions load with fewer database queries."
+    ],
+    "fixed": [
+      "Long Microsoft and Exchange imports no longer fail when their sign-in to Microsoft expires part way.",
+      "The Exchange mailbox import reports a failure when it could not read mailboxes, instead of an empty success, and no longer lists denied Send As rights as delegates.",
+      "An on-site collector picks up a connection being switched on or off, retries a sync that never started, and waits when a service asks it to slow down.",
+      "Imports skip stray control characters and malformed rows instead of failing, and a device whose asset was deleted during a sync no longer stops it.",
+      "The admin user pages, deleting a company, long audit entries, spreadsheet exports with unusual sheet names, double scans in a stock take and making an asset from a software request no longer cause errors.",
+      "Your last sign-in time is recorded only once sign-in has finished, and invitation links stop working as soon as they are cancelled or expire.",
+      "The notifications panel says your session has ended instead of showing the sign-in page inside it.",
+      "The collector password form no longer half clears when sealing fails, or sends twice on a double click.",
+      "Two quick-answer or assistant confirmations made at the same moment now take effect once."
+    ]
+  },
+  {
+    "version": "3.2.0",
+    "date": "2026-12-06",
+    "summary": "A security release: access limits hold when tags, teams and people change, signing out ends that session everywhere, assistant approvals and on-site collectors are tightened, and a number of smaller faults are fixed.",
+    "admin": [
+      "Invitations, and the links in mention and reply emails, now use the register address set under Admin, Email. Set it before you send invitations.",
+      "A tag or team that limits what people can see can no longer be deleted. Remove the limit first; the message names who it limits.",
+      "Only an Admin whose own access is not limited may take someone out of a team that carries a limit.",
+      "Changing the address of a connection that runs on an on-site collector clears its stored passwords. Type them again after saving.",
+      "On Windows the on-site collector now runs as its own service account. Upgrading moves an existing install over.",
+      "If the register is reachable directly on a public address rather than only through a proxy on the same machine, the installer no longer trusts forwarded client addresses. Add your proxy's address if you use one."
+    ],
+    "changed": [
+      "Signing out ends that session on the server, so a copy of it stops working. Your other devices stay signed in.",
+      "A session ends 24 hours after sign-in, however active it is.",
+      "Wrong passwords typed when changing your password or removing your authenticator app count towards the lockout, as at sign-in.",
+      "Custom roles that manage alerts can only choose, preview and send alerts for the areas they may view, and people only receive alert items they may see.",
+      "Azure and vCenter no longer retire machines because the account lost access to a subscription or datacentre, or because importing ESXi hosts was switched off. Those machines stay on the No longer in list for you to decide.",
+      "One upload from an on-site collector may hold at most 64 MB of records."
+    ],
+    "fixed": [
+      "Signing in while connecting an AI assistant lost the request and ended on an error page. You now land on the approval page.",
+      "Allow and Deny on the assistant approval page now apply only to the request the page shows, and browsers no longer block the return to the assistant.",
+      "A refused assistant change is no longer half saved.",
+      "The stock take scanning page can use the camera again.",
+      "A report condition of NaN or Infinity no longer causes an error, and a Home tile that fails shows a short message instead of breaking Home.",
+      "A malformed page from Tenable now fails the sync instead of showing hosts as having no vulnerabilities.",
+      "Several access checks were tightened: the asset spreadsheet export, saved filters, comment actions, service desk requests, stock takes and notifications now respect each person's role and tag limits.",
+      "Quick answers drafts are no longer written twice, and one bad draft no longer holds up the rest."
+    ]
+  },
+  {
+    "version": "3.1.0",
+    "date": "2026-12-06",
+    "summary": "Tabs for an area's own pages, Discovered rows you tick and accept together, a preview for arranging Home, a tidier API tokens page, a Breakdowns tile and the company in the asset spreadsheet.",
+    "admin": [
+      "The Home dashboard settings are a preview of the tiles: drag to reorder, size and remove from each tile's menu, then Save once.",
+      "The API tokens page lists each permission on its own line with what it allows.",
+      "Custom roles given \"run connectors and imports\" now have a Connector syncs page under Assets, with a Sync button for each connection.",
+      "The AI assistant settings now need an Admin whose access is not limited by tag."
+    ],
+    "changed": [
+      "Microsoft 365, Mailboxes, Licences and SharePoint sites are tabs on their area's page, so the sidebar no longer changes when you click an area.",
+      "On Discovered, tick several rows and accept or retire them together; Accept asks for the owner and classification in a small panel.",
+      "Suggestions in the asset list are a bulb and a count in their own column.",
+      "Home can show a Breakdowns tile: assets by category, by lifecycle stage and by classification.",
+      "The asset spreadsheet export has a company column, and the import reads it.",
+      "The notifications pop-up keeps Clear and All notifications in view at the bottom while the list scrolls."
+    ],
+    "fixed": [
+      "Microsoft 365 import messages say \"AI agents\" rather than \"Ai agents\".",
+      "A failed Microsoft sign-in check now asks you to try again instead of showing an error page.",
+      "The user form and the sign-in help describe roles correctly."
+    ]
+  },
+  {
+    "version": "3.0.1",
+    "date": "2026-12-06",
+    "summary": "After an upgrade, pages always load with the new styles and scripts, without a hard refresh.",
+    "admin": [],
+    "changed": [],
+    "fixed": [
+      "After an upgrade, a browser could draw the new pages with the stylesheet it kept from before for up to an hour. Each stylesheet and script now carries a version in its address."
+    ]
+  },
+  {
+    "version": "3.0.0",
+    "date": "2026-12-06",
+    "summary": "A new layout: a rail of areas down the left, a panel for the area you are in, and a clearer path along the top. Everything is where it was, only easier to reach.",
+    "admin": [
+      "Settings has its own list of six groups (People and access, Data sources, Register set-up, Alerts, Appearance, System), with a box to find a setting by name."
+    ],
+    "changed": [
+      "Areas sit on a labelled rail down the left; the pages and saved views of the area you are in sit in a panel beside it. Hide the panel to give the page more room.",
+      "The bar along the top shows where you are; each step opens a menu of the pages beside it.",
+      "Choose Comfortable or Compact density, and Auto, Light or Dark, from the account menu at the foot of the rail.",
+      "On a phone, the main areas sit in a bar along the bottom; More opens the rest.",
+      "Tick rows in a list and a bar of actions floats at the foot of the page; a box in the heading ticks the whole page.",
+      "Pages use the width of large and 4K screens, and record pages lay their sections out in two columns on the widest screens."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.59.1",
+    "date": "2026-12-05",
+    "summary": "Work behind the scenes to check each release more quickly. Nothing changes for people using the register.",
+    "admin": [],
+    "changed": [],
+    "fixed": []
+  },
+  {
+    "version": "2.59.0",
+    "date": "2026-12-05",
+    "summary": "Connect an AI assistant to the register, and quick answers to problem reports.",
+    "admin": [
+      "Under Settings, AI assistants and quick answers, let people connect AI assistants that support MCP. An assistant reads the register as the person who connected it, and sees only what they can see.",
+      "You can also let assistants change, add or retire assets. Each change is shown to the person first and made only when they agree.",
+      "See every connected assistant and disconnect any of them. Each person sees their own under Account, Connected assistants."
+    ],
+    "changed": [
+      "The roadmap groups items by theme."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.58.0",
+    "date": "2026-12-05",
+    "summary": "See what to do before it becomes a problem, print QR labels, and count your stock with a phone.",
+    "admin": [
+      "Set how far ahead each suggestion looks under Settings, Email and alerts, Suggestions.",
+      "Labels link to the register's address set under Email, so check it before printing. The camera for stock-takes needs the register on HTTPS."
+    ],
+    "changed": [
+      "Suggestions, under Reports, lists what needs doing, why, and the step to take. Dismiss one with a reason or send it to your service desk.",
+      "Print QR labels from an asset, from the records you tick, or from a location. Scanning a label opens the asset after sign-in.",
+      "Stock-takes, under Assets, lets you walk a site with your phone, scan labels, and see what is found, missing or in the wrong place."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.56.0",
+    "date": "2026-12-05",
+    "summary": "Discuss any record with colleagues, see what needs you in one place, and send records to your service desk.",
+    "admin": [
+      "Add your service desk addresses under Settings, Email and alerts, Service desk before anyone can send records. You can add your own templates there too.",
+      "Choose how each kind of notification reaches people by default under Settings, Email and alerts, Notifications."
+    ],
+    "changed": [
+      "Every record has a Discussion. Mention a colleague with @ and their email address, and they are told.",
+      "The Notifications entry at the top shows what needs your attention. Choose how each kind reaches you under Account, Notifications.",
+      "Tick records in a list to send them to your service desk, export them or tag them together.",
+      "People, teams and licences have Description and Notes."
+    ],
+    "fixed": [
+      "The asset page now shows the asset's Notes."
+    ]
+  },
+  {
+    "version": "2.55.0",
+    "date": "2026-12-05",
+    "summary": "An on-site collector brings in systems inside your network, such as vCenter, for a hosted register.",
+    "admin": [
+      "Under Connectors, On-site collectors, add a collector and use its one-time code to register it. You see its version, when it was last in contact and whether it is up to date.",
+      "A vCenter, Configuration Manager or Snow License Manager connection can run on a collector. Its passwords are encrypted in your browser for that collector, so the register never sees them.",
+      "Pick when a collector installs updates, delay one release if you need to, or revoke a collector at once. Admins get an email if a collector stops making contact."
+    ],
+    "changed": [
+      "Sync now on a connection that runs on a collector asks the collector to sync at its next contact."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.54.0",
+    "date": "2026-12-05",
+    "summary": "Every Exchange Online mailbox now appears in the register, with its size, last activity and who can open or send from it.",
+    "admin": [
+      "Under Mailboxes, Settings you make the certificate Exchange Online PowerShell uses and download its public part for your app registration. The private key never leaves the register.",
+      "Full Access and Send As are read by a separate worker that you start when you want them. The rest of the import works without it.",
+      "The import needs new read-only Microsoft permissions. Each one is optional, and the Mailboxes page names any that are missing."
+    ],
+    "changed": [
+      "Mailboxes sit under Identities. Filters show shared mailboxes nobody owns, mailboxes of people who have left, mailboxes with no recent activity and mailboxes near their quota.",
+      "A mailbox's page lists who has Full Access, Send As and Send on behalf."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.52.0",
+    "date": "2026-12-05",
+    "summary": "Assets are grouped into areas such as Hardware and Identities, and people can have more than one Microsoft 365 account.",
+    "admin": [
+      "Settings, Users and sign-in is now Register access, with Register users and End users as two tabs.",
+      "On a person's page you can link more than one Microsoft 365 account to them, for example a separate admin account. Leavers and licences then look at every linked account. A link never lets anyone sign in.",
+      "You can choose the area of a custom category on its edit page."
+    ],
+    "changed": [
+      "Under Assets you now find areas: Hardware, Software, Cloud applications, Identities, Data and Other. Each one is All assets narrowed to that kind of asset, with the columns that suit it. All assets still lists everything.",
+      "Licences now sit under Software, Microsoft 365 under Identities and SharePoint sites under Data. Their addresses have not changed.",
+      "Service accounts have a category of their own."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.51.1",
+    "date": "2026-12-05",
+    "summary": "The logo is centred and a little larger in the sidebar and on the sign-in page.",
+    "admin": [],
+    "changed": [
+      "The logo now sits centred in the sidebar and above the sign-in form, a little larger than before. Your organisation's own logo is centred the same way."
+    ],
+    "fixed": [
+      "In the dark theme the logo looked smaller than in the light theme. Both are now the same size."
+    ]
+  },
+  {
+    "version": "2.51.0",
+    "date": "2026-12-05",
+    "summary": "See when your register was last backed up, and what usage information it can record.",
+    "admin": [
+      "On registers we host, Settings, Backups and usage shows when the nightly copy, the month-end copy, the daily server backup and the restore test last ran and whether each worked. Those registers are in the UK, and copies are encrypted before they leave the server.",
+      "The Usage information tab beside it lists what the register can record about how it is used, what it never records and who sees it. It is not switched on yet."
+    ],
+    "changed": [],
+    "fixed": []
+  },
+  {
+    "version": "2.50.0",
+    "date": "2026-12-04",
+    "summary": "Behind-the-scenes work for the hosted service: steadier sign-in protection, alerts that never send twice and safer upgrades.",
+    "admin": [],
+    "changed": [
+      "Sign-in protection tells visitors apart, so someone repeatedly getting a password wrong can no longer hold up sign-in for everyone else.",
+      "If an email alert or coverage gap alert run is interrupted, the next run sends only to the people who had not had their email yet.",
+      "On the hosted service, connectors and email reach only addresses on the internet, over encrypted connections. Systems inside your own network will connect through the on-site collector."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.49.0",
+    "date": "2026-12-04",
+    "summary": "The register has its own logo, and the roadmap shows what is coming.",
+    "admin": [],
+    "changed": [
+      "The Assizio logo now appears in the sidebar, on the sign-in pages, on printed pages, in report downloads and in emails. Your organisation's own logo still replaces it wherever you have set one.",
+      "The roadmap page shows what is coming next, grouped into phases, in plain words.",
+      "Everyone signs in again once after this update.",
+      "New API tokens start with a new prefix. Tokens you already have keep working."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.48.1",
+    "date": "2026-12-04",
+    "summary": "The Connectors page is tidier: a card per connector, with the same actions on every connection.",
+    "admin": [],
+    "changed": [
+      "Settings, Connectors shows each connector you use as a card listing its connections, with Test, Sync now, Runs and Edit on one line for each. Connectors you have not set up are listed underneath."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.48.0",
+    "date": "2026-12-04",
+    "summary": "Build your own reports, see how figures change over time, and arrange Home your way.",
+    "admin": [
+      "Ask whoever hosts the register to switch on the daily figures job, so the trend graphs build up a history; it can also rebuild past vulnerability figures once.",
+      "Set the organisation's default Home under Settings, Home dashboard; everyone can still make their own copy."
+    ],
+    "changed": [
+      "Reports, Report builder lets you build a report on anything you can see, share it, and download it as a web page, PDF, Excel workbook or CSV file.",
+      "Reports, Trend graphs shows how vulnerabilities, missing devices, warranties, confirmations and more have changed over 30, 90 or 365 days.",
+      "Home is now your dashboard: move, size, add and remove tiles, or start from a ready-made dashboard.",
+      "Help now has two parts, Setting up and Using the register, and a page for each connector."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.47.0",
+    "date": "2026-12-04",
+    "summary": "One register for a group of companies, and roles you build yourself.",
+    "admin": [
+      "To bring in another company, add it under Settings, Users and sign-in, Companies, list its Microsoft tenant, and have that tenant's admin accept the consent link beside it.",
+      "Build roles under Settings, Users and sign-in, Roles, then choose one for a person on their user page."
+    ],
+    "changed": [
+      "Each asset and person belongs to a company, and the asset list can filter by company once there is more than one.",
+      "A tool can be connected more than once, for example an Intune connection for each company.",
+      "People from every listed company sign in with the same Sign in with Microsoft button.",
+      "A custom role decides which parts of the register a person can see or change, on top of any limit by tag."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.46.1",
+    "date": "2026-12-04",
+    "summary": "The asset list's rows are compact again with every tool switched on.",
+    "admin": [],
+    "changed": [],
+    "fixed": [
+      "With every tool switched on, the tool marks on the asset list keep three to a line instead of stacking, so rows stay short."
+    ]
+  },
+  {
+    "version": "2.46.0",
+    "date": "2026-12-04",
+    "summary": "SharePoint sites come into the register with their owners, and Lenovo devices get their warranty dates from Lenovo.",
+    "admin": [
+      "Add Sites.Read.All and GroupMember.Read.All to the People import's app registration, then choose Import now on the new SharePoint sites page.",
+      "To fill warranty dates from Lenovo, enter the client ID Lenovo gives you through your account manager under Settings, Connectors, Warranty lookups, test it and switch it on."
+    ],
+    "changed": [
+      "Each SharePoint site is an asset owned by the owners of its Microsoft 365 group, so sites nobody looks after are easy to find. An owner you choose is never changed by the import.",
+      "Lenovo devices are looked up by serial number every 30 days, and their warranty dates feed the warranty alerts. Dates someone typed are kept unless an admin chooses otherwise."
+    ],
+    "fixed": [
+      "The asset list fits a wide window with every tool switched on."
+    ]
+  },
+  {
+    "version": "2.45.0",
+    "date": "2026-12-03",
+    "summary": "Enterprise apps and AI agents from Microsoft 365 become assets with owners, and people show their admin roles.",
+    "admin": [
+      "Add RoleManagement.Read.Directory, Application.Read.All, Directory.Read.All and AgentIdentity.Read.All to the People import's app registration, then choose Import now on the new Microsoft 365 page. A part whose permission is missing is skipped and named there."
+    ],
+    "changed": [
+      "Each enterprise app and AI agent in your tenant is an asset with its owner, who is assigned to it and what permissions it holds, so the ones nobody looks after are easy to find.",
+      "A person's page shows their Microsoft 365 admin roles and whether they are a guest."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.44.0",
+    "date": "2026-12-03",
+    "summary": "Tags come from a list, rules tag assets for you, and access can be limited to some tags.",
+    "admin": [
+      "Settings, Tags and limits holds the tag list and the rules. Every tag already on an asset is now in it.",
+      "Limit a person on their user page, or a whole team on its page: they then see only assets carrying one of those tags, everywhere, and are refused the Settings pages.",
+      "Every Admin is now an Owner. An Owner can never be limited and is the only one who makes Owners."
+    ],
+    "changed": [
+      "Tags on the asset form are ticked from the list. Tags added by a rule are shown and cannot be removed by hand.",
+      "On the asset list, admins can turn the current filter into a rule with Make a rule."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.43.0",
+    "date": "2026-12-03",
+    "summary": "See which tools miss which assets, for every pair of tools, and share the common gaps as views.",
+    "admin": [
+      "Five shared views of common coverage gaps appear on the asset list while both their tools are switched on. You can rename them on the Coverage gaps report."
+    ],
+    "changed": [
+      "Coverage gaps, under Reports, shows for every pair of switched-on tools how many assets one sees and the other does not. Each number opens the asset list showing those assets, and the grid downloads as a spreadsheet.",
+      "Shared views appear on the asset list next to your own saved filters."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.42.0",
+    "date": "2026-12-03",
+    "summary": "See everything connected to a person or an asset, and what depends on what.",
+    "admin": [
+      "If the vCenter connector imports hosts, its next sync links each virtual machine to the host it runs on. Those links follow vCenter and cannot be removed by hand."
+    ],
+    "changed": [
+      "Explore relationships, on each person's and each asset's page, shows everything connected to them: assets, contracts, licences, and the assets each asset depends on or that depend on it. Choose how many steps out to look, from one to four.",
+      "The Relationships tab marks links vCenter made and keeps up to date."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.41.0",
+    "date": "2026-12-03",
+    "summary": "Search opens people and suppliers directly, and the Suppliers list's search keeps to what you may see.",
+    "admin": [],
+    "changed": [
+      "The Microsoft connectors show the register's own icons beside their names instead of Microsoft's logos.",
+      "Choosing a person or a supplier in search results or the command palette opens their own page."
+    ],
+    "fixed": [
+      "The Suppliers list's search could match contact details that Viewers cannot see. It now matches only what each person may see."
+    ]
+  },
+  {
+    "version": "2.40.0",
+    "date": "2026-12-03",
+    "summary": "Open a record from a list in a panel at the side, and tell asset types apart at a glance.",
+    "admin": [
+      "Each category now has an icon. Built-in categories have their own; custom categories show a tag until you pick another on the category's form, under Categories and fields."
+    ],
+    "changed": [
+      "Click a name on the assets, people, contracts, suppliers or software requests list and the record opens in a panel at the side, with the list still behind it. Open full page goes to the whole record; Close, Escape or Back take you back to the list exactly as you left it.",
+      "People and suppliers have a page of their own, which their names on the lists now open.",
+      "Each asset on the asset list shows an icon for its type beside its name, such as a laptop, a server, a cloud service or a document.",
+      "A strip above the asset list shows each type with a count. Pick one to see only that type; your other filters stay as they are.",
+      "New supplier, New location and New person on the asset form open in a panel at the side, and what you typed on the asset form stays where it was."
+    ],
+    "fixed": [
+      "Viewers could not open a supplier from the Suppliers list; its name now opens the supplier's page."
+    ]
+  },
+  {
+    "version": "2.39.0",
+    "date": "2026-12-03",
+    "summary": "Build filters from a field, an operator and values on the asset, contract and software request lists.",
+    "admin": [
+      "Scripts that call the API with a parameter it does not recognise now get an error that names it, instead of an unfiltered list."
+    ],
+    "changed": [
+      "Add filter opens a short list of fields grouped by topic, with a search. Pick a field, then how to compare it (is or is not, contains, before, after or within the last so many days), then the values.",
+      "Each filter shows above the list as a sentence, such as Category is Hardware or Warranty end within the last 30 days. Choose it to change it, or its cross to remove it.",
+      "Subtype offers only the subtypes of the categories you picked, and Seen by sits near the top of the fields.",
+      "The contracts list and the software requests list have the same filters, with suppliers, dates and names to filter on.",
+      "The asset list has a Sort menu next to Save view.",
+      "Links, saved filters and alert lists made before keep showing the same records."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.38.0",
+    "date": "2026-12-02",
+    "summary": "See your Microsoft 365 licences, who holds each one, and which ones you can reclaim.",
+    "admin": [
+      "To import licences, add the Microsoft Graph application permissions LicenseAssignment.Read.All and Organization.Read.All to the People import's app registration and grant admin consent again, then choose Import now on the Licences page.",
+      "Enter a price per licence on each product's page to see what the licences to reclaim cost, or switch prices off if your organisation manages licence costs elsewhere."
+    ],
+    "changed": [
+      "Editors and admins have a Licences page: every Microsoft 365 product, how many licences are bought and assigned, who holds each one and when each subscription renews.",
+      "Licences bought but never assigned, and licences held by people who have left, are listed so they can be reclaimed before the renewal, with a CSV.",
+      "Email alert lists can include licences to reclaim and Microsoft 365 renewals.",
+      "Search finds Microsoft 365 licences by name for editors and admins."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.37.0",
+    "date": "2026-12-02",
+    "summary": "Search now finds people, teams, contracts, suppliers, software requests and locations as well as assets.",
+    "admin": [],
+    "changed": [
+      "The search at the top of every page looks through assets, people, teams, contracts, suppliers, software requests and locations at once, in every field you can see, custom fields included.",
+      "Part of a word is enough, and a small spelling mistake in a longer word is forgiven.",
+      "Results come grouped by type, and a results page lists every match of a type, page by page.",
+      "Each person finds only what they could already open. Staff accounts find only their own items.",
+      "Tick boxes and radio buttons show a stronger glow when you move to them with the keyboard."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.36.0",
+    "date": "2026-12-02",
+    "summary": "Report a problem or ask for a feature from any page, and see our replies in the register.",
+    "admin": [],
+    "changed": [
+      "Anyone signed in can report a problem or ask for a feature from the account menu on any page, or under Help. The report keeps what you wrote, the page you were on, the version and the time, but nothing you had typed on that page.",
+      "My reports shows the reports you sent, their status and our replies.",
+      "Feature requests shows what people in your organisation have asked for. Add your name to a request instead of asking again.",
+      "Admins can read every report and our replies under Settings, Problem reports, and see who can answer them for us.",
+      "Your reports stay in your register. We are told about each new one by a short notice that holds none of what you wrote, and we read and answer it in your register."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.35.1",
+    "date": "2026-12-02",
+    "summary": "Tick boxes and radio buttons show clearly when you reach them with the keyboard.",
+    "admin": [],
+    "changed": [],
+    "fixed": [
+      "Every tick box and radio button now shows a clear outline when you reach it with the keyboard, on every form and settings page, in the light and the dark theme. Before, most of them showed only a faint glow."
+    ]
+  },
+  {
+    "version": "2.35.0",
+    "date": "2026-12-02",
+    "summary": "What's new and the roadmap are now in the register, for everyone who signs in.",
+    "admin": [],
+    "changed": [
+      "A What's new page lists every release from 2.0.0, newest first, in plain words: what changed, what was fixed and anything an admin needs to do. Releases with something for an admin to do are listed at the top.",
+      "A Roadmap page shows what is coming, grouped into phases, with each item's status. Items appear there once we choose to share them, and move to What's new when they ship.",
+      "Help in the sidebar now holds Help and guidance, What's new and Roadmap. People with the Staff level see What's new and Roadmap in their menu too."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.34.0",
+    "date": "2026-12-02",
+    "summary": "Coverage gap alerts per team: each team can have alerts of its own.",
+    "admin": [
+      "Your coverage gap alert settings are now the first alert, named Coverage gap alerts, and each earlier exclusion now covers each tool separately. Nothing needs changing, but you may want to split the alert by team under Admin, Coverage gap alerts."
+    ],
+    "changed": [
+      "Admins can set up to 20 coverage gap alerts, each with its own tool pairs, its own assets chosen with the asset list's filters, its own grace period and its own recipients: typed addresses, people in the register and whole teams.",
+      "The asset list can hand its current filter to a coverage gap alert, as it already does for email alert lists.",
+      "Editors can keep an asset out of one tool on its Discovery tab, with a reason and an optional review date. Every alert respects it. From the day after the review date the asset is alerted again, and the email says why.",
+      "Each alert has Run now, and its email's subject names the alert."
+    ],
+    "fixed": [
+      "One alert that fails no longer stops or undoes the others in the same run."
+    ]
+  },
+  {
+    "version": "2.33.0",
+    "date": "2026-12-02",
+    "summary": "Filters with more than one choice.",
+    "admin": [],
+    "changed": [
+      "Every filter on the asset list takes one value or several. Several values of one filter show assets that match any of them, and different filters must all match.",
+      "Subtype has a filter of its own.",
+      "The export, saved filters and email alert lists follow the same rules, and links and saved filters made before keep working.",
+      "The Add filter panel shows each filter as a group of tick boxes, and there is one chip per chosen value."
+    ],
+    "fixed": [
+      "The open filter panel no longer runs past the right edge of the page on wide screens.",
+      "A long filter handed to an email alert list is no longer cut short."
+    ]
+  },
+  {
+    "version": "2.32.3",
+    "date": "2026-12-02",
+    "summary": "Work behind the scenes to check each release more quickly. Nothing changes for people using the register.",
+    "admin": [],
+    "changed": [],
+    "fixed": []
+  },
+  {
+    "version": "2.32.2",
+    "date": "2026-12-02",
+    "summary": "More fixes from a first look at the new design.",
+    "admin": [],
+    "changed": [
+      "Row actions are icons on one line: a pen to edit, a bin to delete, and arrows to reorder classification levels, categories and custom fields. Each names its action when you point at it.",
+      "The tool pairs for coverage gap alerts are a grid: the tools that see an asset down the side and the tools it may be missing from across the top. You can click anywhere in a cell to tick it.",
+      "The tools the register reads from are called connectors everywhere, including the settings page that was called Integrations."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.32.1",
+    "date": "2026-12-02",
+    "summary": "Fixes from a first look at 2.32.0.",
+    "admin": [],
+    "changed": [
+      "The register's default name is Assizio. A product name saved on the branding page still takes its place.",
+      "Moving from page to page is quicker."
+    ],
+    "fixed": [
+      "New person showed a message instead of an email field, so an editor could not add a person.",
+      "Content no longer shifts sideways between long and short pages on wide screens."
+    ]
+  },
+  {
+    "version": "2.32.0",
+    "date": "2026-12-02",
+    "summary": "The command palette: jump to a page, an asset or a help page from the keyboard.",
+    "admin": [],
+    "changed": [
+      "Press Ctrl+K (Cmd+K on a Mac), or choose the search button in the top bar, to open the palette. Typing narrows the pages you can open, finds assets the way the asset list's search does, and lists matching help pages.",
+      "Admins can reach every settings page from it, including the ones shown as tabs.",
+      "Getting started help explains the palette."
+    ],
+    "fixed": [
+      "Viewers are no longer offered an Audit log link they cannot open."
+    ]
+  },
+  {
+    "version": "2.31.0",
+    "date": "2026-12-02",
+    "summary": "The help pages get a clearer layout, with a figure on each page.",
+    "admin": [],
+    "changed": [
+      "Each help page lists the other help pages on the left and its own sections on the right, which follow you as you scroll.",
+      "Each page has a drawing of the screen it describes. Steps are numbered, notes and warnings stand out, and each page ends with links to what to read next.",
+      "The help wording follows the screens as they are now, and Connectors help has a section on setting up a connector."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.30.0",
+    "date": "2026-12-01",
+    "summary": "The sign-in pages, My items and the account pages get the new design.",
+    "admin": [],
+    "changed": [
+      "My items starts with what you have to do: devices waiting for you to accept them and assets due for confirmation. When nothing is due it says so.",
+      "The sign-in, authenticator, password reset and invitation pages share one layout with your organisation's logo or name, and show which step you are on.",
+      "Errors sit next to the field they are about, with a summary at the top."
+    ],
+    "fixed": [
+      "The QR code for setting up an authenticator app was drawn too small, and too dark in the dark theme."
+    ]
+  },
+  {
+    "version": "2.29.0",
+    "date": "2026-12-01",
+    "summary": "The report pages get the new design, with coverage bars and tables whose figures line up.",
+    "admin": [],
+    "changed": [
+      "The agent coverage report opens with a bar for each connector showing the share of expected devices it reported in the last 30 days, against a 90% target.",
+      "The asset register report opens with the estate by category.",
+      "Reports say None, Not known, Never or Not set where they showed dashes, and columns of numbers and dates line up."
+    ],
+    "fixed": [
+      "Some connector logos spilled out of their tiles."
+    ]
+  },
+  {
+    "version": "2.28.0",
+    "date": "2026-12-01",
+    "summary": "The settings and admin pages get the new design, and connectors show each vendor's logo.",
+    "admin": [],
+    "changed": [
+      "The connectors page lists every connector in one panel with its logo, what it brings in, when it last ran and its state.",
+      "On the branding page the accent shades for both themes are drawn as you type a colour, with the contrast of white text on it.",
+      "Each settings page has a line saying what it is for, and the audit log opens each change's details on request."
+    ],
+    "fixed": [
+      "The audit log showed stray text for a missing value. It now says Not set."
+    ]
+  },
+  {
+    "version": "2.27.0",
+    "date": "2026-12-01",
+    "summary": "Forms get a clearer layout, with errors next to the field they are about.",
+    "admin": [],
+    "changed": [
+      "When a save fails, the form opens with a summary of what needs fixing, and each field shows its own message.",
+      "A second click on a save button while the first save is on its way does nothing, so a double click no longer creates two records.",
+      "Each section of a form has a line saying what it is for, and long forms keep their save button in reach."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.26.0",
+    "date": "2026-12-01",
+    "summary": "Asset, contract, software request and team pages get a record layout.",
+    "admin": [],
+    "changed": [
+      "Each record opens with a header, a plain sentence saying what needs attention and four key facts.",
+      "The asset page has a health panel with a mark for each tool, vulnerability counts and software past end of support.",
+      "History is a timeline, newest first, showing who changed what.",
+      "Reviews turn amber 30 days before they are due."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.25.0",
+    "date": "2026-11-30",
+    "summary": "The asset list and the other lists get a filter bar, sortable columns and clearer empty states.",
+    "admin": [],
+    "changed": [
+      "Filters sit under Add filter, and each filter applied shows as a chip you can remove on its own.",
+      "Saved filters show as views above the asset list, and column headings sort the list.",
+      "The asset list shows a mark for each tool that sees an asset, and a health column from Tenable and Defender.",
+      "Lists turn into cards on a phone, and an empty list says why it is empty."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.24.0",
+    "date": "2026-11-30",
+    "summary": "A new look for the whole register, in light and dark.",
+    "admin": [],
+    "changed": [
+      "Every page has new colours, type and layout. The theme follows your device unless you pick one in the top bar.",
+      "A sidebar groups the pages (Home, Assets, Contracts, People, Software requests, Reports, Settings, Help), with counts for overdue renewals and assets waiting to be triaged.",
+      "Home has a Needs attention list, most urgent first.",
+      "Your organisation's primary colour becomes the accent for buttons, links and the focus outline.",
+      "Branding that used Bricolage Grotesque or Plus Jakarta Sans now shows the default typeface, Host Grotesk.",
+      "Red is kept for real problems; expired warranties and overdue reviews show in amber."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.23.1",
+    "date": "2026-11-30",
+    "summary": "Fixes from a code review of 2.23.0.",
+    "admin": [],
+    "changed": [],
+    "fixed": [
+      "A checked-out device can no longer be retired through the API.",
+      "The API accepts a category's own detail fields and custom fields, so a required custom field no longer blocks every new asset made through it.",
+      "Retiring machines that stay missing counts only assets in use when working out how many one run may retire.",
+      "A serial number made of one repeated character is treated as a placeholder, so two machines reporting it are no longer merged.",
+      "The check-out report's download holds every check-out instead of stopping at 5,000 rows.",
+      "Two admins removing each other at the same moment can no longer leave the register without an admin.",
+      "Several double clicks and unusual values gave an error page instead of a message."
+    ]
+  },
+  {
+    "version": "2.23.0",
+    "date": "2026-11-29",
+    "summary": "API tokens that can make changes.",
+    "admin": [],
+    "changed": [
+      "Admins choose each token's permissions: read the register, add assets, change assets, retire assets, and add software requests. Existing tokens can still only read.",
+      "Every change made with a token is in the audit log under the token's name and its owner.",
+      "A token never does more than the person who made it can do now, and stops working when they are deactivated."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.22.0",
+    "date": "2026-11-29",
+    "summary": "Saved filters per person.",
+    "admin": [],
+    "changed": [
+      "On the asset list you can save the current filters and sort under a name, open them again and delete them.",
+      "Saved filters are private to the person who saved them, up to 50 each."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.21.0",
+    "date": "2026-11-29",
+    "summary": "Retiring machines that stay missing, if an admin switches it on.",
+    "admin": [],
+    "changed": [
+      "The vCenter, Configuration Manager and Azure connectors can retire an asset that has stayed missing for a set number of days. It is off until an admin switches it on.",
+      "It never retires a device that is checked out or that another tool has seen recently, never deletes anything, and stops when too many machines would go at once."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.20.0",
+    "date": "2026-11-29",
+    "summary": "My items for everyone, and a new Staff level that sees only a person's own items.",
+    "admin": [
+      "People who sign in with Microsoft for the first time, and people added by the people import, now get the Staff level instead of Viewer. Give anyone who needs to see the whole register the Viewer level under Admin, Users."
+    ],
+    "changed": [
+      "Staff see My items, the help that applies to them and their account, and nothing else.",
+      "My items lists the devices in your name as well as the assets you own.",
+      "My assets is now called My items."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.19.0",
+    "date": "2026-11-29",
+    "summary": "Password reset by email, if an admin switches it on.",
+    "admin": [],
+    "changed": [
+      "With it switched on under Admin, Sign-in, the sign-in page offers Forgotten your password. The link in the email works once, for 30 minutes.",
+      "People with an authenticator app are asked for its code before the new password is set.",
+      "Two new emails, Password reset and Password changed, can be reworded under Admin, Email wording."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.18.0",
+    "date": "2026-11-29",
+    "summary": "An authenticator app for password sign-in.",
+    "admin": [
+      "Every admin who signs in with a password is asked to set up an authenticator app, such as Microsoft Authenticator, at their next sign-in. Keep the recovery codes it gives you somewhere safe."
+    ],
+    "changed": [
+      "Admin, Sign-in chooses whether the app is off, required for admins (the default) or required for everyone.",
+      "Anyone can set up an app under Account, Authenticator app, and make new recovery codes there.",
+      "Admins can remove someone's app from their page under Admin, Users.",
+      "Microsoft sign-ins keep their own multi-factor check."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.17.0",
+    "date": "2026-11-29",
+    "summary": "Email alerts.",
+    "admin": [],
+    "changed": [
+      "Admins build up to 20 alert lists under Admin, Email alerts: warranty ending, support ending, end of life, contract renewals, supplier reviews due and missed owner confirmations, each looking ahead as far as you choose.",
+      "A list can go to set addresses, chosen people, or each owner with only the items they own.",
+      "Preview shows what a list would send today, and Run now sends it at once.",
+      "When the register's address is set under Admin, Email, alert emails link to each item."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.16.1",
+    "date": "2026-11-29",
+    "summary": "The register starts faster. Nothing changes for people using it.",
+    "admin": [],
+    "changed": [],
+    "fixed": []
+  },
+  {
+    "version": "2.16.0",
+    "date": "2026-11-29",
+    "summary": "Invitation emails.",
+    "admin": [],
+    "changed": [
+      "When an admin adds a user they can send an invitation email, and the person chooses their own password from the link. The link works once, for 72 hours.",
+      "An account with no password, such as one added by the people import, can be sent an invitation from its page."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.15.0",
+    "date": "2026-11-29",
+    "summary": "One set of filter rules for the asset list, the download and the API.",
+    "admin": [],
+    "changed": [
+      "A link that filters the asset list filters the download and the API in exactly the same way.",
+      "The API now filters by department and by custom fields, as the list already did."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.14.0",
+    "date": "2026-11-29",
+    "summary": "Exact money values and other housekeeping.",
+    "admin": [],
+    "changed": [
+      "Costs are stored exactly, to two decimal places, so totals add up to the penny. An amount with more decimal places is refused with a message.",
+      "A sync left running by a restart no longer blocks syncs for two hours.",
+      "Admin, Users has Unlock beside a locked account."
+    ],
+    "fixed": [
+      "A hand-entered tag with a very long number no longer breaks tag numbering for its category."
+    ]
+  },
+  {
+    "version": "2.13.0",
+    "date": "2026-11-28",
+    "summary": "Joiners and leavers.",
+    "admin": [],
+    "changed": [
+      "Reports, Leavers lists everyone who has left and the assets still in their name, with a download. A person counts as a leaver when their Microsoft Entra account is switched off or gone, or their register account is deactivated.",
+      "An asset's page says when someone who has left still holds it.",
+      "Nothing happens on its own: editors decide what to do with each asset."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.12.0",
+    "date": "2026-11-28",
+    "summary": "Fixes from an outside review of 2.11.0.",
+    "admin": [
+      "Guests from other organisations no longer get an account on their first Microsoft sign-in. To make this check exact, add the optional acct claim to the register's app registration in Microsoft Entra."
+    ],
+    "changed": [
+      "An asset with check-out records can no longer be deleted; mark it disposed or retired instead.",
+      "A checked-out device cannot be retired or disposed of until its return is recorded.",
+      "Emails sent through Microsoft 365 carry a plain-text copy."
+    ],
+    "fixed": [
+      "Connect Microsoft account works in Chrome and Edge again.",
+      "A device already in the register gets its vulnerability counts on the tool's first sync.",
+      "Coverage gap alerts no longer email every gap again after a tool was switched off for a while.",
+      "Double-clicked forms give a message instead of an error page."
+    ]
+  },
+  {
+    "version": "2.11.0",
+    "date": "2026-11-28",
+    "summary": "Vulnerability and end-of-support summary on each device.",
+    "admin": [],
+    "changed": [
+      "Each device's Overview shows open vulnerabilities by severity from Tenable, and installed software past or near end of support from Defender, with a link to the tool for the details.",
+      "The counts are kept for every sync for 400 days, ready for trends later."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.10.0",
+    "date": "2026-11-28",
+    "summary": "Laptop check-out and return.",
+    "admin": [],
+    "changed": [
+      "Editors check a device out to a person on its Check-out tab and record its return with its condition, as evidence for ISO 27001.",
+      "The person can be asked to accept the device and your terms and conditions on My items.",
+      "The Device check-outs report shows what is checked out, returned and waiting for acceptance."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.9.0",
+    "date": "2026-11-28",
+    "summary": "Owner confirmation, teams and the people import.",
+    "admin": [],
+    "changed": [
+      "My assets shows each person the assets they own, themselves or through a team, and lets them confirm the ones they still hold.",
+      "Teams: every member of a team can confirm its assets.",
+      "Confirmations are due every 12 months by default, or as often as you set per category or per asset.",
+      "Admin, People import brings people and teams in from Microsoft Entra or a CSV file. Importing from Entra needs the Microsoft Graph application permission User.Read.All with admin consent.",
+      "The Owner confirmations report shows every owned asset and its last confirmation."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.8.0",
+    "date": "2026-11-28",
+    "summary": "Coverage gap alerts.",
+    "admin": [],
+    "changed": [
+      "Admins can switch on emails about assets one tool sees and another does not, such as in vCenter but not in Tenable, once a grace period has passed.",
+      "Each gap is emailed once while it stays open.",
+      "Editors can leave an asset out of the alerts on its Discovery tab, with a reason."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.7.0",
+    "date": "2026-11-27",
+    "summary": "Which tools see each asset.",
+    "admin": [],
+    "changed": [
+      "Each asset's Discovery tab has a Seen by table showing every connected tool, whether it sees the asset and when it last listed it.",
+      "Each connector has a period for counting an asset as seen, 30 days by default.",
+      "The asset list, the download and the API filter on Seen by and Not seen by, such as in vCenter but not in Tenable."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.6.0",
+    "date": "2026-11-27",
+    "summary": "Microsoft Azure connector.",
+    "admin": [],
+    "changed": [
+      "A read-only connector brings in Azure virtual machines and Azure Arc-enabled servers. It needs the Reader role on your subscriptions or a management group.",
+      "Machines no longer in Azure are listed after a grace period; nothing changes on its own.",
+      "When Microsoft Entra refuses a connector's sign-in, the message says why."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.5.0",
+    "date": "2026-11-27",
+    "summary": "Microsoft Configuration Manager connector.",
+    "admin": [],
+    "changed": [
+      "A read-only connector brings in the devices with the Configuration Manager client, including servers Intune does not manage.",
+      "It signs in with a Windows account over a secure connection, and can trust your site's own certificate.",
+      "Devices no longer in Configuration Manager are listed after a grace period; nothing changes on its own."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.4.0",
+    "date": "2026-11-27",
+    "summary": "VMware vCenter connector.",
+    "admin": [],
+    "changed": [
+      "A read-only connector brings in virtual machines and, if you choose, the ESXi hosts.",
+      "It can trust vCenter's own certificate or your organisation's.",
+      "Machines no longer in vCenter are listed after a grace period; nothing changes on its own."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.3.0",
+    "date": "2026-11-27",
+    "summary": "The register can send email.",
+    "admin": [],
+    "changed": [
+      "Admin, Email sends through Microsoft 365 or through your own mail server, with a test email to check it.",
+      "Admins can change the wording of each email, with a preview.",
+      "A log of sent email is kept for a year, without the emails' text."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.2.0",
+    "date": "2026-11-26",
+    "summary": "Sign in with Microsoft, with multi-factor authentication.",
+    "admin": [],
+    "changed": [
+      "People can sign in with their Microsoft account from your own tenant. Sign-ins without multi-factor authentication are turned away unless you switch that off.",
+      "Admins connect their Microsoft account from the Account page.",
+      "Password sign-in can be switched off for everyone except named break-glass admins."
+    ],
+    "fixed": []
+  },
+  {
+    "version": "2.1.0",
+    "date": "2026-11-26",
+    "summary": "A simpler and more secure way for us to install and upgrade the register. Nothing changes for people using it.",
+    "admin": [],
+    "changed": [],
+    "fixed": []
+  },
+  {
+    "version": "2.0.0",
+    "date": "2026-11-26",
+    "summary": "The register moves to a database server built for many people working at once. Nothing changes in how it is used.",
+    "admin": [],
+    "changed": [],
+    "fixed": []
+  }
+]

@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, list_controls with context %}
+{% from "_review_auth.html" import confirm with context %}
+{% block title %}Access reviews &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{{ page_head("Access reviews", purpose="Check current permissions, record a decision and agree who will follow up. A decision leaves access unchanged.") }}
+{% for choice in companies %}
+  {% if choice.id == company %}<h2>{{ choice.name }}</h2>{% endif %}
+{% endfor %}
+{% if companies | length > 1 %}
+<form method="get" action="/admin/access-reviews" class="filter-bar">
+  <label>Company <select name="company_id">
+    {% for choice in companies %}<option value="{{ choice.id }}"{% if choice.id == company %} selected{% endif %}>{{ choice.name }}</option>{% endfor %}
+  </select></label>
+  <button class="btn secondary" type="submit">Switch company</button>
+</form>
+{% endif %}
+{{ list_controls(controls) }}
+{% if not controls.error %}
+<div class="card">
+  <div class="table-wrap">
+    <table>
+      <thead><tr>{% for key in controls.selected %}<th scope="col">{{ labels[key] }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for row, owner, url in rows %}
+        {% set subject = row.subject %}
+        <tr>
+          {% for key in controls.selected %}
+          <td>
+            {% if key == "name" %}<a href="{{ url }}">{{ subject.name }}</a>
+            {% elif key == "kind" %}{{ kinds[subject.kind] }}
+            {% elif key == "owner" %}{{ owner or "Unassigned" }}
+            {% elif key == "purpose" %}{{ row.purpose or ("Not required" if subject.kind == "person" else "Purpose missing") }}
+            {% elif key == "next_review" %}{{ row.next_review | date if row.next_review else "Date missing" }}
+            {% elif key == "outcome" %}{{ outcomes[row.previous.outcome] if row.previous else "No decision" }}
+            {% elif key == "reviewed" %}{{ row.previous.reviewed_at | datetime if row.previous else "Never" }}
+            {% elif key == "flags" %}
+              <strong>{{ "Outstanding" if row.outstanding(today) else "Reviewed" }}</strong>
+              {% for flag in row.flags(today) %}<div>{{ flag }}</div>{% endfor %}
+            {% elif key == "permissions" %}{{ subject.permissions | rights | join(", ") or "No current permissions" }}
+            {% elif key == "last_used" %}{{ subject.last_used_at | datetime if subject.last_used_at else ("Never used" if subject.usage_known else "Use unknown") }}
+            {% endif %}
+          </td>
+          {% endfor %}
+        </tr>
+        {% else %}<tr><td colspan="{{ controls.selected | length }}">No records match.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "_admin_pager.html" %}
+</div>
+{% if total %}
+<details class="card">
+  <summary>Export dated evidence for {{ total }} matching records</summary>
+  <p class="help">Both downloads cover all matching pages. Keep the files in restricted storage.
+    Neither includes the approved purpose or decision reason.</p>
+  {% for action, label, state in exports %}
+  <h3>{{ "Dated evidence with permissions and last decision" if action == "export" else "Visible columns in the selected order" }}</h3>
+  <form method="post" class="form-stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {{ confirm(action, state, label) }}
+  </form>
+  {% endfor %}
+</details>
+{% endif %}
+{% if legacy %}
+<details class="card">
+  <summary>Unallocated service accounts ({{ legacy | length }})</summary>
+  <p>Allocate one service account to the selected company. This does not grant inventory access.</p>
+  <form method="post" class="form-stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Service account <select name="service_id" required>
+      <option value="">Choose an account</option>
+      {% for service in legacy %}<option value="{{ service.id }}"{% if service.id == service_id %} selected{% endif %}>{{ service.name }}</option>{% endfor %}
+    </select></label>
+    {{ confirm("assign", assign_auth, "Allocate to this company") }}
+  </form>
+</details>
+{% endif %}
+{% endif %}
+{% endblock %}

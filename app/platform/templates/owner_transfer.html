@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid, empty_state with context %}
+{% block title %}Transfer ownership &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head("Transfer ownership", purpose="Make another Admin the Owner of this register.") %}
+    <a class="btn secondary" href="/admin/users">Cancel</a>
+  {% endcall %}
+
+{% if not candidates %}
+{{ empty_state("No other Admin to choose", "Ownership can go to an active Admin who can sign in. Add one, or make someone an Admin, then come back.", action_href="/admin/users/new", action_label="New user") }}
+{% else %}
+{{ form_errors(errors) }}
+
+<form method="post" action="/admin/users/owner" class="form-sheet">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <fieldset>
+    <legend>New Owner</legend>
+    <p class="form-purpose">An Owner sees every company and the whole register, and is the only one who can make or remove Owners.</p>
+    <div class="form-grid">
+      <div class="col-6">
+        <label for="owner_id">Admin</label>
+        <select id="owner_id" name="owner_id" required{{ invalid(errors, 'owner_id') }}>
+          <option value="">Choose an Admin</option>
+          {% for person in candidates %}
+          <option value="{{ person.id }}"{% if values.get('owner_id') == person.id | string %} selected{% endif %}>{{ person.display_name }} ({{ person.email }}){% if company_names %}, {{ company_names.get(person.company_id) }}{% endif %}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, 'owner_id') }}
+        <div class="help">Active Admins who can sign in. Any limit by tag on the person you choose is removed.</div>
+      </div>
+      <div class="col-6">
+        <label for="confirm_email">Their email address</label>
+        <input type="email" class="mono" id="confirm_email" name="confirm_email" value="{{ values.get('confirm_email', '') }}" autocomplete="off" maxlength="254" required{{ invalid(errors, 'confirm_email') }}>
+        {{ field_error(errors, 'confirm_email') }}
+        <div class="help">Type it to confirm you have the right person.</div>
+      </div>
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend>Your access</legend>
+    <p class="form-purpose">What you can do once they are the Owner.</p>
+    <div class="form-grid">
+      <div class="wide">
+        <label><input type="radio" name="after" value="admin"{% if values.get('after') != 'stay' %} checked{% endif %}{% if limited_after %} aria-describedby="limited-after"{% endif %}> I become an Admin (only an Owner can make you one again)</label>
+        {% if limited_after %}<div class="help" id="limited-after">A limit by tag applies to you once you are no longer an Owner. You will see only part of the register and lose most settings pages.</div>{% endif %}
+      </div>
+      <div class="wide">
+        <label><input type="radio" name="after" value="stay"{% if values.get('after') == 'stay' %} checked{% endif %}> I stay an Owner too</label>
+      </div>
+    </div>
+  </fieldset>
+  <div class="form-actions">
+    <button type="submit" class="btn">Transfer ownership</button>
+    <a class="btn secondary" href="/admin/users">Cancel</a>
+  </div>
+</form>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, move_buttons, delete_button with context %}
+{% block title %}Classification levels &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{{ page_head("Classification levels", purpose="The sensitivity levels people pick for an asset, least sensitive first.") }}
+
+<p class="help">Levels are listed least sensitive first. Assets store the level's name, so renaming a level relabels every asset that carries it. The order is used in lists, filters and the dashboard. An inactive level stays on the assets that have it but is no longer offered for new choices.</p>
+
+{% if errors %}
+<div class="errors" role="alert">
+  <ul>
+    {% for error in errors %}
+    <li>{{ error }}</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+<div class="card">
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Order</th>
+          <th scope="col">Name</th>
+          <th scope="col">Description</th>
+          <th scope="col">Status</th>
+          <th scope="col">Assets</th>
+          <th scope="col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for level in levels %}
+        {% set used = counts.get(level.name, 0) %}
+        <tr>
+          <td>
+            {{ move_buttons('/admin/classification/' ~ level.id ~ '/move', loop.first, loop.last, level.name) }}
+          </td>
+          <td><a href="/admin/classification/{{ level.id }}/edit">{{ level.name }}</a></td>
+          <td>{{ level.description }}</td>
+          <td>
+            <span class="badge {{ 'quiet' if level.is_active else 'muted' }}">{{ 'Active' if level.is_active else 'Inactive' }}</span>
+          </td>
+          <td>
+            {% if used %}
+            <a href="/assets?classification={{ level.name | urlencode }}">{{ used }}</a>
+            {% else %}0{% endif %}
+          </td>
+          <td>
+            <div class="row-actions">
+              <form method="post" action="/admin/classification/{{ level.id }}/active">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="active" value="{{ '0' if level.is_active else '1' }}">
+                <button type="submit" class="btn secondary small" aria-label="{{ 'Deactivate' if level.is_active else 'Activate' }} {{ level.name }}">{{ 'Deactivate' if level.is_active else 'Activate' }}</button>
+              </form>
+              {% if used == 0 %}
+              {{ delete_button('/admin/classification/' ~ level.id ~ '/delete', 'Delete the classification level ' ~ level.name ~ '?', level.name) }}
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6">No classification levels yet. Add the least sensitive one below.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<form method="post" action="/admin/classification">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <fieldset>
+    <legend>Add a classification level</legend>
+    <div class="form-grid">
+      <div>
+        <label for="name">Name</label>
+        <input type="text" id="name" name="name" value="{{ values.get('name', '') }}" required maxlength="60">
+        <div class="help">Up to 60 characters, unique whatever the capitals. New levels go to the end of the list, most sensitive.</div>
+      </div>
+      <div class="wide">
+        <label for="description">Description</label>
+        <textarea id="description" name="description" rows="3" maxlength="500">{{ values.get('description', '') }}</textarea>
+        <div class="help">What belongs at this level, for whoever classifies. Optional, up to 500 characters.</div>
+      </div>
+    </div>
+  </fieldset>
+  <p class="actions">
+    <button type="submit" class="btn">Add level</button>
+  </p>
+</form>
+{% endblock %}

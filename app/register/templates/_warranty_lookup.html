@@ -1,0 +1,32 @@
+{# The asset's last warranty lookup with its maker (2.46.0): one dt/dd pair inside the Warranty facts. Plain text only.
+   The dates are kept when the asset's warranty end is not Lenovo's end (a typed or older date), so the end is compared
+   rather than the applied flag, which is also set when only the start was filled. #}
+{% set maker_name = {"lenovo": "Lenovo"}.get(warranty_lookup.maker, warranty_lookup.maker) %}
+{% set checked = warranty_lookup.checked_at | date %}
+{% set kept = warranty_lookup.warranty_end is not none and asset.warranty_end != warranty_lookup.warranty_end %}
+<dt>Warranty lookup</dt>
+<dd>
+  <div class="warranty-lookup">
+    {%- if warranty_lookup.status == "found" and not kept %}
+    <p>Dates from {{ maker_name }}, checked {{ checked }}.</p>
+    {%- elif warranty_lookup.status == "found" %}
+    <p>{{ maker_name }} says the warranty runs {{ warranty_lookup.warranty_start | date or "from an unknown date" }} to {{ warranty_lookup.warranty_end | date }}. The dates above were typed and are kept. Checked {{ checked }}.</p>
+    {%- elif warranty_lookup.status == "not_found" %}
+    <p>{{ maker_name }} has no warranty for this serial number (checked {{ checked }}).</p>
+    {%- elif warranty_lookup.status == "ambiguous" %}
+    <p>{{ maker_name }} found several records for this serial number (checked {{ checked }}).</p>
+    {%- elif warranty_lookup.status == "error" %}
+    <p>{{ maker_name }} did not answer for this device (checked {{ checked }}).</p>
+    {%- endif %}
+    {%- if warranty_lookup.cover %}
+    <details class="warranty-cover">
+      <summary>Cover from {{ maker_name }}</summary>
+      <ul>
+        {%- for item in warranty_lookup.cover %}
+        <li>{{ item.name }}, {{ item.type }}: {{ item.start or "unknown" }} to {{ item.end or "unknown" }}</li>
+        {%- endfor %}
+      </ul>
+    </details>
+    {%- endif %}
+  </div>
+</dd>

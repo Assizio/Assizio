@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, list_controls, filter_builder, empty_state, no_matches with context %}
+{% from "_header_more.html" import header_more %}
+{% from "_list_card.html" import card_cells %}
+{% from "_data_macros.html" import ctx_trigger with context %}
+{% block title %}Contracts &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head("Contracts", "Warranties, support, licences, subscriptions and other agreements, with when each one ends and what it costs.") %}
+    {% if managed_by %}
+    <span class="badge info">Managed in {{ managed_by }}</span>
+    {% endif %}
+    {% call header_more("contracts-more", "Contracts") %}
+    {% if managed_by and user and user.role == "admin" and contract_sync_on and entitled("intelligence") %}
+    <form method="post" action="/freshservice/contracts/sync">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="more-menu__item">Sync contracts now</button>
+    </form>
+    {% endif %}
+    {% endcall %}
+    {% if can("contracts", "edit") and module_on("manual_contracts") %}
+    <a class="btn" href="/contracts/new">New contract</a>
+    {% endif %}
+  {% endcall %}
+
+{{ list_controls(controls) }}
+<details data-legacy-controls{% if request.query_params.get("fb") or (builder and builder.chips) %} open{% endif %}>
+  <summary>Existing filters</summary>
+{{ filter_builder(builder, total, "contract", "contracts", q=q, placeholder="Name or reference") }}
+</details>
+
+{% if contracts %}
+{#- DDR-020: usual values (Upcoming, Renewed) are quiet text; exceptions keep status pills. #}
+{% set status_tones = {"upcoming": "quiet", "in_review": "warn", "renewed": "quiet", "cancelled": "muted", "lapsed": "bad"} %}
+{# X3: the selection form (services/selection.list_state): send only, for people who may send records. #}
+{% if bulk_select %}
+<form method="get" action="{{ bulk_select.path }}" class="bulk-form" id="bulk-form" aria-label="Selection">
+  {% include "_bulk_bar.html" %}
+{% endif %}
+<div class="table-wrap" data-quick-views="contracts" data-context-menu="contracts">
+  <table class="list is-cards">
+    <thead>
+      <tr>
+        {% if bulk_select %}<th scope="col" class="c-select"><span class="visually-hidden">Select</span></th>{% endif %}
+        {% for column in (controls.selected if controls else ['name', 'kind', 'supplier', 'owner', 'end_date', 'status', 'annual_cost']) %}
+          {% if column == "name" %}
+            <th scope="col">Name</th>
+          {% elif column == "kind" %}
+            <th scope="col">Kind</th>
+          {% elif column == "supplier" %}
+            <th scope="col">Supplier</th>
+          {% elif column == "owner" %}
+            <th scope="col">Owner</th>
+          {% elif column == "end_date" %}
+            <th scope="col">Ends</th>
+            <th scope="col" class="num">Days left</th>
+          {% elif column == "status" %}
+            <th scope="col">Status</th>
+          {% elif column == "annual_cost" %}
+            <th scope="col" class="num">Annual cost</th>
+          {% endif %}
+        {% endfor %}
+        <th scope="col" class="c-ctx"><span class="visually-hidden">Actions</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for contract in contracts %}
+      {% set end_badge = countdown_badge(contract.end_date, kind="expiry") %}
+      <tr data-ctx-row data-ctx-label="{{ contract.name }}" data-ctx-href="/contracts/{{ contract.id }}" data-ctx-quick="1"{% if contract.reference %} data-ctx-copy="{{ contract.reference }}" data-ctx-copy-label="reference"{% endif %}{% if can("contracts", "edit") and module_on("manual_contracts") and not contract.is_synced %} data-ctx-edit="/contracts/{{ contract.id }}/edit"{% endif %}>
+        {% if bulk_select %}<td class="c-select"><label><input type="checkbox" name="ids" value="{{ contract.id }}" id="sel-{{ contract.id }}"{% if contract.id in bulk_select.ticked or bulk_select.select_page or bulk_select.all_matching %} checked{% endif %}><span class="visually-hidden">Select {{ contract.name }}</span></label></td>{% endif %}
+        {% for column in (controls.selected if controls else ['name', 'kind', 'supplier', 'owner', 'end_date', 'status', 'annual_cost']) %}
+          {% if column == "name" %}
+            <td class="c-title" data-card="title"><a href="/contracts/{{ contract.id }}">{{ contract.name }}</a>{% set show_kind_under = controls and 'kind' not in controls.selected %}{% if contract.reference or show_kind_under %}<small class="cell-sub">{% if contract.reference %}<span class="mono">{{ contract.reference }}</span>{% endif %}{% if contract.reference and show_kind_under %} · {% endif %}{% if show_kind_under %}{{ CONTRACT_KINDS.get(contract.kind, contract.kind) }}{% endif %}</small>{% endif %}{% if contract.is_synced %} <span class="badge info">Synced from {{ source_labels.get(contract.source_system, contract.source_system) }}</span>{% if contract.safe_external_url %} <a href="{{ contract.safe_external_url }}" rel="noopener noreferrer" target="_blank">Open in {{ source_labels.get(contract.source_system, contract.source_system) }} &#8599;</a>{% endif %}{% if contract.is_stale %} <span class="badge warn">Stale</span>{% endif %}{% endif %}</td>
+          {% elif column == "kind" %}
+            <td>{{ CONTRACT_KINDS.get(contract.kind, contract.kind) }}</td>
+          {% elif column == "supplier" %}
+            <td>{% if contract.supplier_id %}{{ contract.supplier.name }}{% elif contract.vendor_unmatched %}{{ contract.raw_vendor_name }} <span class="badge warn">To link</span>{% else %}Not set{% endif %}</td>
+          {% elif column == "owner" %}
+            <td>{{ contract.owner.display_name if contract.owner_id else "Not set" }}</td>
+          {% elif column == "end_date" %}
+            <td class="c-date">{{ (contract.end_date | date_dense) if contract.end_date else "Not set" }}</td>
+            <td class="c-countdown">{% if contract.end_date %}<span class="badge {{ end_badge.tone }}">{{ end_badge.text }}</span>{% else %}<span class="quiet">Not set</span>{% endif %}</td>
+          {% elif column == "status" %}
+            <td class="c-status"><span class="badge {{ status_tones.get(contract.status, 'muted') }}">{{ RENEWAL_STATUSES.get(contract.status, contract.status) }}</span></td>
+          {% elif column == "annual_cost" %}
+            <td class="num">{{ (contract.annual_cost | money(contract.currency or 'GBP')) if contract.annual_cost is not none else "Not set" }}</td>
+          {% endif %}
+        {% endfor %}
+        {#- DDR-018: on a phone the chip is always the contract's status; it is the point of the list. -#}
+        {% set status_chip %}<span class="badge {{ status_tones.get(contract.status, 'muted') }}">{{ RENEWAL_STATUSES.get(contract.status, contract.status) }}</span>{% endset %}
+        {% set supplier_name = contract.supplier.name if contract.supplier_id else (contract.raw_vendor_name if contract.vendor_unmatched else None) %}
+        {% set ends_text = ("Ends " ~ (contract.end_date | date) ~ " (" ~ end_badge.text | lower ~ ")") if contract.end_date else None %}
+        {% set cost_text = ((contract.annual_cost | money(contract.currency or 'GBP')) ~ " a year") if contract.annual_cost is not none else None %}
+        {{ card_cells(sub=contract.reference, lines=[[CONTRACT_KINDS.get(contract.kind, contract.kind), supplier_name], [ends_text, cost_text]], chip=status_chip | trim) }}
+        <td class="c-ctx">{{ ctx_trigger(contract.name) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if bulk_select %}</form>{% endif %}
+{% if pages > 1 %}
+<div class="pager">
+  {% if prev_url %}
+  <a class="btn secondary" href="{{ prev_url }}">Previous</a>
+  {% endif %}
+  <span>Page {{ page }} of {{ pages }} ({{ total }} total)</span>
+  {% if next_url %}
+  <a class="btn secondary" href="{{ next_url }}">Next</a>
+  {% endif %}
+</div>
+{% endif %}
+{% elif filtered or (controls and controls.expr) %}
+{{ no_matches("contracts", q, controls.clear_filters_url if controls else clear_href) }}
+{% elif can("contracts", "edit") and module_on("manual_contracts") %}
+{{ empty_state("No contracts yet", "Record a warranty, support agreement or licence to see when it ends and what it costs.", action_href="/contracts/new", action_label="New contract") }}
+{% else %}
+{{ empty_state("No contracts yet", "Nothing has been recorded yet. Ask an editor to add the first contract.") }}
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ static_url('js/bulk-select.js') }}" defer></script>{% endblock %}

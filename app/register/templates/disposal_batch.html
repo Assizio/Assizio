@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% from "_macros.html" import form_errors, page_head, empty_note with context %}
+{% block title %}Batch {{ batch.reference }} &middot; {{ branding.product_name }}{% endblock %}
+{% block crumb_tail %}<li class="path__step path__record path__step--last"><span class="tag" aria-current="page">{{ batch.reference }}</span></li>{% endblock %}
+{% block content %}
+{{ page_head("Disposal batch " ~ batch.reference, ("Closed on " ~ (batch.closed_at | date) ~ " by " ~ batch.closed_by ~ ".") if batch.status == "closed" else "Open: add assets, record the details and the evidence, then close it to dispose of every asset in it.") }}
+
+{% if error %}
+{{ form_errors([error], lead=False) }}
+{% endif %}
+
+<div class="card">
+  <h2>Details</h2>
+  {% if can_edit %}
+  <form method="post" action="/disposals/{{ batch.id }}/edit">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-grid">
+      <div>
+        <label for="b-reference">Reference</label>
+        <input type="text" id="b-reference" name="reference" maxlength="120" value="{{ values.get('reference', '') }}" required>
+      </div>
+      <div>
+        <label for="b-date">Disposal date</label>
+        <input type="date" id="b-date" name="disposal_date" value="{{ values.get('disposal_date', '') }}">
+      </div>
+      <div>
+        <label for="b-method">Disposal method</label>
+        <select id="b-method" name="disposal_method">
+          <option value="">Not set</option>
+          {% for key, label in DISPOSAL_METHODS.items() %}
+          <option value="{{ key }}" {% if values.get('disposal_method') == key %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="b-level">Sanitisation level</label>
+        <select id="b-level" name="sanitisation_level">
+          <option value="">Not set</option>
+          {% for key, label in SANITISATION_LEVELS.items() %}
+          <option value="{{ key }}" {% if values.get('sanitisation_level') == key %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="b-by">Done by</label>
+        <input type="text" id="b-by" name="performed_by" maxlength="200" value="{{ values.get('performed_by', '') }}">
+      </div>
+      <div>
+        <label for="b-destination">Destination</label>
+        <input type="text" id="b-destination" name="destination" maxlength="200" value="{{ values.get('destination', '') }}">
+      </div>
+      <div>
+        <label for="b-carrier">Carrier</label>
+        <input type="text" id="b-carrier" name="carrier" maxlength="200" value="{{ values.get('carrier', '') }}">
+      </div>
+      <div>
+        <label for="b-recycler">Recycler</label>
+        <input type="text" id="b-recycler" name="recycler" maxlength="200" value="{{ values.get('recycler', '') }}">
+      </div>
+      <div class="wide">
+        <label for="b-notes">Notes</label>
+        <textarea id="b-notes" name="notes" maxlength="2000">{{ values.get('notes', '') }}</textarea>
+      </div>
+    </div>
+    <p class="actions"><button type="submit" class="btn">Save details</button></p>
+  </form>
+  {% else %}
+  <dl class="facts">
+    <dt>Reference</dt><dd>{{ batch.reference }}</dd>
+    <dt>Disposal date</dt><dd>{{ batch.disposal_date | date }}</dd>
+    <dt>Method</dt><dd>{{ DISPOSAL_METHODS.get(batch.disposal_method, batch.disposal_method) if batch.disposal_method else "Not set" }}</dd>
+    <dt>Sanitisation level</dt><dd>{{ SANITISATION_LEVELS.get(batch.sanitisation_level, "Not set") if batch.sanitisation_level else "Not set" }}</dd>
+    <dt>Done by</dt><dd>{{ batch.performed_by or "Not set" }}</dd>
+    <dt>Destination</dt><dd>{{ batch.destination or "Not set" }}</dd>
+    <dt>Carrier</dt><dd>{{ batch.carrier or "Not set" }}</dd>
+    <dt>Recycler</dt><dd>{{ batch.recycler or "Not set" }}</dd>
+    <dt>Notes</dt><dd>{{ batch.notes or "None" }}</dd>
+  </dl>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Evidence for the whole batch</h2>
+  <p class="help">A reference to a document held elsewhere, such as a certificate number or a waste transfer note. The register keeps no files. It counts for every asset in the batch.</p>
+  {% set ev_items = evidence %}
+  {% set ev_remove_base = "/disposals/" ~ batch.id ~ "/evidence/" %}
+  {% set ev_can_remove = can_edit %}
+  {% include "_disposal_evidence_table.html" %}
+  {% if can_edit %}
+  <form method="post" action="/disposals/{{ batch.id }}/evidence">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% include "_disposal_evidence_form.html" %}
+  </form>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Assets in this batch</h2>
+  {% if assets %}
+  <div class="table-wrap">
+    <table class="list">
+      <caption class="visually-hidden">Assets in this batch</caption>
+      <thead>
+        <tr>
+          <th scope="col">Tag</th>
+          <th scope="col">Name</th>
+          <th scope="col">Stage</th>
+          <th scope="col" class="num">Own evidence</th>
+          {% if can_edit %}<th scope="col"><span class="visually-hidden">Remove</span></th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for a in assets %}
+        <tr>
+          <td><a href="/assets/{{ a.id }}">{{ a.asset_tag }}</a></td>
+          <td>{{ a.name }}</td>
+          <td>{{ LIFECYCLE_STAGES.get(a.lifecycle_stage, a.lifecycle_stage) }}</td>
+          <td class="num">{{ asset_evidence.get(a.id, 0) }}</td>
+          {% if can_edit %}
+          <td>
+            <form method="post" action="/disposals/{{ batch.id }}/assets/{{ a.id }}/remove">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn secondary small">Remove<span class="visually-hidden"> {{ a.asset_tag }}</span></button>
+            </form>
+          </td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  {{ empty_note("No assets yet.") }}
+  {% endif %}
+  {% if can_edit %}
+  <form method="post" action="/disposals/{{ batch.id }}/assets/add">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-grid">
+      <div>
+        <label for="b-add-tag">Add an asset by its tag</label>
+        <input type="text" id="b-add-tag" name="asset_tag" maxlength="40" required>
+        <div class="help">It moves to Pending disposal. You can also add assets from the asset list or from an asset's page.</div>
+      </div>
+    </div>
+    <p class="actions"><button type="submit" class="btn secondary">Add asset</button></p>
+  </form>
+  {% endif %}
+</div>
+
+{% if can_edit %}
+<div class="card">
+  <h2>Close the batch</h2>
+  <p class="help">Needs at least one asset, a disposal date, a method, and evidence on the batch or on each asset. Every asset becomes Disposed with these details. A closed batch cannot be changed.</p>
+  <form method="post" action="/disposals/{{ batch.id }}/close" data-confirm="Close batch {{ batch.reference }} and dispose of {{ assets | length }} asset(s)? This cannot be undone.">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <p class="actions"><button type="submit" class="btn danger">Close batch and dispose</button></p>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

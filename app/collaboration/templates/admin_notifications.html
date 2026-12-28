@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% from "_settings_summary.html" import settings_panel, setting_row %}
+{% block title %}Notification defaults &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{# DDR-017: read first. The saved default channel for each kind, with Change to the edit page. #}
+{{ page_head("Notification defaults", purpose="The channel each kind uses for people who have not chosen their own. Changing a default never changes a choice a person has made.") }}
+{% call settings_panel("notification-defaults", "Organisation defaults", "/admin/notifications/edit", "Change notification defaults", purpose="Admins only. Each person can change any of these on their own account page.") %}
+  {% for row in rows %}
+  {{ setting_row(row.label, channel_labels.get(row.value, row.value) ~ (" (" ~ row.note.rstrip(".")[0:1].lower() ~ row.note.rstrip(".")[1:] ~ ")" if row.note else "")) }}
+  {% endfor %}
+{% endcall %}
+{% endblock %}

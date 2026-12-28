@@ -1,0 +1,147 @@
+{
+  "taken_on": "2026-12-16",
+  "phases": [
+    {
+      "number": 1,
+      "name": "Hosted for you in the UK",
+      "items": [
+        {
+          "title": "Your own register, hosted in the UK",
+          "status": "Next",
+          "wording": [
+            "Each organisation gets its own copy of Assizio with its own database, hosted in the UK and run by us. Your data is kept apart from every other customer's, and there is nothing for you to install or patch."
+          ]
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "name": "Find everything you own",
+      "items": [
+        {
+          "title": "Software inventory by computer",
+          "status": "Next",
+          "wording": [
+            "See which applications each inventory tool reports on your computers. Open a product to check its approval, versions and affected devices, then follow the link to its source."
+          ]
+        },
+        {
+          "title": "External attack surface visibility",
+          "status": "Planned",
+          "wording": [
+            "See which devices, websites and public addresses are exposed to the internet, linked straight back to your internal assets and business services. Newly spotted public endpoints are brought into the register for review and automatically carry higher risk weighting."
+          ]
+        },
+        {
+          "title": "More connectors beyond Microsoft",
+          "status": "Planned",
+          "wording": [
+            "Connect popular tools outside Microsoft, including on-premises Active Directory, Mac management, Google Workspace, major endpoint security tools and cloud identity providers. Every source feeds into the same unified register and correlation engine."
+          ]
+        },
+        {
+          "title": "Cloud, identity and developer security inventory",
+          "status": "Planned",
+          "wording": [
+            "Bring cloud security posture, hybrid identity security posture, code repositories and delivery pipelines into the register alongside your servers and apps. Link repositories, domain controllers and cloud workloads directly to owning teams, business services and security findings."
+          ]
+        }
+      ]
+    },
+    {
+      "number": 3,
+      "name": "Working with your team and service desk",
+      "items": [
+        {
+          "title": "Take direct action from the register",
+          "status": "Next",
+          "wording": [
+            "Act on an investigation without jumping between portals. Isolate a device, disable a leaver account, revoke active sessions or reclaim an unused licence straight from Assizio, with a clear preview, human confirmation and a full audit trail every time."
+          ]
+        },
+        {
+          "title": "Freshservice link",
+          "status": "Planned",
+          "wording": [
+            "Contracts already come from Freshservice, read-only, and stay managed there. Later, your assets will be copied into Freshservice so agents can link tickets to them, and decided software requests will show in the register, read-only, without being typed in again."
+          ]
+        },
+        {
+          "title": "Automated response workflows",
+          "status": "Planned",
+          "wording": [
+            "Turn findings and policy checks into repeatable response workflows. Automatically raise a service desk ticket with the right template, notify the owning team in chat or queue an approved response action whenever a critical issue appears."
+          ]
+        },
+        {
+          "title": "Approvals and reviews in My items",
+          "status": "Planned",
+          "wording": [
+            "Give staff, managers and service owners one clear place to handle their tasks. Complete access reviews, approve pending actions or exceptions, confirm asset ownership and acknowledge equipment moves directly from My items."
+          ]
+        }
+      ]
+    },
+    {
+      "number": 4,
+      "name": "A clearer register",
+      "items": [
+        {
+          "title": "See why records and links match",
+          "status": "Planned",
+          "wording": [
+            "Inspect exactly why two records were merged or kept apart, and check the source evidence behind any relationship in the register or Explorer. Choose which connected tool you trust most for each field while keeping manual edits protected."
+          ]
+        }
+      ]
+    },
+    {
+      "number": 5,
+      "name": "Answers and insight",
+      "items": [
+        {
+          "title": "Deeper queries across every connected tool",
+          "status": "Next",
+          "wording": [
+            "Build rich, nested queries across assets, people, software, services and any raw field returned by your connected tools. Save a query once and reuse it everywhere, from lists and dashboards to alerts and workflows."
+          ]
+        },
+        {
+          "title": "Security exposures and findings control",
+          "status": "Planned",
+          "wording": [
+            "Track individual security findings across every kind of asset, from software vulnerabilities on servers to weak sign-in settings on user accounts. Use the findings console to switch checks on or off, tune severity and scope them to the teams that matter."
+          ]
+        },
+        {
+          "title": "Risk scores for every asset",
+          "status": "Planned",
+          "wording": [
+            "See a clear, explainable risk score on every device, account, service and public endpoint. Scores combine active threat intelligence, internet exposure and the criticality of the business services that depend on each asset."
+          ]
+        },
+        {
+          "title": "Interactive charts and role dashboards",
+          "status": "Planned",
+          "wording": [
+            "Create sharp, interactive dashboards tailored for IT operations, security, audit and renewals using a modern charting suite. Click any chart segment to drill straight into the underlying records, or schedule reports to arrive automatically."
+          ]
+        },
+        {
+          "title": "Look back at your estate on any past date",
+          "status": "Planned",
+          "wording": [
+            "Run any saved query or coverage check as your estate stood on an earlier date, and compare two dates side by side to see exactly which items arrived, departed or changed, even when the headline total stayed flat."
+          ]
+        },
+        {
+          "title": "Built-in AI assistant using your own model",
+          "status": "Planned",
+          "wording": [
+            "Ask plain-English questions about your estate, turn questions into saved queries and draft cases or actions from an optional in-app assistant. Connect your own preferred AI model, including a local private model, always within your exact access permissions."
+          ]
+        }
+      ]
+    }
+  ]
+}

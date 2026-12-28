@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% from "_settings_summary.html" import settings_panel, setting_row %}
+{% from "_page_intro.html" import page_intro %}
+{% block title %}Email &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{# DDR-017: read first. The saved settings as facts per topic, each with Change to its own edit page; Send a test
+   email acts now, so it has a panel of its own. Secrets show only as Set or Not set. #}
+{{ page_head("Email", purpose="How the register sends email, who it comes from, and a test send.") }}
+
+{%- set managed = config.transport == "managed" %}
+{%- set method = transport_labels.get(config.transport) if (managed or config.enabled) else "Off" %}
+{% call settings_panel("email-sending", "Sending", "/admin/email/edit", "Change email settings") %}
+  {% if managed %}
+  {{ setting_row("Method", method) }}
+  {{ setting_row("Status", "Ready" if config.ready else "Unavailable: contact Assizio support") }}
+  {{ setting_row("Sends from", config.from_address) }}
+  {% else %}
+  {{ setting_row("Method", method) }}
+  {% if config.enabled and missing %}{{ setting_row("Still needed", missing | join(", ")) }}{% endif %}
+  {{ setting_row("Address to send from", config.from_address) }}
+  {{ setting_row("Sender name", config.from_name) }}
+  {% if config.transport == "smtp" %}
+  {{ setting_row("Mail server", (config.smtp_host ~ (":" ~ config.smtp_port if config.smtp_port else "")) if config.smtp_host else "") }}
+  {{ setting_row("Connection security", security_labels.get(config.smtp_security)) }}
+  {{ setting_row("User name", config.smtp_username) }}
+  {{ setting_row("Password", "Set" if config.has_smtp_password else "") }}
+  {% elif config.transport == "graph" %}
+  {{ setting_row("Directory (tenant) ID", config.graph_tenant_id) }}
+  {{ setting_row("Application (client) ID", config.graph_client_id) }}
+  {{ setting_row("Client secret", "Set" if config.has_graph_secret else "") }}
+  {% endif %}
+  {% endif %}
+{% endcall %}
+
+{% call settings_panel("email-address", "Register address", "/admin/email/register-address", "Change the address", purpose="The public address every emailed link starts from.") %}
+  {{ setting_row("Address", register_address) }}
+{% endcall %}
+
+<section class="card settings-panel" aria-labelledby="email-test-title">
+  <div class="settings-panel__head"><h2 id="email-test-title">Check that email arrives</h2></div>
+  <p class="panel-purpose">One message sent with the saved settings, to check they work.</p>
+  {% if config.ready %}
+  <form method="post" action="/admin/email/test">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-grid">
+      <div>
+        <label for="to">Send to</label>
+        <input type="email" id="to" name="to" placeholder="{{ user.email }}" maxlength="254">
+        <div class="help">Leave blank to send it to yourself.</div>
+      </div>
+    </div>
+    <div class="panel__foot">
+      <button type="submit" class="btn secondary">Send a test email</button>
+    </div>
+  </form>
+  {% else %}
+  <p>A test email can be sent once the sending settings are complete{% if missing %}: still needed {{ missing | join(", ") }}{% endif %}.</p>
+  {% endif %}
+</section>
+
+{% call settings_panel("email-more", "Email wording and history") %}
+  <p class="actions">
+    <a class="btn secondary" href="/admin/email/templates">Change the wording of the emails</a>
+    <a class="btn secondary" href="/admin/email/log">Sent email log</a>
+  </p>
+{% endcall %}
+
+{% call page_intro("Setting up Microsoft 365", "Four steps in Entra ID and Exchange Online", "/help/email") %}
+  <ol>
+    <li>Register a single-tenant application in Microsoft Entra ID and create a client secret.</li>
+    <li>Do not add the Mail.Send permission in Entra: it would let the app send as anyone.</li>
+    <li>In Exchange Online PowerShell, give the app the "Application Mail.Send" role limited to the sending mailbox: create a management scope that matches only that mailbox, then assign the role to the app with that scope.</li>
+    <li>Enter the tenant ID, client ID and secret here, and the mailbox as the address to send from.</li>
+  </ol>
+{% endcall %}
+{% endblock %}

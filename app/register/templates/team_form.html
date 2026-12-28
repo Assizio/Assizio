@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block title %}New team &middot; Teams &middot; {{ branding.product_name }}{% endblock %}
+{% block crumb_tail %}<li class="path__step path__record path__step--last"><span aria-current="page">New team</span></li>{% endblock %}
+{% block content %}
+{{ page_head("New team", "Groups of people who own assets together.") }}
+
+<form method="post" action="/teams/new" class="form-sheet">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <fieldset>
+    <legend>Team details</legend>
+    <p class="form-purpose">An asset belongs to a team when its Owner team field names it. Members of a team can confirm the team's assets on My items.</p>
+    <div class="form-grid">
+      <div class="wide">
+        <label for="new-team-name">Team name</label>
+        <input type="text" id="new-team-name" name="name" maxlength="200" required autocomplete="off" placeholder="For example, IT Operations">
+      </div>
+    </div>
+  </fieldset>
+  <p class="actions form-actions">
+    <button type="submit" class="btn">Add team</button>
+    <a class="btn secondary" href="/teams">Cancel</a>
+  </p>
+</form>
+{% endblock %}

@@ -1,0 +1,170 @@
+{% extends "help_page.html" %}
+{% block article %}
+{% from "_macros.html" import loop_figure, callout %}
+<p>Connectors copy device data from the tools that already see {{ branding.organisation_or_default }}'s estate, so the register finds devices nobody added by hand. Admins set them up under Settings, <a href="/integrations">Connectors</a>; they run on a schedule or with Sync now.</p>
+
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">Connector</th><th scope="col">Brings in</th><th scope="col">Optional, off until you switch it on</th></tr></thead>
+  <tbody>
+    {% if "defender" in connector_pages %}<tr><td>Microsoft Defender for Endpoint</td><td>Onboarded devices, operating system, IP addresses, installed software</td><td>Observe server connections: a daily read of which servers connect to which, sent to Suggestions for review</td></tr>{% endif %}
+    <tr><td>Microsoft Intune</td><td>Managed devices, serial number, model, primary user</td><td>Import discovered apps: the applications Intune has found on each device</td></tr>
+    {% if "tenable" in connector_pages %}<tr><td>Tenable Vulnerability Management</td><td>Scanned assets, including network devices without an agent</td><td>None</td></tr>{% endif %}
+    {% if "snow" in connector_pages %}<tr><td>Snow License Manager</td><td>Computers and optional installed applications from Snow</td><td>Read applications: the installed applications of each computer, or a file import of an Applications per computer report</td></tr>{% endif %}
+    {% if "vcenter" in connector_pages %}<tr><td>VMware vCenter Server</td><td>Virtual machines with power state, processors and memory, and the ESXi hosts they run on</td><td>None</td></tr>{% endif %}
+    {% if "configmgr" in connector_pages %}<tr><td>Microsoft Configuration Manager</td><td>Devices with the Configuration Manager client, including servers Intune does not manage, with client version, activity and serial number</td><td>Read installed applications: the software inventory of each device, or a file import of an installed applications report</td></tr>{% endif %}
+    {% if "azure" in connector_pages %}<tr><td>Microsoft Azure</td><td>Virtual machines and Arc-enabled servers from the organisation's Azure subscriptions, with size, power state, location and tags</td><td>None</td></tr>{% endif %}
+  </tbody>
+</table>
+</div>
+<p class="conn-marks">Microsoft, Azure, Defender and Intune are trademarks of the Microsoft group of companies. Tenable, VMware, vCenter, Flexera and Snow are trademarks of their owners. The register works with these products and is not made or endorsed by their owners.</p>
+
+<h2>Setting up a connector</h2>
+<ol class="steps">
+  <li><div>Under Settings, <a href="/integrations">Connectors</a>, choose <em>Add connector</em> and then the connector under Set up a connector, or choose Set up on its card under Available to set up. Fill in its settings and choose Save changes.</div></li>
+  <li><div>Under Test connection, choose Test. The result says what the register could reach, or which step failed and why.</div></li>
+  <li><div>Choose Enable. A connector that is not enabled never syncs.</div></li>
+  <li><div>Under Sync, choose Sync now for the first run. After that the connector runs on the schedule.</div></li>
+</ol>
+{% call loop_figure("Sync now on a connector: the bar fills while the sync runs, then the result shows how many devices matched assets and how many went to Discovered.") %}
+<div class="mock__chrome"><i></i><i></i><i></i><span>Settings, Connectors</span></div>
+<div class="mock__body">
+  <div class="mock__side"><span>People and sign-in</span><span class="on">Connectors</span><span>Email and notifications</span><span>Categories and fields</span><span>Classification</span><span>Branding</span></div>
+  <div class="mock__main cs">
+    <h3>{{ "VMware vCenter Server" if entitled("intelligence") else "Microsoft Intune" }}</h3>
+    <div class="mock__conn">
+      <span class="mock__logo">{{ "VC" if entitled("intelligence") else "IN" }}</span>
+      <span><b>{{ "Virtual machines and hosts" if entitled("intelligence") else "Managed devices" }}</b><span>Last run 2 minutes ago</span></span>
+      <span class="cs__chips"><span class="mchip info cs__busy">Syncing</span><span class="mchip ok cs__done">Enabled</span></span>
+    </div>
+    <div class="mock__row cs__buttons"><span class="mbtn">Test</span><span class="mbtn cs__sync">Sync now<svg class="mock__cursor cs__cursor" viewBox="0 0 14 14"><path d="M1 1l11 5-5 1.5L5.5 13z"/></svg></span></div>
+    <div class="mock__bar"><i></i></div>
+    <div class="mock__rows cs__rows">
+      <div><span>Matched to assets</span><span class="n">412</span></div>
+      <div><span>New, sent to Discovered</span><span class="n">7</span></div>
+      <div><span>No longer listed</span><span class="n">1</span></div>
+    </div>
+  </div>
+</div>
+{% endcall %}
+
+<h2>The Connectors page</h2>
+<p>Settings, Connectors has one table, Active connectors, with a row for every connection. It says how many connections are healthy. All and Review due above it show every connection, or only the connections whose access review is due. Each row shows:</p>
+<ul>
+  <li>the connection's name, which opens its settings, with what it brings in;</li>
+  <li>its access review, with a Review access link when one is due (or its company, where there is more than one);</li>
+  <li>its last sync, as a badge and a time. Last run failed and Partial import are marked;</li>
+  <li><em>Sync now</em> and <em>Test</em>, and a More menu. The More menu holds <em>Runs</em>, which lists that connection's runs and what each one did, {% if entitled("intelligence") %}<em>Edit</em>, and a link to what is no longer listed in the source, such as No longer in vCenter (with a count){% else %}and <em>Edit</em>{% endif %}.</li>
+</ul>
+<p>Connectors that are not set up yet appear below the table under Available to set up, each with a Set up button.</p>
+
+<h2>More than one connection</h2>
+<p>A connector of the same kind can be added more than once, for example {% if entitled("intelligence") %}one connection for each Microsoft tenant a company lists, or one for each company{% else %}one connection for each Microsoft tenant{% endif %}. Choose <em>Add connector</em> at the top of the Connectors page, then the connector under <em>Add another connection</em>. Each connection has its own name and its own company. A new connection is called by the next free number until it is renamed, and no two connections can share a name.</p>
+<p>Each connection syncs on its own, with its own Sync now and its own run history. A connection that fails or is still waiting for consent does not stop the others.</p>
+<p>A device that a connection of one company finds becomes an asset of that company, even when a connection of another company finds the same device. Two connections of one company that find the same device share one asset.</p>
+
+{% if entitled("intelligence") or entitled("identity") %}
+<h2>On-site collector</h2>
+<p>Some systems can be reached only from inside your network. For those, an admin adds an on-site collector under <a href="/integrations#collectors">On-site collectors</a> on the Connectors page, gives it the registration code once, and runs it on a machine inside the network. The collector only connects out to the register; the register never connects in.</p>
+<p>A connection that a collector runs says Runs on, with the collector's name, under its name in the table. Passwords for a connection on a collector are typed on its settings page after it is saved. They are encrypted in the browser to that collector, so the register cannot read them, and only the collector can open them. Sync now asks the collector to sync at its next contact, and Test runs on the collector.</p>
+<p>A saved password belongs to the address and certificate it was entered for. If you change a connection's address, its plain-http setting or its certificate, enter its passwords again (or tick Clear) in the same save; otherwise the change is refused. On a connection that a collector runs, the stored passwords are cleared instead and the page asks you to type them again. A collector that is revoked, or registers again with a new key, loses the passwords stored for it.</p>
+<p>A collector that is revoked stops at once, and its connections stop running until an admin moves them to another collector. Updates to the collector are signed and installed only inside its update window.</p>
+{% endif %}
+
+{% if entitled("intelligence") %}
+<h2>Where connectors may connect</h2>
+<p>The address you give Snow, vCenter or Configuration Manager is checked twice: when you save it, and each time the register connects. When it connects, the register looks the host name up and refuses to go on if any address it finds is a loopback, link-local (such as a cloud provider's metadata address), unspecified or multicast address. It then connects to the address it checked, so a changed DNS answer cannot send it somewhere else. Addresses in private ranges are allowed, because these servers usually live in them. The connection test and syncs say so when an address is refused.</p>
+{% endif %}
+
+<h2>How matching works</h2>
+<p>Each device is matched to an existing asset by Entra device ID, then serial number, then MAC address, then host name. A connector only refreshes operating system and IP details and fills empty fields. It never overwrites what a person typed. When a device matches more than one asset, the sync creates a new asset with a note rather than guess, so someone can merge them by hand.</p>
+
+<h2>Discovered assets</h2>
+<p>Devices with no match arrive under <a href="/discovered">Discovered</a> with no owner. For each one, either accept it, choosing its owner and classification in the small panel that opens, or retire it. Tick several rows to accept or retire them together from the bar that appears. If it duplicates an asset already in the register, retire it and add a note naming the original.</p>
+{% call callout(kind="warn") %}An unknown device on the network may be a security issue in itself.{% endcall %}
+
+<h2>Stale assets</h2>
+<p>A discovered asset that no connector has reported for 30 days is listed as <em>Stale</em>. It may have been switched off, rebuilt under a new name, or lost.</p>
+
+{% if entitled("intelligence") %}
+<h2>Machines no longer in vCenter</h2>
+<p>vCenter reports every virtual machine and ESXi host in its inventory. A machine that vCenter stops reporting, for example one that was deleted, appears on the <a href="/integrations/vcenter/missing">No longer in vCenter</a> review page, under Governance, Missing from vCenter, once the grace period has passed: the "List machines missing from vCenter after (days)" setting on the connector, 7 days by default. Nothing changes automatically. Review each machine and retire it on its asset page once it has gone for good. A machine that comes back leaves the list at the next sync. A vCenter sync that returns nothing at all fails rather than making every machine look gone, so an account that has lost its role cannot empty the estate. The register can also retire them: switch on "Retire machines that stay missing" and set "Retire after a further (days)" (30 days by default); it then retires only machines in use, never one that is checked out or another tool still sees, never deletes anything, and holds back when more than a tenth of the estate (at least 10) is due at once.</p>
+
+<h2>vCenter certificates</h2>
+<p>The register always checks vCenter's certificate before it sends credentials. When that certificate comes from vCenter's own certificate authority or from your organisation's rather than a public one, an admin pastes the CA certificate into the connector's settings. vCenter's start page has a link, Download trusted root CA certificates. Paste the certificate text of the Linux files from that download. A connection that stores a CA certificate trusts that CA only; there is no switch to skip verification.</p>
+
+<h2>Configuration Manager sign-in</h2>
+<p>The register signs in to the administration service on the SMS Provider with an Active Directory account over NTLMv2 (Windows authentication), because the register runs on Linux. The account needs to be an administrative user in Configuration Manager with the Read-only Analyst role and the All Systems collection; it changes nothing. If the organisation blocks NTLM to the SMS Provider the Test fails with a sign-in error; Kerberos is planned. The password is encrypted and never shown again.</p>
+
+<h2>Configuration Manager certificates</h2>
+<p>The register always checks the SMS Provider's certificate. From version 2010 the administration service uses a self-signed certificate the site makes for itself unless a PKI certificate is bound. Paste that certificate into "Certificate (PEM)". Ask your Configuration Manager administrator to export the certificate the SMS Provider presents on port 443, and to compare its fingerprint with the Certificate Hash bound to that port before you trust it. The connection then trusts that one certificate and nothing else, and stops with a certificate error when the site renews it, until the new one is pasted. With a PKI certificate, paste the issuing CA's certificate instead.</p>
+
+<h2>Devices no longer in Configuration Manager</h2>
+<p>Configuration Manager reports every device that has the client installed. A device it stops reporting, for example one that was deleted, appears on the <a href="/integrations/configmgr/missing">No longer in Configuration Manager</a> review page, under Governance, Missing from Configuration Manager, once the grace period has passed: the "List devices missing from Configuration Manager after (days)" setting on the connector, 7 days by default. The grace period counts from the last successful sync that listed the device, not from the last time the device itself was active. A partial sync, one that read every device but left some software out, counts as successful here, so one client without a hardware scan does not stop the list or retiring. Nothing changes automatically. Review each device and retire it on its asset page once it has gone for good. A device that comes back leaves the list at the next sync. A Configuration Manager sync that returns no devices at all fails rather than making every device look gone, so an account that has lost its role cannot empty the estate. The register can also retire them: switch on "Retire machines that stay missing" and set "Retire after a further (days)" (30 days by default); it then retires only devices in use, never one that is checked out or another tool still sees, never deletes anything, and holds back when more than a tenth of the estate (at least 10) is due at once.</p>
+
+<h2>Azure sign-in</h2>
+<p>The register reads Azure Resource Graph with an app registration in Microsoft Entra ID: the directory (tenant) ID, the application (client) ID and a client secret. The app registration needs the Reader role on the subscriptions to import, or on a management group above them, and no API permission. With the subscriptions box blank the register reads every subscription the app registration can read; listing subscription IDs narrows that. The secret is encrypted and never shown again. Test shows which subscriptions the register can read and how many machines each holds; a failure names the step and Azure's error code.</p>
+
+<h2>Machines no longer in Azure</h2>
+<p>Azure reports every virtual machine and Arc-enabled server in the subscriptions the app registration can read. A machine that Azure stops reporting, for example one that was deleted, appears on the <a href="/integrations/azure/missing">No longer in Azure</a> review page, under Governance, Missing from Azure, once the grace period has passed: the "List machines missing from Azure after (days)" setting on the connector, 7 days by default. The grace period counts from the last successful sync that listed the machine, not from the last time the machine was seen. Nothing changes automatically. Review each machine and retire it on its asset page once it has gone for good. A machine that comes back leaves the list at the next sync. An Azure sync that returns no machines at all fails rather than making every machine look gone, so an app registration that has lost its Reader role cannot empty the estate. A deallocated (stopped) virtual machine is still in Azure, so it is not listed. Azure tags are kept on the source record and shown on the asset's Discovery tab; no tag fills a register field. The register can also retire them: switch on "Retire machines that stay missing" and set "Retire after a further (days)" (30 days by default); it then retires only machines in use, never one that is checked out or another tool still sees, never deletes anything, and holds back when more than a tenth of the estate (at least 10) is due at once.</p>
+{% endif %}
+
+<h2>Which tools see each asset</h2>
+<p>The Discovery tab of each asset lists the connected tools that have reported it, each with the last time a sync listed it and the last activity the tool itself reported. An asset counts as seen by a tool while the last sync that listed it is within the period set on that connector: the "Counts as seen for (days)" setting, 30 days by default. A tool that reports the asset as retired or terminated does not count as seeing it.</p>
+<p>The <a href="/assets">asset list</a> and its exports filter on any combination of tools. Choose Filter, then the field Seen by, and use Seen by is or Seen by is not, such as Seen by is vCenter with Seen by is not Tenable. Seen by is lists the assets any of the chosen tools sees, and Seen by is not the assets none of them sees. The API takes <code>seen_by_any</code> and <code>not_seen_by</code> (repeat a parameter to name several tools) and lists the tools that see each asset under <code>seen_by</code>; the older <code>seen_by</code> parameter still means every named tool sees the asset.{% if entitled("intelligence") %} The <a href="/reports/coverage">Device activity report</a> measures from the tool's own last-activity date instead.{% endif %}</p>
+
+{% if entitled("intelligence") %}
+<h2>Coverage gap alerts</h2>
+<p>A coverage gap is an active asset that one tool sees and another does not, using the same seen rule as the Seen by table above: the last sync that listed it, within the period set on that connector. Admins build coverage gap alerts under Settings, Alerts, <a href="/admin/coverage-alerts">Coverage gap alerts</a>. Each alert has its own tool pairs, such as in vCenter but not in Tenable, its own assets chosen with the same filters as the asset list, its own grace period and its own recipients: plain addresses, people in the register or whole teams, meaning every active member of each team. So the infrastructure team can hear about servers missing from Tenable while the desktop team hears about laptops missing from Intune. A pair is skipped while either of its tools is not set up and switched on, because a tool that is off would make every asset look like a gap.</p>
+<p>A gap is alerted only once the first tool has listed the asset for longer than the alert's grace period (7 days by default), counted from the earliest date that tool first listed it. Each gap is emailed once per alert while it stays open; a gap that closes and opens later is emailed again. The register runs the alerts every day at 02:45 in your organisation's time zone, after the night's connector syncs, and an admin can choose Run now on any of them. Every alert's email links to the asset list for each tool pair, using the register's address under Settings, Email and notifications, in the Register address panel.</p>
+<p>Editors and admins can keep an asset out of one tool on its Discovery tab, with an optional reason and review date; every alert then leaves it out of that tool's gaps, while its gaps for other tools go on alerting. From the day after the review date the exclusion no longer counts, and each alert's next email says why the gap is back. Upgrading to 2.34.0 turned the one earlier set of settings into the first alert, "Coverage gap alerts", and each earlier exclusion into one exclusion per tool, so nothing that was configured is lost.</p>
+
+<h2>Vulnerability and end-of-life counts</h2>
+<p>Each Tenable sync also exports the open and reopened vulnerabilities (Tenable returns those it found or fixed in the last 30 days) and counts them per device by severity: critical, high, medium and low. Informational findings are left out. Each Defender sync counts installed software past end of support, and software reaching it soon, from the software inventory it already reads. Both use the permissions the connectors already have, so nothing new needs to be granted. A sync that cannot collect the counts still updates the devices and says so on its run; the previous counts are kept, with their own time.</p>
+<p>The Overview tab of each device shows the counts with the time of the sync that produced them and a link to open the tool, where you search for the device for the detail. The counts are kept every sync for trends later.</p>
+<p>From 3.10.0 installed software on a device is a summary, not a list. The Overview tab's Endpoint software and posture card shows, for each tool that reports installed software, how many titles are installed, how many are past end of support (EOS), how many the register has refused through a denied software request (Unapproved), and at most ten of the riskiest titles with the reason for each. Links open the device's full software in each tool that sees it. A device the tool stopped listing keeps its last summary, marked Stale. Business applications, the systems the organisation runs and owns, are a separate register under Inventory, Business apps.</p>
+
+<h2>Security reports</h2>
+<p>Two read-only reports sit under Governance. <a href="/reports/coverage">Device activity</a> compares every active device with the connectors that are switched on using the last 30 days of reported activity from midnight UTC. Where a record has no activity date, its import date counts instead. An import cannot confirm activity. A bar for each switched-on tool shows its share: Defender and Intune against a 90% target, the other tools as a share of all active devices, with no target. A device is flagged when it is missing from Defender, missing from Intune, seen by Tenable only, or seen by no connector at all. Intune is only expected on user endpoints, so servers and virtual machines are not flagged for it; Defender is not expected on network kit and peripherals, which cannot run an agent. <a href="/reports/software">Unapproved software</a> lists software a connector discovered that has no approved software request behind it and has not been accepted into the register, with titles matching a denied request first. Editors and admins accept or retire each one from that page.</p>
+
+<h2>Inventory differences</h2>
+<p>Governance, <a href="/reports/coverage-gaps">Inventory differences</a> compares import listings across all stages for every pair of switched-on tools. It needs at least two connectors on. Each number is how many assets the row's tool sees and the column's tool does not, counted the same way as the Seen by filter. Each number opens the asset list showing those assets, and Download CSV gives the same numbers as a spreadsheet.</p>
+<p>The shared filters are five common gaps, such as vCenter machines not in Tenable. Everyone who can open the asset list can use them from the Views menu while both of their tools are switched on. Admins can rename a shared filter on the report, but its query never changes.</p>
+<p>The matrix shows <em>Seen by</em> down the side, one row for each tool that sees assets, and <em>Not seen by</em> across the top, one column for each tool that does not. A darker cell has more assets. A tool does not meet itself, so the diagonal is empty.</p>
+<ol class="steps">
+  <li><div>Choose a cell. It opens the asset list showing those assets.</div></li>
+  <li><div>Use <em>All differences</em> or <em>Expected devices only</em> above the matrix. Expected devices only removes known exclusions for the missing tool, such as servers for Intune or peripherals for Defender. Unknown eligibility stays in the results.</div></li>
+  <li><div>Use <em>Filter assets</em> and <em>Filter</em> to narrow the assets the matrix counts, then clear them with Clear filters.</div></li>
+  <li><div>Read the Import cut-offs under the matrix for each tool's time limit in UTC.</div></li>
+</ol>
+<p>When a pair is selected, the page also says how many assets are listed by one tool and missing from the other, how many differences there were before filtering, and how many fall outside scope. <em>Swap tools</em> reverses the pair and <em>Clear selection</em> removes it. Without JavaScript, the matrix, the cells and the controls all work as links and forms.</p>
+{% endif %}
+
+{% if entitled("identity") %}
+<h2>Microsoft 365 accounts, apps and agents</h2>
+<p>The Microsoft 365 page lists the accounts, the admin roles, the enterprise apps and the AI agents that the import reads from your tenant. The import uses the People import's app registration, the same one that reads people and licences. It needs these application permissions, all read only: User.Read.All, RoleManagement.Read.Directory, Application.Read.All, Directory.Read.All and AgentIdentity.Read.All. Grant them to that app registration in Microsoft Entra ID.</p>
+<p>A missing permission skips only its part. The page says which part was skipped and which permission it needs, and the other parts are still read.</p>
+<p>Each enterprise app and AI agent becomes an asset. Its owner comes from Microsoft 365 only until someone chooses one, and an owner someone has chosen is never changed by an import. Apps and agents with no owner are the ones nobody is responsible for.</p>
+<p>Agent sponsors are not read, because Microsoft offers only a write permission for them. The Microsoft 365 page and the agent's asset say so.</p>
+
+<h2>SharePoint sites</h2>
+<p>The SharePoint sites page lists every SharePoint site in your Microsoft 365 tenant, with the owners of its Microsoft 365 group. An admin runs the import from that page. It reads the sites with Sites.Read.All and each Microsoft 365 group with its owners with GroupMember.Read.All. Both permissions are read only, and both go on the People import's app registration in Microsoft Entra ID, the same one the Microsoft 365 page uses.</p>
+<p>Each site becomes an asset in the SharePoint site category. Its owner comes from its group's owners only while nobody has chosen one, and an owner someone has chosen is never changed by an import. A site with no group shows "Owner not known from Microsoft 365" until an editor chooses an owner for it.</p>
+<p>A missing permission skips only its part. The page says which part was skipped and which permission it needs, and the other part is still read. A site that Microsoft no longer lists is marked as no longer listed and its asset is retired, and it comes back into use only if it is listed again.</p>
+{% endif %}
+
+<h2>Warranty lookups</h2>
+<p>Admins switch Lenovo on and enter the client ID that Lenovo issues through the account manager. Find the settings under Settings, Connectors, Warranty lookups.</p>
+<p>Test connection checks the client ID without sending the serial number of any device.</p>
+<p>Each night, and when an admin chooses Look up now, every Lenovo device is looked up when it has a serial number and its manufacturer names Lenovo. A device is looked up when it was never checked or when it was last checked 30 days ago. Only the serial number is sent to Lenovo.</p>
+<p>The warranty end date used is the latest end date, and the warranty start date used is the earliest start date, among the warranties and contracts Lenovo lists for the device.</p>
+<p>A date someone typed is kept unless the Replace dates people typed setting is on. The warranty alerts use these dates, so an alert follows a date from Lenovo once it is written to the device.</p>
+<p>Dell and HP are not offered yet, because their warranty documentation is behind a partner sign-in.</p>
+
+<h2>Connector pages</h2>
+<p>Each connector has its own page, with what it reads, what it needs, how to test it and what to do when a sync fails.</p>
+<ul>
+  {% for kind, item in connector_pages.items() %}<li><a href="/help/connectors/{{ kind }}">{{ item.title }}</a></li>
+  {% endfor %}
+</ul>
+{% endblock %}

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% from "_settings_summary.html" import settings_panel, setting_row %}
+{% block title %}Suggestion thresholds &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{# DDR-017: read first. Each topic's saved day counts as labelled values, with Change to its own edit page. #}
+{{ page_head("Suggestion thresholds", purpose="How far ahead each suggestion looks. A change applies from the next time the Suggestions page is opened. Nothing about the suggestions is stored, only dismissals.") }}
+{% call settings_panel("suggestion-thresholds", "Thresholds", "/admin/suggestions/thresholds", "Change thresholds", purpose="Admins only. Each number is a whole number of days.") %}
+  {% for row in rows %}{{ setting_row(row.label, (row.value ~ " days") if row.value != "" else "") }}{% endfor %}
+{% endcall %}
+{% call settings_panel("lifecycle-thresholds", "Lifecycle checks", "/admin/suggestions/lifecycle", "Change lifecycle checks", purpose="How long a repair, a delivery or a disposal may take before the Suggestions inbox raises it, and how far ahead a loan's return is flagged. The checks run with the weekly run.") %}
+  {% for row in lifecycle_rows %}{{ setting_row(row.label, (row.value ~ " days") if row.value != "" else "") }}{% endfor %}
+{% endcall %}
+{% endblock %}

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block title %}Do you have this device? &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{{ page_head("Do you have this device?", "This device is recorded against you. Confirm only if you still have it.") }}
+
+<dl class="short-link-facts">
+  <dt>Tag</dt>
+  <dd>{{ asset.asset_tag }}</dd>
+  <dt>Name</dt>
+  <dd>{{ asset.name }}</dd>
+</dl>
+
+{% if can_confirm %}
+<form method="post" action="{{ action }}" class="form-actions">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <button type="submit" class="btn">I have this device</button>
+  <a class="btn secondary" href="/my-assets">Not now</a>
+</form>
+{% else %}
+<div class="notice">
+  <p>{{ asset.asset_tag }} is {{ stage }}, so it is not confirmed.</p>
+  <p><a href="/my-assets">Back to My items</a></p>
+</div>
+{% endif %}
+{% endblock %}

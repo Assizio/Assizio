@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block title %}People import &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{{ page_head("People import", purpose="Bring people and teams in from Microsoft Entra ID or a CSV file.") }}
+
+{% if errors %}
+<div class="errors" role="alert">
+  <ul>
+    {% for error in errors %}
+    <li>{{ error }}</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>From Microsoft Entra ID</h2>
+  <p>The app registration needs the Microsoft Graph application permission User.Read.All with admin consent. It can be the sign-in app registration if you add that permission there. Guests and accounts with no usable address are skipped, and disabled accounts are not added. Each department becomes a team. Nobody is deactivated and no existing person's role is changed.</p>
+  <p>New people are created at the Staff level (their own items only) with no password; they sign in with Microsoft or an admin gives them a password. To give someone a higher access level, open Settings. Under People and access, choose People and sign-in, then Register users.</p>
+  <p>Each import also records whether every person's Entra account is switched on, switched off or no longer found.{% if entitled("identity") %} Leavers are listed under Inventory, Leavers.{% endif %} The register also runs the import every day at 02:05 in your organisation's time zone.</p>
+  <p>The same app registration imports Microsoft 365 licences under <a href="/licences">Licences</a> once it also has LicenseAssignment.Read.All, with admin consent granted again.</p>
+
+  <form method="post" action="/admin/people-import/entra">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-grid">
+      <div>
+        <label for="tenant_id">Directory (tenant) ID</label>
+        <input type="text" id="tenant_id" name="tenant_id" value="{{ values.tenant_id }}" maxlength="64">
+        <div class="help">The directory's GUID, such as 00000000-0000-0000-0000-000000000000.</div>
+      </div>
+      <div>
+        <label for="client_id">Application (client) ID</label>
+        <input type="text" id="client_id" name="client_id" value="{{ values.client_id }}" maxlength="64">
+      </div>
+      <div>
+        <label for="client_secret">Client secret</label>
+        <input type="password" id="client_secret" name="client_secret" autocomplete="off" maxlength="500">
+        {% if config.has_secret %}
+        <div class="help">A secret is stored. Leave blank to keep it. Stored values are never shown here.</div>
+        {% else %}
+        <div class="help">The secret is stored encrypted and is never shown back on this page.</div>
+        {% endif %}
+        {% if not encryption_ready %}
+        <div class="help">ENCRYPTION_KEY is not set, so a client secret cannot be stored.</div>
+        {% endif %}
+      </div>
+      <div>
+        <input type="checkbox" id="clear_client_secret" name="clear_client_secret" value="on">
+        <label for="clear_client_secret">Clear the stored secret</label>
+      </div>
+    </div>
+    <div class="panel__foot">
+      <button type="submit" class="btn{% if csv_result and not csv_result.errors %} secondary{% endif %}">Save settings</button>
+    </div>
+  </form>
+
+  {% if config.tenant_id and config.client_id and config.has_secret %}
+  <form method="post" action="/admin/people-import/entra/run" data-confirm="Read every user from Microsoft Entra ID now?">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="panel__foot">
+      <button type="submit" class="btn secondary">Import now</button>
+    </div>
+  </form>
+  {% endif %}
+
+  <h3>Last import</h3>
+  {% if last_import %}
+  <p>{{ last_import.at | datetime }} <span class="badge {{ 'ok' if last_import.ok else 'bad' }}">{{ 'Done' if last_import.ok else 'Failed' }}</span></p>
+  <p>{{ last_import.message }}</p>
+  {% else %}
+  <p>Not imported yet.</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>From a CSV file</h2>
+  <p>One row per person per team, with the columns {{ csv_columns | join(", ") }}. The email is required; repeat a row to put a person in more than one team. A team that does not exist yet is created. Existing people keep their details; only team memberships are added. Nothing is written until you choose Import.</p>
+  <form method="post" action="/admin/people-import/csv" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-grid">
+      <div>
+        <label for="file">CSV file</label>
+        <input type="file" id="file" name="file" accept=".csv,text/csv">
+      </div>
+    </div>
+    <div class="panel__foot">
+      <button type="submit" class="btn secondary">Check file</button>
+    </div>
+  </form>
+
+  {% if csv_result %}
+    {% if csv_result.errors %}
+    <div class="errors" role="alert">
+      <ul>
+        {% for error in csv_result.errors %}
+        <li>{{ error }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% else %}
+    <p>The file has {{ csv_result.rows }} rows: {{ csv_result.people_created }} new people, {{ csv_result.teams_created }} new teams.</p>
+    <p>Choose the same file again to import it; the browser does not send it on with the button.</p>
+    <form method="post" action="/admin/people-import/csv" enctype="multipart/form-data">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="confirm" value="yes">
+      <div class="form-grid">
+        <div>
+          <label for="file-confirm">CSV file</label>
+          <input type="file" id="file-confirm" name="file" accept=".csv,text/csv">
+        </div>
+      </div>
+      <div class="panel__foot">
+        <button type="submit" class="btn" data-confirm="Add these people and teams now?">Import</button>
+      </div>
+    </form>
+    {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

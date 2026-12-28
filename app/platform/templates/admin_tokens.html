@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors with context %}
+{% block title %}API tokens &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{{ page_head("API tokens", purpose="Tokens that let other systems read the register, or change it, through the API. Every token expires.") }}
+
+{% if new_token %}
+<div class="flash">
+  <p><strong>{% if rotated %}Token rotated. The old one is revoked.{% else %}Token created.{% endif %}</strong> Copy this token now. It will not be shown again.</p>
+  <code>{{ new_token }}</code>
+</div>
+{% endif %}
+
+{% if error %}
+{{ form_errors([error], lead=false) }}
+{% endif %}
+
+{# 3.1.0 (issue 326): the name, then each permission on its own line with what it allows, then one button.
+   3.13.0 (#540): who owns the token, and how long it lasts. #}
+<div class="card token-form">
+  <form method="post" action="/admin/tokens/new" class="form-stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div>
+      <label for="t-name">Token name</label>
+      <input type="text" id="t-name" name="name" value="{{ values.get('name', '') }}" maxlength="200" placeholder="For example: Reporting job" required>
+    </div>
+    <div>
+      <label for="t-owner">Owner</label>
+      <select id="t-owner" name="owner" aria-describedby="t-owner-help">
+        <option value="me">Me ({{ user.display_name }})</option>
+        {% for account in accounts %}
+        <option value="sa:{{ account.id }}"{% if values.get('owner') == 'sa:' ~ account.id %} selected{% endif %}>Service account: {{ account.name }}</option>
+        {% endfor %}
+      </select>
+      <span class="help" id="t-owner-help">A service account's token acts with the account's role, and keeps working if the person who made it leaves.{% if entitled("intelligence") %} <a href="/admin/service-accounts">Service accounts</a>{% endif %}</span>
+    </div>
+    {% with id_prefix="t" %}{% include "_token_fields.html" %}{% endwith %}
+    <p class="help">A token never does more than the person who made it. A service account's token never does more than the account's role.</p>
+    <div>
+      <button type="submit" class="btn">Create token</button>
+    </div>
+  </form>
+</div>
+
+{% from "_macros.html" import list_controls with context %}
+{{ list_controls(controls) }}
+{% if tokens %}
+<div class="card">
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>{% for key in controls.selected %}<th scope="col">{{ labels[key] }}</th>{% endfor %}</tr>
+      </thead>
+      <tbody>
+        {% for token in tokens %}
+        {% set left = token.days_left() %}
+        <tr>
+          {% for key in controls.selected %}
+          {% if key == "name" %}
+          <td>{{ token.name }}</td>
+          {% elif key == "permissions" %}
+          <td>{% for key in token.scopes %}{{ scopes.get(key, key) }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+          {% elif key == "owner" %}
+          <td>
+            {% if token.service_account %}Service account: {% if entitled("intelligence") %}<a href="/admin/service-accounts/{{ token.service_account.id }}">{{ token.service_account.name }}</a>{% else %}{{ token.service_account.name }}{% endif %}
+            {% elif token.creator %}{{ token.creator.display_name }} &middot; {{ token.creator.email }}
+            {% else %}Not set{% endif %}
+          </td>
+          {% elif key == "expiry" %}
+          <td>
+            {{ token.expires_at | datetime }}
+            {% if token.is_active %}
+              {% if left <= 0 %}<span class="badge bad">Expired</span>
+              {% elif left <= warn_days %}<span class="badge warn">Expires in {{ left }} day{{ '' if left == 1 else 's' }}</span>
+              {% else %}<span class="help">in {{ left }} days</span>{% endif %}
+            {% endif %}
+          </td>
+          {% elif key == "created" %}
+          <td>{{ token.created_at | datetime }}</td>
+          {% elif key == "last_used" %}
+          <td>{% if token.last_used_at %}{{ token.last_used_at | datetime }}{% else %}Never{% endif %}</td>
+          {% elif key == "status" %}
+          <td>
+            {% if not token.is_active %}<span class="badge muted">Revoked</span>
+            {% elif left <= 0 %}<span class="badge bad">Expired</span>
+            {% else %}<span class="badge ok">Active</span>{% endif %}
+          </td>
+          {% elif key == "actions" %}
+          <td>
+            {% if token.is_active %}
+            {% if not token.creator or not token.creator.is_owner or user.is_owner %}
+            <form method="post" action="/admin/tokens/{{ token.id }}/rotate" data-confirm="Rotate the token {{ token.name }}? A new token with the same name, permissions and owner is made and this one is revoked at once.">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn" aria-label="Rotate {{ token.name }}">Rotate</button>
+            </form>
+            <form method="post" action="/admin/tokens/{{ token.id }}/revoke" data-confirm="Revoke the token {{ token.name }}? Anything using it stops working at once.">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn danger" aria-label="Revoke {{ token.name }}">Revoke</button>
+            </form>
+            {% else %}
+            <span class="help">Only an Owner can change this token.</span>
+            {% endif %}
+            {% else %}
+            <span class="badge muted">Revoked</span>
+            {% endif %}
+          </td>
+          {% endif %}
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% else %}
+{% from "_macros.html" import empty_note, no_matches %}
+{% if controls.q or controls.expr or controls.error %}{{ no_matches("tokens", controls.q or "") }}{% else %}{{ empty_note("No tokens yet. Create one above.") }}{% endif %}
+{% endif %}
+{% include "_admin_pager.html" %}
+{% endblock %}

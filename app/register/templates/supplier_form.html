@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
+{% block title %}{{ title }} &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{{ page_head(title) }}
+
+{{ form_errors(errors) }}
+
+<form method="post" action="{{ form_action }}" class="form-sheet" data-vendor-suggest>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+  <fieldset>
+    <legend>Company</legend>
+    <p class="form-purpose">Who the supplier is and where their published policies live.</p>
+    <div class="form-grid">
+      <div class="wide">
+        <label for="name">Name</label>
+        <input type="text" id="name" name="name" value="{{ values.get('name', '') }}" required maxlength="200"{{ invalid(errors, 'name') }}>
+        {{ field_error(errors, 'name') }}
+        <ul class="suggestions" hidden></ul>
+        <div class="help" data-vendor-note hidden>Filled from the built-in vendor list. Check the details before saving.</div>
+      </div>
+      <div class="wide">
+        <label for="website">Website</label>
+        <input type="url" class="mono" id="website" name="website" value="{{ values.get('website', '') }}"{{ invalid(errors, 'website') }}>
+        {{ field_error(errors, 'website') }}
+        <div class="help">Must start with https:// or http://.</div>
+      </div>
+      <div class="col-6">
+        <label for="privacy_url">Privacy notice link</label>
+        <input type="url" class="mono" id="privacy_url" name="privacy_url" value="{{ values.get('privacy_url', '') }}"{{ invalid(errors, 'privacy_url') }}>
+        {{ field_error(errors, 'privacy_url') }}
+      </div>
+      <div class="col-6">
+        <label for="trust_url">Trust centre link</label>
+        <input type="url" class="mono" id="trust_url" name="trust_url" value="{{ values.get('trust_url', '') }}"{{ invalid(errors, 'trust_url') }}>
+        {{ field_error(errors, 'trust_url') }}
+      </div>
+      <div class="col-6">
+        <label for="country">Country</label>
+        <input type="text" id="country" name="country" value="{{ values.get('country', '') }}" maxlength="100"{{ invalid(errors, 'country') }}>
+        {{ field_error(errors, 'country') }}
+      </div>
+      <div class="col-6">
+        <label for="company_number">Company number</label>
+        <input type="text" class="mono" id="company_number" name="company_number" value="{{ values.get('company_number', '') }}" maxlength="40"{{ invalid(errors, 'company_number') }}>
+        {{ field_error(errors, 'company_number') }}
+      </div>
+      <input type="hidden" name="catalogue_key" value="{{ values.get('catalogue_key', '') }}">
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Contact</legend>
+    <p class="form-purpose">Who to speak to at the supplier.</p>
+    <div class="form-grid">
+      <div class="col-6">
+        <label for="contact_name">Contact name</label>
+        <input type="text" id="contact_name" name="contact_name" value="{{ values.get('contact_name', '') }}" maxlength="200"{{ invalid(errors, 'contact_name') }}>
+        {{ field_error(errors, 'contact_name') }}
+      </div>
+      <div class="col-6">
+        <label for="contact_email">Contact email</label>
+        <input type="email" id="contact_email" name="contact_email" value="{{ values.get('contact_email', '') }}" maxlength="254"{{ invalid(errors, 'contact_email') }}>
+        {{ field_error(errors, 'contact_email') }}
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Due diligence</legend>
+    <p class="form-purpose">How much you rely on the supplier and when they were last checked.</p>
+    <div class="form-grid">
+      <p class="form-sub">Reliance and data</p>
+      <div class="col-4">
+        <label for="criticality">Criticality</label>
+        <select id="criticality" name="criticality"{{ invalid(errors, 'criticality') }}>
+          <option value="">Not rated</option>
+          {% for n, label in RATING_LABELS.items() %}
+          <option value="{{ n }}" {% if values.get('criticality') == n|string %}selected{% endif %}>{{ n }} &middot; {{ label }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, 'criticality') }}
+        <div class="help">High and Critical suppliers need a yearly review.</div>
+      </div>
+      <div class="col-4">
+        <label for="processes_personal_data">Processes personal data</label>
+        <input type="checkbox" id="processes_personal_data" name="processes_personal_data" value="on" {% if values.get('processes_personal_data') %}checked{% endif %}>
+        <div class="help">A data processing agreement is then required.</div>
+      </div>
+      <div class="col-4">
+        <label for="dpa_in_place">DPA in place</label>
+        <input type="checkbox" id="dpa_in_place" name="dpa_in_place" value="on" {% if values.get('dpa_in_place') %}checked{% endif %}>
+      </div>
+      <div class="wide">
+        <label for="certifications">Certifications</label>
+        <input type="text" id="certifications" name="certifications" value="{{ values.get('certifications', '') }}"{{ invalid(errors, 'certifications') }}>
+        {{ field_error(errors, 'certifications') }}
+        <div class="help">Comma separated.</div>
+      </div>
+      <p class="form-sub">Reviews</p>
+      <div class="col-3">
+        <label for="review_outcome">Review outcome</label>
+        <select id="review_outcome" name="review_outcome"{{ invalid(errors, 'review_outcome') }}>
+          <option value="">Not reviewed</option>
+          {% for key, label in SUPPLIER_REVIEW_OUTCOMES.items() %}
+          <option value="{{ key }}" {% if values.get('review_outcome') == key %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, 'review_outcome') }}
+      </div>
+      <div class="col-3">
+        <label for="last_review_date">Last review date</label>
+        <input type="date" id="last_review_date" name="last_review_date" value="{{ values.get('last_review_date', '') }}"{{ invalid(errors, 'last_review_date') }}>
+        {{ field_error(errors, 'last_review_date') }}
+      </div>
+      <div class="col-3">
+        <label for="next_review_date">Next review date</label>
+        <input type="date" id="next_review_date" name="next_review_date" value="{{ values.get('next_review_date', '') }}"{{ invalid(errors, 'next_review_date') }}>
+        {{ field_error(errors, 'next_review_date') }}
+        <div class="help">Leave blank to set a year after the last review.</div>
+      </div>
+      <div class="col-3">
+        <label for="grc_reference">GRC reference</label>
+        <input type="text" class="mono" id="grc_reference" name="grc_reference" value="{{ values.get('grc_reference', '') }}" maxlength="120"{{ invalid(errors, 'grc_reference') }}>
+        {{ field_error(errors, 'grc_reference') }}
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Notes</legend>
+    <p class="form-purpose">Anything else worth recording about the supplier.</p>
+    <div class="form-grid">
+      <div class="wide">
+        <label for="notes">Notes</label>
+        <textarea id="notes" name="notes"{{ invalid(errors, 'notes') }}>{{ values.get('notes', '') }}</textarea>
+        {{ field_error(errors, 'notes') }}
+      </div>
+    </div>
+  </fieldset>
+
+  <p class="actions form-actions sticky">
+    <button type="submit" class="btn">{{ submit_label }}</button>
+    <a class="btn secondary" href="{{ back_url }}">Cancel</a>
+  </p>
+</form>
+{% endblock %}
+{% block scripts %}
+<script src="{{ static_url('js/quick-add.js') }}" defer></script>
+{% endblock %}

@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors with context %}
+{% block title %}Import assets &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head("Import assets", "Add or update assets in bulk from a CSV file. You see what would change before anything is saved.") %}
+    <a class="btn secondary" href="/assets">Back to assets</a>
+  {% endcall %}
+
+{{ form_errors([error] if error else [], lead=False) }}
+
+{% if summary %}
+<div class="card">
+  <h2>Dry run summary</h2>
+  <p>
+    {{ summary.rows }} rows read: {{ summary.to_create }} to create,
+    {{ summary.to_update }} to update, {{ summary.error_rows }} rows with errors.
+  </p>
+  {{ form_errors(summary.row_errors, lead="Nothing was saved. Correct the file and upload it again:") }}
+  {% if token %}
+  <form method="post" action="/import/assets">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="token" value="{{ token }}">
+    <div>
+      <label for="confirm">
+        <input type="checkbox" id="confirm" name="confirm" value="1" required>
+        I have checked the summary; apply the import
+      </label>
+    </div>
+    <p class="actions">
+      <button type="submit" class="btn">Apply import</button>
+    </p>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Upload a CSV file</h2>
+  <p class="help">
+    The file must use the same header names as the asset export:
+    {% for key, _ in columns %}{{ key }}{% if not loop.last %}, {% endif %}{% endfor %}.
+    A blank asset_tag creates a new asset. The source and last_seen columns are ignored.
+    For existing assets, only the columns present in the file are changed; every other
+    field keeps its current value.
+  </p>
+  <form method="post" action="/import/assets" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div>
+      <label for="file">CSV file</label>
+      <input type="file" id="file" name="file" accept=".csv">
+    </div>
+    <p class="actions">
+      <button type="submit" class="btn">Check file</button>
+    </p>
+  </form>
+</div>
+{% endblock %}

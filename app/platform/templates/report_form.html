@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
+{% block title %}Report a problem &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{{ page_head("Report a problem or ask for a feature", purpose="Tell us what went wrong or what you need. We read every report and reply here, on My reports." if hosted else "Say what went wrong or what you need. The support accounts on this register read every report and reply here, on My reports.") }}
+<form method="post" action="/report" class="card pr-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="from" value="{{ values.from }}">
+  {{ form_errors(errors, ids={"title": "title", "body": "body"}) }}
+  <fieldset class="field pr-kinds">
+    <legend>What is it</legend>
+    {% for key in kinds %}
+    <label class="radio"><input type="radio" name="kind" value="{{ key }}"{% if values.kind == key %} checked{% endif %}> {{ kind_labels[key] }}</label>
+    {% endfor %}
+  </fieldset>
+  <div>
+    <label for="title">Title</label>
+    <input type="text" id="title" name="title" maxlength="{{ max_title }}" value="{{ values.title }}"{{ invalid(errors, "title") }}>
+    <div class="help">For a feature request: a few words naming it.</div>
+    {{ field_error(errors, "title") }}
+  </div>
+  <div>
+    <label for="body">What happened, or what you need</label>
+    <textarea id="body" name="body" rows="8"{{ invalid(errors, "body") }}>{{ values.body }}</textarea>
+    <div class="help">Up to {{ max_text | thousands }} characters.</div>
+    {{ field_error(errors, "body") }}
+  </div>
+  <p class="pr-page">Page: {{ values.from }}</p>
+  <p class="notice">{{ "We see" if hosted else "The support accounts see" }} what you write here, the page you came from, the version and the time. Nothing you had typed on that page is included.</p>
+  <p class="help">Before asking for a feature, see the <a href="/feature-requests">feature requests</a>: you can add your name to one instead of writing it again.</p>
+  <div class="form-actions"><button type="submit" class="btn">Send</button></div>
+</form>
+{% endblock %}

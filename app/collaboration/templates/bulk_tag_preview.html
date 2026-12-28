@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block title %}Review tag changes &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head("Review tag changes", "Only manual tags change. Rule tags stay in place.") %}{% endcall %}
+<div class="card">
+  {% if stale %}<p role="alert" class="errors">The selection changed. Review it again before confirming.</p>{% endif %}
+  <h2>{{ "Add" if plan.op == "add" else "Remove" }} {{ plan.tag.name }}</h2>
+  <p>{{ plan.change|length }} of {{ count }} selected assets will change. {{ plan.unchanged }} already match.
+     {{ plan.refused|length }} cannot change under the current limits.</p>
+  {% if plan.change %}
+  <ul>{% for asset in plan.change[:20] %}<li>{{ asset.asset_tag }} · {{ asset.name }}</li>{% endfor %}</ul>
+  {% if plan.change|length > 20 %}<p>Showing the first 20 changes.</p>{% endif %}
+  <form method="post" action="/bulk/tags?op={{ plan.op }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% for name, value in hidden %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+    <input type="hidden" name="tag" value="{{ plan.tag.id }}">
+    <input type="hidden" name="confirmation" value="{{ plan.revision }}">
+    <button type="submit" class="btn">Confirm changes</button>
+  </form>
+  {% endif %}
+  <a class="btn secondary" href="{{ back }}">Cancel</a>
+</div>
+{% endblock %}

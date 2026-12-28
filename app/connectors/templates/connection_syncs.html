@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+
+{% block title %}Connector syncs &middot; {{ branding.product_name }}{% endblock %}
+
+{# #276 (3.1.0): every connection with its last run and a Sync button, for a custom role given "run connectors and
+   imports". No setting is shown or changed here; a connection's settings and runs stay on the Admins' pages. #}
+{% block content %}
+{{ page_head("Connector syncs", purpose="Start a sync of any connection. A sync runs in the background; refresh this page to see its result.") }}
+
+{% if rows %}
+<div class="table-wrap">
+  <table class="connections">
+    <thead>
+      <tr>
+        <th scope="col">Connection</th>
+        <th scope="col">Connector</th>
+        <th scope="col">Status</th>
+        <th scope="col">Last sync</th>
+        <th scope="col"><span class="visually-hidden">Actions</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in rows %}
+      {% set row = item.row %}
+      {% set last = row.last_status %}
+      <tr class="connection{% if last == 'error' %} is-failed{% endif %}">
+        <td>{{ row.name }}{% if item.collector %}<br><span class="connection__when">Runs on {{ item.collector }}</span>{% endif %}</td>
+        <td>{{ item.label }}</td>
+        <td><span class="badge {{ item.badge }}">{{ item.status }}</span></td>
+        <td>
+          <div class="connection__sync">
+            {%- if last == 'running' %}<span class="badge info">Syncing now</span>
+            {%- elif row.last_run_at %}{% if last == 'error' %}<span class="badge bad">Last run failed</span>{% elif last == 'partial' %}<span class="badge warn">Partial import</span>{% endif %}
+            <span class="connection__when">{{ row.last_run_at | datetime }}</span>
+            {%- else %}<span class="connection__when is-never">Never synced</span>{% endif -%}
+          </div>
+        </td>
+        <td>
+          <div class="row-actions">
+            {% if row.enabled %}
+            <form method="post" action="/integrations/c/{{ row.id }}/sync">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn secondary small">Sync now<span class="visually-hidden"> {{ row.name }}</span></button>
+            </form>
+            {% else %}<span class="connection__when">Disabled by an Admin</span>{% endif %}
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<p class="empty">No connectors are set up yet. An Admin sets them up under Settings, Connectors.</p>
+{% endif %}
+{% endblock %}

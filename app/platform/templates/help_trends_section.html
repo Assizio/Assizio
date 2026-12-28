@@ -1,0 +1,26 @@
+{% if entitled("intelligence") %}
+<h2>Trend graphs</h2>
+<p>Trend graphs show how each figure has changed over the last 30, 90 or 365 days. Open Intelligence, <a href="/reports/trends">Trend graphs</a>. Under What the graphs count, choose a Period, a Saved filter (All assets, or one of your saved asset filters or a shared one) and, where there is more than one company, a Company. Then choose <em>Show</em>.</p>
+<p>Each figure has a card. It leads with the latest figure and a change since the first day of the period: how many more or fewer, with a percentage, or First day recorded. A line chart follows, then the day of the latest figure with a link to the records behind it, and a table of the same figures under <em>Figures as a table</em>.</p>
+<p>What each figure counts:</p>
+<ul>
+  <li><em>Open vulnerabilities</em> and <em>End-of-support software</em>: the counts the security tools report for each device, added up.</li>
+  <li><em>Devices missing from Defender</em> and <em>Devices missing from Intune</em>: active devices the tool should see but does not, as the coverage report decides it.</li>
+  <li><em>Warranties running out</em>: assets whose warranty ends within the next 90 days.</li>
+  <li><em>Missed owner confirmations</em>: active assets whose owner confirmation is overdue.</li>
+  <li><em>Assets at each lifecycle stage</em>: one graph for each stage that has assets on the latest day.</li>
+  <li><em>Inventory differences per tool pair</em>: assets one switched-on tool sees and another does not, for at most twelve pairs.</li>
+</ul>
+<p>Each graph is counted for what you can see. A Viewer with a tag limit sees the figures for their own assets only, and a graph you cannot see is not shown. The saved filter applies to the assets as they are today; the figures for each day are as they were on that day.</p>
+<p>Vulnerability and end-of-support figures go back to earlier syncs, so they show earlier days from the start. The other graphs start on the day the daily job first ran, and show nothing before that. The register records the figures every day at 03:40 in your organisation's time zone, after the night's syncs and imports. If it records them again on the same day, the new figures replace that day's, so each day has one set.</p>
+
+<h3>Reading a day on a graph</h3>
+<p>With JavaScript, hover over a graph, touch it, or use the arrow keys, <kbd>Home</kbd> and <kbd>End</kbd> to move a crosshair along it. The day's figure and its change from the day before show beside it, and screen readers hear them. <kbd>Esc</kbd> hides the crosshair. Without JavaScript, each chart is a picture, and the same figures are in the table beside it.</p>
+
+<h3>Choose a pair in the source cross-checks</h3>
+<p>Source cross-checks is a matrix of the tools that are switched on. Each row is a tool that sees devices, each column a tool that is missing them, and each cell the latest figure for that pair. A pair with none missing shows 0, and a pair with no figure yet shows a dash.</p>
+<ol class="steps">
+  <li><div>With JavaScript, choose a cell. The graph for that pair shows beside the matrix, and the cell is marked as the current one. The page starts on the pair with the most devices missing.</div></li>
+  <li><div>Without JavaScript, choose a cell to jump to that pair's card. The cards for every pair are listed below the matrix, one after another, so you can scroll through them.</div></li>
+</ol>
+{% endif %}

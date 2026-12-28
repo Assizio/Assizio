@@ -1,0 +1,216 @@
+{% from "_macros.html" import icon %}
+
+{# @component
+when_to_use: Show an import state beside a separate explanation.
+not_for: Sentences, raw run diagnostics or an assessment of impact.
+canonical_example: {{ status_chip("partial") }}
+#}{% macro status_chip(status) -%}
+  {%- set key = import_key(status) -%}
+  {%- set tones = {"current": "ok", "delayed": "warn", "partial": "warn", "failed": "bad",
+                   "running": "info", "never": "muted", "unknown": "muted"} -%}
+  {%- if key in tones -%}
+    <span class="badge {{ tones[key] }}">{{ IMPORT_LABELS[key] }}</span>
+  {%- else -%}
+    <span class="badge muted" data-review="unmapped-state">{{ IMPORT_LABELS["unknown"] }}</span>
+  {%- endif -%}
+{%- endmacro %}
+
+{# @component
+when_to_use: Name the stored impact rating under a criticality label.
+not_for: Import state, urgency or an inferred rating.
+canonical_example: {{ criticality_badge(4) }}
+#}{% macro criticality_badge(level) -%}
+  {%- if level is integer and level in RATING_LABELS -%}
+    <span class="badge info">{{ RATING_LABELS[level] }}</span>
+  {%- else -%}
+    <span class="badge muted">{{ "Not rated" if level is none else "Unknown" }}</span>
+  {%- endif -%}
+{%- endmacro %}
+
+{# @component
+when_to_use: Compare one UTC event or show its age with display_now supplied via import with context.
+not_for: Deriving a source window, combining different events or inventing a time for a date.
+canonical_example: {{ timestamp_cell(last_success, style="relative", freshness="current") }}
+#}{% macro timestamp_cell(dt, style="concise", freshness=None) -%}
+  {%- set stamp = display_time(dt, style, display_now|default(none)) -%}
+  {%- set cues = {"current": ("ok", "Current"), "aging": ("warn", "Ageing"), "stale": ("warn", "Stale")} -%}
+  {%- if not stamp -%}
+    <span class="muted">Unknown</span>
+  {%- else -%}
+    {%- set instant, label, detail = stamp -%}
+    {%- if detail -%}
+      <details class="data-time">
+        <summary><time datetime="{{ instant }}" title="{{ detail }}">{{ label }}</time>
+          {%- if freshness in cues %} <span class="badge {{ cues[freshness][0] }}">{{ cues[freshness][1] }}</span>{% endif -%}
+          <span class="visually-hidden"> (full UTC time)</span>
+        </summary>
+        <span>{{ detail }}</span>
+      </details>
+    {%- else -%}
+      <time class="data-date" datetime="{{ instant }}">{{ label }}</time>
+    {%- endif -%}
+  {%- endif -%}
+{%- endmacro %}
+
+{# @component
+when_to_use: Show a permitted total with a subject and optional exact authorised destination.
+not_for: Denied counts, unverified filters or a different unit at the destination.
+canonical_example: {{ count_link(0, results_href, "0 devices missing from this import") }}
+#}{% macro count_link(n, href, label) -%}
+  {%- set target = data_destination(href, label) -%}
+  {%- set number = display_count(n) -%}
+  <span class="data-total">
+    {%- if target and n is not none -%}
+      <a href="{{ target }}" aria-label="{{ count_name(n, label) }}">{{ number }}</a>
+    {%- else -%}
+      {{ number }}
+    {%- endif -%}
+  </span>
+{%- endmacro %}
+
+{# @component
+when_to_use: Pair a permitted count with its subject and optionally link the whole tile.
+not_for: Nested actions, restricted totals or inexact destinations.
+canonical_example: {{ metric_tile(12500, "Devices checked", checked_href) }}
+#}{% macro metric_tile(value, label, href=None) -%}
+  {%- set target = data_destination(href if value is not none else none, label) -%}
+  {% if target %}<a class="stat data-metric" href="{{ target }}">{% else %}<div class="stat data-metric">{% endif %}
+    <span class="n">{{ display_count(value) }}</span>
+    <span class="l">{{ label }}</span>
+  {% if target %}</a>{% else %}</div>{% endif %}
+{%- endmacro %}
+
+{# @component
+when_to_use: Add a compact count to one action named by the surrounding link.
+not_for: Standalone actions, wrapping explanations or a second link.
+canonical_example: {{ attention_count(1, "warn") }}
+#}{% macro attention_count(n, tone) -%}
+  {%- set cues = {"warn": ("warn", "Attention"), "crit": ("bad", "Urgent"), "info": ("info", "Information")} -%}
+  {%- set colour, cue = cues.get(tone, ("muted", "")) if n else ("muted", "") -%}
+  <span class="badge data-attention {{ colour }}">{{ display_count(n) }}{% if cue %} · {{ cue }}{% endif %}</span>
+{%- endmacro %}
+
+{# @component
+when_to_use: Place an approved connector mark next to the visible product name.
+not_for: Standalone product identification, arbitrary image paths or Microsoft artwork.
+canonical_example: {{ vendor_mark("intune") }}
+#}{% macro vendor_mark(kind) -%}
+  {%- set logo = CONNECTOR_LOGOS.get(kind) if kind not in MICROSOFT_KINDS and kind in ("tenable", "vcenter", "snow") else none -%}
+  {%- set symbol = none if logo else CONNECTOR_ICONS.get(kind) -%}
+  {%- if symbol -%}
+    <span class="conn__logo has-icon" aria-hidden="true">{{ icon(symbol) }}</span>
+  {%- elif logo -%}
+    <span class="conn__logo has-logo" aria-hidden="true"><img src="{{ logo }}" alt="" width="50" height="26"></span>
+  {%- else -%}
+    <span class="conn__logo has-icon">{{ icon("link") }}<span class="visually-hidden">Connector</span></span>
+  {%- endif -%}
+{%- endmacro %}
+
+{# @component
+when_to_use: Show 2 to 5 clickable posture totals above a list toolbar, each linking to the exact counted filter.
+not_for: Arbitrary navigation links, restricted totals or multi-action cards.
+canonical_example: {{ kpi_facet_strip(kpi_strip, "Asset posture") }}
+#}{% macro kpi_facet_strip(items, label) -%}
+  {%- if items -%}
+  <nav class="kpi-strip" aria-label="{{ label }}" data-kpi-strip>
+    {%- for item in items -%}
+    <a class="kpi-strip__item" href="{{ item.href }}" data-kpi-key="{{ item.key }}"{% if item.active %} aria-current="true"{% endif %}{% if item.hint %} data-hover-detail="{{ item.hint }}" title="{{ item.hint }}"{% endif %}>
+      <span class="kpi-strip__label">{{ item.label }}</span>
+      <span class="kpi-strip__row">
+        <span class="kpi-strip__n">{{ display_count(item.count) }}</span>
+        {%- if item.badge and item.count -%}
+          <span class="badge {{ item.tone or 'warn' }}">{{ item.badge }}</span>
+        {%- elif item.delta -%}
+          <span class="kpi-strip__delta">{{ item.delta }}</span>
+        {%- endif -%}
+      </span>
+    </a>
+    {%- endfor -%}
+  </nav>
+  {%- endif -%}
+{%- endmacro %}
+
+{# @component
+when_to_use: Reveal structured overflow details (permissions, risk drivers, provenance) on hover, focus or click without cluttering rows.
+not_for: Primary actions, forms or long help articles.
+canonical_example: {{ hover_tip("Directory.ReadWrite.All +3", ["Directory.ReadWrite.All", "Mail.Read"], title="Permissions") }}
+#}{% macro hover_tip(label, items, title=None, tone=None) -%}
+  {%- if items -%}
+  <details class="hover-tip" data-hover-tip>
+    <summary class="hover-tip__trigger{% if tone %} badge {{ tone }}{% endif %}">{{ label }}</summary>
+    <div class="hover-tip__panel" role="region"{% if title %} aria-label="{{ title }}"{% endif %}>
+      {%- if title %}<div class="hover-tip__title">{{ title }}</div>{% endif -%}
+      <ul class="hover-tip__list">
+        {%- for entry in items -%}
+        <li>{{ entry }}</li>
+        {%- endfor -%}
+      </ul>
+    </div>
+  </details>
+  {%- else -%}
+    <span class="quiet">{{ label }}</span>
+  {%- endif -%}
+{%- endmacro %}
+
+{# @component
+when_to_use: Display quiet per-field source provenance beneath a Details rail value with hover/focus timestamp and match detail.
+not_for: Primary labels, status badges or unverified free text.
+canonical_example: {{ field_provenance(field_provenance_map, "hostname") }}
+#}{% macro field_provenance(provenance, key) -%}
+  {%- set p = provenance.get(key) if provenance else none -%}
+  {%- if p -%}
+  <div class="prov-tag{% if p.pinned %} prov-tag--pinned{% endif %}" data-hover-detail="{{ p.detail }}" title="{{ p.detail }}" tabindex="0">{{ p.short }}</div>
+  {%- endif -%}
+{%- endmacro %}
+
+{# @component
+when_to_use: Render a compact server-drawn 1-hop static SVG context map card on a record Overview page with an accessible neighbour list.
+not_for: Full multi-hop interactive exploration (use Explorer) or pages without graph relationships.
+canonical_example: {{ mini_graph_card(mini_graph) }}
+#}{% macro mini_graph_card(graph) -%}
+  {%- if graph and graph.total_neighbours -%}
+  <section class="card rec-card mgraph-card" aria-labelledby="mgraph-card-heading">
+    <div class="rec-card__head rec-card__head--flush">
+      <h2 id="mgraph-card-heading">Context map <span class="rec-count">({{ graph.total_neighbours }})</span></h2>
+      <a class="btn secondary small" href="{{ graph.explore_href }}">Open in Explorer</a>
+    </div>
+    <p class="help">Direct 1-hop dependencies and links visible in your access scope{% if graph.affected_services_count %} &middot; {{ graph.affected_services_count }} affected service{{ 's' if graph.affected_services_count != 1 }}{% endif %}.</p>
+    <div class="mgraph-wrap">{{ graph.svg }}</div>
+    <details class="mgraph-list">
+      <summary>Text list of direct links ({{ graph.total_neighbours }})</summary>
+      <div class="mgraph-list__cols">
+        {% if graph.upstream %}
+        <div>
+          <h3>Upstream ({{ graph.upstream | length }})</h3>
+          <ul>
+            {% for item in graph.upstream %}
+            <li>{% if item.href %}<a href="{{ item.href }}">{{ item.label }}</a>{% else %}{{ item.label }}{% endif %} <span class="quiet">({{ item.relation or item.kind }})</span></li>
+            {% endfor %}
+          </ul>
+        </div>
+        {% endif %}
+        {% if graph.downstream %}
+        <div>
+          <h3>Downstream ({{ graph.downstream | length }})</h3>
+          <ul>
+            {% for item in graph.downstream %}
+            <li>{% if item.href %}<a href="{{ item.href }}">{{ item.label }}</a>{% else %}{{ item.label }}{% endif %} <span class="quiet">({{ item.relation or item.kind }})</span></li>
+            {% endfor %}
+          </ul>
+        </div>
+        {% endif %}
+      </div>
+    </details>
+  </section>
+  {%- endif -%}
+{%- endmacro %}
+
+{# @component
+when_to_use: Render a quiet progressive-enhancement row actions trigger button inside a [data-ctx-row] row for touch, mouse and keyboard parity with right-click context menus.
+not_for: Primary page actions or standalone links.
+canonical_example: {{ ctx_trigger(asset.name) }}
+#}{% macro ctx_trigger(label) -%}
+  <button type="button" class="icon-btn ctx-trigger" data-ctx-trigger aria-haspopup="menu" aria-label="Actions for {{ label }}" title="More actions" hidden><svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-more"></use></svg></button>
+{%- endmacro %}
+
+

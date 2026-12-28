@@ -1,0 +1,35 @@
+# Python
+.venv
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.testmondata*
+
+# Runtime data and local secrets (never committed). /data/ is the root data folder only:
+# app/data/ holds the built-in vendor list and must be committed.
+/data/
+*.db
+*.dump
+.env
+.env.*
+
+# Hosted operations: these name customers or hold their settings, and stay on the operator's machine or the server.
+# The examples beside them are tracked.
+/deploy/hosted/fleet/*.toml
+!/deploy/hosted/fleet/fleet.example.toml
+/deploy/hosted/fleet/*.csv
+/infra/hosted/*.bicepparam
+!/infra/hosted/example.bicepparam
+/infra/hosted/*.snapshot.json
+!/infra/hosted/example.snapshot.json
+/infra/hosted/*.parameters.json
+/costs-*.csv
+/costs-*.md
+restore-reports/
+/compose.verified-images.yaml
+
+# Per-session git worktrees (dev/new-worktree.sh, and the ones Claude Code makes)
+.worktrees/
+.claude/worktrees/

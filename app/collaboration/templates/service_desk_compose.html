@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block title %}Send to the service desk &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head("Send to the service desk", "Choose the addresses and the text. The service desk gets the records in a table, and each record shows an open request until it is closed.") %}
+  <a class="btn secondary" href="{{ back_href }}">Back to the list</a>
+{% endcall %}
+
+{% if error %}
+<div class="errors" role="alert"><p>{{ error }}</p></div>
+{% endif %}
+{% if dropped %}
+<p class="notice">{{ dropped }} record{{ '' if dropped == 1 else 's' }} you cannot see {{ 'was' if dropped == 1 else 'were' }} left out.</p>
+{% endif %}
+
+{% if not addresses %}
+<div class="notice">
+  <p>No service desk address is set. An Admin must add one before records can be sent.</p>
+  {% if user.role == "admin" %}<p><a href="/admin/service-desk">Add a service desk address</a></p>{% endif %}
+</div>
+{% else %}
+<form method="post" action="/send/preview" class="form-stack" aria-labelledby="compose-title">
+  <h2 id="compose-title" class="visually-hidden">Compose the email</h2>
+  {% for name, value in selection_fields %}
+  <input type="hidden" name="{{ name }}" value="{{ value }}">
+  {% endfor %}
+  <input type="hidden" name="recipients_posted" value="1">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+  <fieldset>
+    <legend>Send to</legend>
+    {% for a in addresses %}
+    <label class="check"><input type="checkbox" name="recipient" value="{{ a.id }}"{% if a.id|string in chosen %} checked{% endif %}> {{ a.label or a.address }}{% if a.label %} <span class="muted">{{ a.address }}</span>{% endif %}</label>
+    {% endfor %}
+  </fieldset>
+
+  <div class="field">
+    <label for="f-template">Template</label>
+    <select id="f-template" name="template">
+      <option value="">No template</option>
+      {% for t in templates %}
+      <option value="{{ t.key }}"{% if t.key == template %} selected{% endif %}>{{ t.name }}{% if not t.built_in %} (custom){% endif %}</option>
+      {% endfor %}
+    </select>
+  </div>
+
+  <div class="field">
+    <label for="f-subject">Subject</label>
+    <input type="text" id="f-subject" name="subject" value="{{ subject }}" maxlength="{{ max_subject }}"{% if subject_error %} aria-invalid="true" aria-describedby="subject-error"{% endif %}>
+    {% if subject_error %}<p class="field-error" id="subject-error">{{ error }}</p>{% endif %}
+    <p class="help">One line, at most {{ max_subject }} characters.</p>
+  </div>
+
+  <div class="field">
+    <label for="f-text">Text</label>
+    <textarea id="f-text" name="text" rows="10" maxlength="{{ max_body }}">{{ text }}</textarea>
+    <p class="help">A template fills {count} with the number of records and {sender} with your name.</p>
+  </div>
+
+  <fieldset>
+    <legend>How to send</legend>
+    <label class="check"><input type="radio" name="mode" value="one"{% if mode != "each" %} checked{% endif %}> One email for all the records</label>
+    <label class="check"><input type="radio" name="mode" value="each"{% if mode == "each" %} checked{% endif %}> One email for each record</label>
+  </fieldset>
+
+  <div class="form-actions">
+    <button type="submit" class="btn">Preview email</button>
+    <button type="submit" class="btn secondary" formaction="/send" name="apply_template" value="1">Use this template</button>
+  </div>
+</form>
+
+<h2>Records</h2>
+<p class="help">{{ count }} record{{ '' if count == 1 else 's' }} in this send.</p>
+{% include "_send_table.html" %}
+{% endif %}
+{% endblock %}

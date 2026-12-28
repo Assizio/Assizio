@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% from "_macros.html" import empty_note, icon with context %}
+{% from "_macros.html" import page_head, move_buttons, delete_button, form_errors, field_error, invalid with context %}
+{% block title %}Categories &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{{ page_head("Categories", purpose="The groups every asset is filed under, with their tag prefixes and the fields they use.") }}
+
+{% from "_page_intro.html" import page_intro %}
+{% call page_intro("What categories can change", "Built-in ones can be renamed and hidden, never deleted", "/help/categories") %}
+<p>Categories group the asset register (ISO/IEC 27002 control 5.9); every asset belongs to exactly one. Built-in categories can be renamed, given another tag prefix and other subtype suggestions, reordered and hidden, but never deleted, because connectors and the register depend on them. Custom categories can be added, and deleted while no asset uses them. A hidden category stays on the assets that have it but is no longer offered for new assets.</p>
+{% endcall %}
+
+{{ form_errors(errors, lead=False) }}
+
+<div class="card">
+  {% if entries %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Category</th>
+          <th scope="col">Tag prefix</th>
+          <th scope="col">Subtypes</th>
+          <th scope="col">Status</th>
+          <th scope="col">Assets</th>
+          <th scope="col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for key, entry in entries.items() %}
+        {% set used = counts.get(key, 0) %}
+        <tr>
+          <td class="c-title">
+            <a href="/admin/categories/{{ key }}/edit">{{ entry.label }}</a>
+            <span class="badge {{ 'muted' if entry.built_in else 'info' }}">{{ 'Built-in' if entry.built_in else 'Custom' }}</span>
+          </td>
+          <td>{{ entry.tag_prefix }}</td>
+          <td>
+            {% if entry.subtypes|length > 3 %}{{ entry.subtypes|length }} suggestions
+            {%- elif entry.subtypes %}{{ entry.subtypes[:3]|join(', ') }}
+            {%- else %}Not set{% endif %}
+          </td>
+          <td>
+            <span class="badge {{ 'quiet' if entry.is_active else 'muted' }}">{{ 'Available' if entry.is_active else 'Hidden' }}</span>
+          </td>
+          <td>
+            {% if used %}
+            <a href="/assets?category={{ key | urlencode }}">{{ used }}</a>
+            {% else %}0{% endif %}
+          </td>
+          <td>
+            <div class="row-actions">
+              {{ move_buttons('/admin/categories/' ~ key ~ '/move', loop.first, loop.last, entry.label) }}
+              <form method="post" action="/admin/categories/{{ key }}/active">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="active" value="{{ '0' if entry.is_active else '1' }}">
+                <button type="submit" class="btn ghost small">{{ 'Hide' if entry.is_active else 'Restore' }}<span class="visually-hidden"> {{ entry.label }}</span></button>
+              </form>
+              {% if not entry.built_in and used == 0 %}
+              {{ delete_button('/admin/categories/' ~ key ~ '/delete', 'Delete the category ' ~ entry.label ~ '?', entry.label) }}
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  {{ empty_note("No categories yet. Add the first one below.") }}
+  {% endif %}
+</div>
+
+<form method="post" action="/admin/categories">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <fieldset>
+    <legend>Add a custom category</legend>
+    <div class="form-grid">
+      <div>
+        <label for="label">Label</label>
+        <input type="text" id="label" name="label" value="{{ values.get('label', '') }}" required maxlength="100"{{ invalid(errors, 'label') }}>
+        {{ field_error(errors, 'label') }}
+        <div class="help">Up to 100 characters, unique whatever the capitals.</div>
+      </div>
+      <div>
+        <label for="tag_prefix">Tag prefix</label>
+        <input type="text" id="tag_prefix" name="tag_prefix" value="{{ values.get('tag_prefix', '') }}" required maxlength="6"{{ invalid(errors, 'tag_prefix') }}>
+        {{ field_error(errors, 'tag_prefix') }}
+        <div class="help">2 to 6 characters: a capital letter, then capitals or digits.</div>
+      </div>
+      <fieldset class="icon-choice" id="icon" role="group" tabindex="-1" aria-labelledby="icon-legend"{{ invalid(errors, 'icon') }}>
+        <legend id="icon-legend">Icon</legend>
+        <p class="help">Shown beside the name of every asset in this category on the asset list.</p>
+        <div class="icon-choice__grid">
+          {%- for key, label, symbol in icon_choices %}
+          <label class="icon-choice__item"><input type="radio" name="icon" value="{{ key }}"{% if (values.icon or 'tag') == key %} checked{% endif %}><span class="icon-choice__tile" aria-hidden="true"><svg class="i"><use href="/static/icons/sprite.svg#{{ symbol }}"></use></svg></span><span>{{ label }}</span></label>
+          {%- endfor %}
+        </div>
+        {{ field_error(errors, 'icon') }}
+      </fieldset>
+      <div>
+        <label for="key">Key</label>
+        <input type="text" id="key" name="key" value="{{ values.get('key', '') }}" maxlength="30"{{ invalid(errors, 'key') }}>
+        {{ field_error(errors, 'key') }}
+        <div class="help">Lower case, used in links and exports; leave blank to derive it from the label. It can never change.</div>
+      </div>
+      <div class="wide">
+        <label for="subtypes">Subtype suggestions</label>
+        <textarea id="subtypes" name="subtypes" rows="4"{{ invalid(errors, 'subtypes') }}>{{ values.get('subtypes', '') }}</textarea>
+        {{ field_error(errors, 'subtypes') }}
+        <div class="help">One per line, offered as suggestions on the asset form. Optional.</div>
+      </div>
+      <div class="wide">
+        <fieldset>
+          <legend>Fields that do not apply</legend>
+          <div class="cell-forms" id="hidden_fields" role="group" aria-label="Fields that do not apply" tabindex="-1"{{ invalid(errors, 'hidden_fields') }}>
+            {% for field, human in field_choices %}
+            <label><input type="checkbox" name="hidden_fields" value="{{ field }}" {% if field in values.get('hidden_fields', []) %}checked{% endif %}> {{ human }}</label>
+            {% endfor %}
+          </div>
+          {{ field_error(errors, 'hidden_fields') }}
+          <div class="help">Tick the fields this category never uses: they are left out of the asset form and never kept for its assets.</div>
+        </fieldset>
+      </div>
+    </div>
+  </fieldset>
+  <p class="actions">
+    <button type="submit" class="btn">Add category</button>
+  </p>
+</form>
+{% endblock %}

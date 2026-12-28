@@ -1,0 +1,13 @@
+{
+  "name": "Assizio",
+  "short_name": "Assizio",
+  "description": "The central IT information hub: one automatic inventory of the whole estate, and a way to connect your own AI assistants to it.",
+  "start_url": "/",
+  "display": "browser",
+  "background_color": "#FAF9FD",
+  "theme_color": "#6A48B9",
+  "icons": [
+    { "src": "/static/icons/icon-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "/static/icons/icon-512.png", "type": "image/png", "sizes": "512x512" }
+  ]
+}

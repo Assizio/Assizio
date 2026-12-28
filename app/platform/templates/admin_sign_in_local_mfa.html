@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
+{% block title %}Change authenticator app setting &middot; {{ branding.product_name }}{% endblock %}
+{% block crumb_tail %}<li class="path__step path__step--last"><span aria-current="page">Change authenticator app setting</span></li>{% endblock %}
+{% block content %}
+{# DDR-017: an edit page. One form, Save changes and Cancel at its end. #}
+{{ page_head("Change authenticator app setting", purpose="Who must use an authenticator app when they sign in with a password.") }}
+
+{{ form_errors(local_mfa_errors, lead="The settings were not saved.") }}
+{% if not local_mfa_available %}
+<p class="help">ENCRYPTION_KEY is not set, so authenticator apps cannot be used and the requirement is not applied.</p>
+{% endif %}
+{% if not admin_has_app %}
+<p class="help">Set up your own authenticator app under <a href="/account/mfa">Account</a> before requiring one for admins.</p>
+{% endif %}
+<form method="post" action="/admin/sign-in/local-mfa">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <fieldset id="local_mfa" tabindex="-1"{{ invalid(local_mfa_errors, "local_mfa") }}>
+    <legend>Who must use one</legend>
+    {{ field_error(local_mfa_errors, "local_mfa") }}
+    <div class="form-grid">
+      {% for mode in local_mfa_modes %}
+      <div>
+        <input type="radio" id="local_mfa_{{ mode }}" name="local_mfa" value="{{ mode }}" {% if mode == local_mfa_mode %}checked{% endif %}>
+        <label for="local_mfa_{{ mode }}">{{ local_mfa_labels[mode] }}</label>
+      </div>
+      {% endfor %}
+    </div>
+  </fieldset>
+
+  <p class="settings-save">
+    <button type="submit" class="btn">Save changes</button>
+    <a class="btn secondary" href="/admin/sign-in">Cancel</a>
+  </p>
+</form>
+{% endblock %}

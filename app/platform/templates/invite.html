@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Set your password &middot; {{ branding.product_name }}</title>
+  <script src="{{ static_url('js/theme.js') }}"></script>
+  <link rel="stylesheet" href="{{ static_url('css/app.css') }}">
+  <link rel="stylesheet" href="{{ branding.css_url }}">
+  {% include "_head_icons.html" %}
+  <script src="{{ static_url('js/app.js') }}" defer></script>
+</head>
+<body>
+{% from "_macros.html" import form_errors, field_error, invalid %}
+{# 2.30.0: the invitation page moved from the app shell to the sign-in layout, like the password reset page. #}
+<div class="login">
+  <div class="panel" role="main">
+    <div class="login__brand">
+      {% if branding.logo_light_url %}
+      <img src="{{ branding.logo_light_url }}" alt="{{ branding.organisation_name or branding.product_name }}">
+      {%- else %}
+      <div class="login__lockup"><img class="brand__lockup brand__lockup--light" src="/static/brand/assizio-lockup-light.svg" alt="{{ branding.product_name }}"><img class="brand__lockup brand__lockup--dark" src="/static/brand/assizio-lockup-dark.svg" alt="{{ branding.product_name }}"></div>
+      {% endif %}
+    </div>
+    <h1>Set your password</h1>
+    {% if invited %}
+    <p>Choose a password for <strong>{{ invited.email }}</strong>. This link works once. After you save, sign in with your email address and the new password.</p>
+    {{ form_errors(errors) }}
+    <form method="post" action="/invite/{{ token }}" class="form-grid">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div>
+        <label for="password">Password</label>
+        <input type="password" id="password" name="password" required minlength="{{ min_password_length }}" autocomplete="new-password"{{ invalid(errors, "password") }}>
+        <div class="help">At least {{ min_password_length }} characters.</div>
+        {{ field_error(errors, "password") }}
+      </div>
+      <div>
+        <label for="confirm_password">Confirm password</label>
+        <input type="password" id="confirm_password" name="confirm_password" required minlength="{{ min_password_length }}" autocomplete="new-password"{{ invalid(errors, "confirm_password") }}>
+        {{ field_error(errors, "confirm_password") }}
+      </div>
+      <div class="login__submit">
+        <button type="submit" class="btn">Save password</button>
+      </div>
+    </form>
+    {% else %}
+    <div class="errors" role="alert">{{ invalid_message }}</div>
+    <p class="login__aside"><a href="/login">Go to the sign-in page</a></p>
+    {% endif %}
+  </div>
+</div>
+</body>
+</html>

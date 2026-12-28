@@ -1,0 +1,22 @@
+{# DDR-013: the More menu in a page or record header, to the left of the one primary action. The body of the
+   {% call %} block is the items, in this order: commands, then <p class="more-menu__group">Go to</p> and links to
+   other views, then <hr> and destructive commands. Items are <a class="more-menu__item"> or, for a POST command,
+   <form> with its own CSRF token around <button class="more-menu__item">. Nothing renders when every item is hidden
+   by grants or modules, so callers keep their checks and never show an empty More. Without popover support the
+   items show as a labelled row of links under the title (DDR-006). The id must be unique in the document. #}
+{# @component
+when_to_use: Hold a header's, or a list row's, non-primary actions in one menu beside the primary.
+not_for: Filters, list toolbars, links that belong in a record tab, or the primary action itself.
+canonical_example: {% call header_more("asset-more", asset.name) %}<a class="more-menu__item" href="/labels">Print labels</a>{% endcall %}
+#}{% macro header_more(id, title) -%}
+{%- set items = caller() %}
+{%- if items | trim %}
+<div class="control-menu more-menu">
+  <button class="btn secondary control-trigger more-menu__trigger" type="button" popovertarget="{{ id }}" aria-label="More actions for {{ title }}"><svg class="i" aria-hidden="true"><use href="/static/icons/sprite.svg#i-more"></use></svg><span class="more-menu__word">More</span></button>
+  <div class="control-popover more-menu__panel" id="{{ id }}" popover="auto" role="group" aria-labelledby="{{ id }}-title">
+    <p class="more-menu__title" id="{{ id }}-title">More actions for {{ title }}</p>
+    {{ items }}
+  </div>
+</div>
+{%- endif %}
+{%- endmacro %}

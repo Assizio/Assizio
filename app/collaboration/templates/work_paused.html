@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block title %}Filters paused · {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head("Filters paused", purpose="Review the unavailable condition or clear the filters.") %}{% endcall %}
+<p role="alert">{{ message }}</p>
+<a href="{{ reset }}?all=1">Clear filters and show all permitted records</a>
+{% endblock %}

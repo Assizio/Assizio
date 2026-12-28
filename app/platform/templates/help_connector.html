@@ -1,0 +1,34 @@
+{% extends "help_page.html" %}
+{# 2.48.0: one page per connector, fed from app/platform/services/help_connectors.py. The layout is the help layout (the
+   connectors page is the current page in the help list). #}
+{% block article %}
+<p>{{ page.intro }}</p>
+
+<h2>What it reads</h2>
+<p>{{ page.reads }}</p>
+
+<h2>What it needs</h2>
+<ul>
+  {% for item in page.needs %}<li>{{ item }}</li>
+  {% endfor %}
+</ul>
+
+<h2>How to test it</h2>
+<p>{{ page.test }}</p>
+
+<h2>When a sync fails</h2>
+<ul>
+  {% for item in page.fails %}<li>{{ item }}</li>
+  {% endfor %}
+</ul>
+
+{% if page.notes %}
+<h2>Notes</h2>
+{% for note in page.notes %}<p>{{ note }}</p>
+{% endfor %}
+{% endif %}
+
+{% if page.microsoft %}
+<p class="conn-marks">Microsoft, Azure, Configuration Manager, Defender, Entra, Intune and Microsoft 365 are trademarks of the Microsoft group of companies. The register works with these products and is not made or endorsed by Microsoft.</p>
+{% endif %}
+{% endblock %}

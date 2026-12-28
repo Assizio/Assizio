@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block title %}Problem reports &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{{ page_head("Problem reports", purpose="Every problem report and feature request in this register, with our replies. This page is read only: we answer reports through support access.") }}
+<nav class="tabs" aria-label="Kind of report">
+  <a href="/admin/problem-reports"{% if not kind %} class="active" aria-current="page"{% endif %}>All</a>
+  <a href="/admin/problem-reports?kind=problem"{% if kind == "problem" %} class="active" aria-current="page"{% endif %}>Problem reports</a>
+  <a href="/admin/problem-reports?kind=feature"{% if kind == "feature" %} class="active" aria-current="page"{% endif %}>Feature requests</a>
+</nav>
+<section class="card">
+  <h2>Support access</h2>
+  <p class="panel-purpose">{{ "Support access is on for this register." if support_enabled else "Support access is off for this register." }}</p>
+  {% if operators %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">State</th><th scope="col">Last sign-in</th></tr>
+      </thead>
+      <tbody>
+        {% for operator in operators %}
+        <tr>
+          <td>{{ operator.display_name }}</td>
+          <td>{{ operator.email }}</td>
+          <td>{{ "Active" if operator.is_active else "Switched off" }}</td>
+          <td>{{ operator.last_sign_in_at | datetime if operator.last_sign_in_at else "Never" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p>There are no support accounts.</p>
+  {% endif %}
+  <p class="help">Support accounts are added on the server, not here.</p>
+  <p class="notice">{{ "We are told about each new report by a short notice that holds none of its text." if intake_configured else "Reports are kept in this register only." }}</p>
+</section>
+{% from "_macros.html" import list_controls with context %}
+{{ list_controls(controls) }}
+{% if reports %}
+{% for report in reports %}
+<section class="card pr-report" id="report-{{ report.id }}">
+  <h2>{{ kind_labels[report.kind] }} {{ report.id }}{% if report.title %}: {{ report.title }}{% endif %} <span class="badge {{ 'info' if report.status == 'open' else ('ok' if report.status == 'answered' else 'muted') }}">{{ status_labels[report.status] }}</span></h2>
+  <p class="pr-meta"><span>From {{ report.reporter_name }} ({{ report.reporter_email }})</span><span>Sent {{ report.created_at | datetime }}</span><span>Page {{ report.page_path }}</span></p>
+  <p class="pr-text">{{ report.body }}</p>
+  {% for reply in report.replies %}
+  <div class="pr-reply">
+    <p class="pr-meta"><b>{{ reply.author_label }}, {{ reply.created_at | datetime }}</b></p>
+    <p class="pr-text">{{ reply.body }}</p>
+  </div>
+  {% endfor %}
+</section>
+{% endfor %}
+{% else %}
+<div class="empty">
+  <h2>{% if controls.error %}No results while this view is paused.{% elif controls.q or controls.expr %}No reports match.{% else %}No reports yet.{% endif %}</h2>
+</div>
+{% endif %}
+{% include "_admin_pager.html" %}
+{% endblock %}

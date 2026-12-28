@@ -1,0 +1,312 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
+{% block title %}{{ title }} &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{{ page_head(title) }}
+
+{{ form_errors(errors) }}
+
+<form method="post" action="{{ form_action }}" class="form-sheet">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+  <fieldset>
+    <legend>Request</legend>
+    <p class="form-purpose">Where the request came from, who asked for it and when it is needed.</p>
+    <div class="form-grid">
+      <div class="col-4">
+        <label for="fs_ticket">Service desk ticket</label>
+        <input type="text" class="mono" id="fs_ticket" name="fs_ticket" value="{{ values.get('fs_ticket', '') }}" placeholder="SR-12345" required{{ invalid(errors, 'fs_ticket') }}>
+        {{ field_error(errors, 'fs_ticket') }}
+      </div>
+      <div class="col-8">
+        <label for="fs_url">Service desk link</label>
+        <input type="url" class="mono" id="fs_url" name="fs_url" value="{{ values.get('fs_url', '') }}"{{ invalid(errors, 'fs_url') }}>
+        {{ field_error(errors, 'fs_url') }}
+        <div class="help">Must start with https://.</div>
+      </div>
+      <div class="col-6">
+        <label for="requester_email">Requester email</label>
+        <input type="email" id="requester_email" name="requester_email" value="{{ values.get('requester_email', '') }}" maxlength="254"{{ invalid(errors, 'requester_email') }}>
+        {{ field_error(errors, 'requester_email') }}
+      </div>
+      <div class="col-6">
+        <label for="application_owner">Application owner</label>
+        <input type="text" id="application_owner" name="application_owner" value="{{ values.get('application_owner', '') }}" maxlength="200"{{ invalid(errors, 'application_owner') }}>
+        {{ field_error(errors, 'application_owner') }}
+      </div>
+      <div class="col-6">
+        <label for="owner_id">Register owner</label>
+        <select id="owner_id" name="owner_id"{{ invalid(errors, 'owner_id') }}>
+          <option value="">None</option>
+          {% for person in users %}
+          <option value="{{ person.id }}" {% if values.get('owner_id') == person.id|string %}selected{% endif %}>{{ person.display_name }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, 'owner_id') }}
+      </div>
+      <div class="col-6">
+        <label for="needed_by">Needed by</label>
+        <input type="date" id="needed_by" name="needed_by" value="{{ values.get('needed_by', '') }}"{{ invalid(errors, 'needed_by') }}>
+        {{ field_error(errors, 'needed_by') }}
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Software</legend>
+    <p class="form-purpose">What is being asked for and what it will be used for.</p>
+    <div class="form-grid">
+      <div class="col-3">
+        <label for="application_type">Application type</label>
+        <select id="application_type" name="application_type"{{ invalid(errors, 'application_type') }}>
+          <option value="">Not set</option>
+          {% for key, label in APPLICATION_TYPES.items() %}
+          <option value="{{ key }}" {% if values.get('application_type') == key %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, 'application_type') }}
+      </div>
+      <div class="col-6">
+        <label for="application_name">Application name</label>
+        <input type="text" id="application_name" name="application_name" value="{{ values.get('application_name', '') }}" required maxlength="300"{{ invalid(errors, 'application_name') }}>
+        {{ field_error(errors, 'application_name') }}
+      </div>
+      <div class="col-3">
+        <label for="version_required">Version required</label>
+        <input type="text" id="version_required" name="version_required" value="{{ values.get('version_required', '') }}" maxlength="200"{{ invalid(errors, 'version_required') }}>
+        {{ field_error(errors, 'version_required') }}
+      </div>
+      <div class="wide">
+        <label for="description">Description</label>
+        <textarea id="description" name="description" rows="3"{{ invalid(errors, 'description') }}>{{ values.get('description', '') }}</textarea>
+        {{ field_error(errors, 'description') }}
+      </div>
+      <div class="wide">
+        <label for="purpose">Purpose</label>
+        <textarea id="purpose" name="purpose" rows="2"{{ invalid(errors, 'purpose') }}>{{ values.get('purpose', '') }}</textarea>
+        {{ field_error(errors, 'purpose') }}
+      </div>
+      <div class="wide">
+        <label for="deployment">Deployment</label>
+        <input type="text" id="deployment" name="deployment" value="{{ values.get('deployment', '') }}" maxlength="200"{{ invalid(errors, 'deployment') }}>
+        {{ field_error(errors, 'deployment') }}
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Company and contract</legend>
+    <p class="form-purpose">Who supplies it and what it will cost.</p>
+    <div class="form-grid">
+      <div class="col-6">
+        <label for="supplier_id">Supplier</label>
+        <select id="supplier_id" name="supplier_id"{{ invalid(errors, 'supplier_id') }}>
+          <option value="">None</option>
+          {% for supplier in suppliers %}
+          <option value="{{ supplier.id }}" {% if values.get('supplier_id') == supplier.id|string %}selected{% endif %}>{{ supplier.name }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, 'supplier_id') }}
+      </div>
+      <div class="col-6">
+        <label for="company_is_supplier">Company is the supplier</label>
+        <select id="company_is_supplier" name="company_is_supplier"{{ invalid(errors, 'company_is_supplier') }}>
+          <option value="">Not answered</option>
+          {% for key, label in YES_NO_UNKNOWN.items() %}
+          <option value="{{ key }}" {% if values.get('company_is_supplier') == key %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, 'company_is_supplier') }}
+      </div>
+      <div class="col-6">
+        <label for="contract_term">Contract term</label>
+        <input type="text" id="contract_term" name="contract_term" value="{{ values.get('contract_term', '') }}" placeholder="e.g. 12 months, until 31 Mar 2027" maxlength="200"{{ invalid(errors, 'contract_term') }}>
+        {{ field_error(errors, 'contract_term') }}
+      </div>
+      {#- DDR-021: the amount and its currency are one field; the currency box keeps its own name and errors. -#}
+      <div class="col-6">
+        <label for="cost">Cost</label>
+        <div class="joined">
+          <input type="number" class="mono" id="cost" name="cost" value="{{ values.get('cost', '') }}" step="0.01" min="0"{{ invalid(errors, 'cost') }}>
+          <input type="text" class="mono" id="currency" name="currency" value="{{ values.get('currency') or 'GBP' }}" maxlength="10" required aria-label="Currency" data-sheet-skip{{ invalid(errors, 'currency') }}>
+        </div>
+        {{ field_error(errors, 'cost') }}
+        {{ field_error(errors, 'currency') }}
+        <div class="help" id="currency-help">Currency code, for example GBP. Totals are never added across currencies.</div>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Data</legend>
+    <p class="form-purpose">What data the software handles, where it is kept and for how long.</p>
+    <div class="form-grid">
+      <p class="form-sub">What it handles</p>
+      <div class="wide">
+        <label for="data_types_processed">Data types processed</label>
+        <input type="text" id="data_types_processed" name="data_types_processed" value="{{ values.get('data_types_processed', '') }}" maxlength="500"{{ invalid(errors, 'data_types_processed') }}>
+        {{ field_error(errors, 'data_types_processed') }}
+      </div>
+      <div class="wide">
+        <label for="data_types_collected">Data types collected</label>
+        <input type="text" id="data_types_collected" name="data_types_collected" value="{{ values.get('data_types_collected', '') }}" maxlength="500"{{ invalid(errors, 'data_types_collected') }}>
+        {{ field_error(errors, 'data_types_collected') }}
+        <div class="help">Comma separated, e.g. email addresses, postal addresses.</div>
+      </div>
+      <div>
+        <label for="contains_personal_data">Contains personal data</label>
+        <select id="contains_personal_data" name="contains_personal_data"{{ invalid(errors, 'contains_personal_data') }}>
+          <option value="">Not answered</option>
+          {% for key, label in YES_NO_UNKNOWN.items() %}
+          <option value="{{ key }}" {% if values.get('contains_personal_data') == key %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, 'contains_personal_data') }}
+      </div>
+      <p class="form-sub">Storage, retention and AI</p>
+      <div class="col-6">
+        <label for="data_storage">Data storage</label>
+        <input type="text" id="data_storage" name="data_storage" value="{{ values.get('data_storage', '') }}" maxlength="500"{{ invalid(errors, 'data_storage') }}>
+        {{ field_error(errors, 'data_storage') }}
+      </div>
+      <div class="col-6">
+        <label for="data_location">Data location</label>
+        <input type="text" id="data_location" name="data_location" value="{{ values.get('data_location', '') }}" maxlength="200"{{ invalid(errors, 'data_location') }}>
+        {{ field_error(errors, 'data_location') }}
+        <div class="help">Country or region where the service keeps your data.</div>
+      </div>
+      <div class="col-4">
+        <label for="retained_for_contract">Retained for the contract term</label>
+        <select id="retained_for_contract" name="retained_for_contract"{{ invalid(errors, 'retained_for_contract') }}>
+          <option value="">Not answered</option>
+          {% for key, label in YES_NO_UNKNOWN.items() %}
+          <option value="{{ key }}" {% if values.get('retained_for_contract') == key %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, 'retained_for_contract') }}
+      </div>
+      <div class="col-5">
+        <label for="data_retention">Data retention</label>
+        <input type="text" id="data_retention" name="data_retention" value="{{ values.get('data_retention', '') }}" maxlength="500"{{ invalid(errors, 'data_retention') }}>
+        {{ field_error(errors, 'data_retention') }}
+      </div>
+      <div class="col-3">
+        <label for="ai_used">Uses AI</label>
+        <select id="ai_used" name="ai_used"{{ invalid(errors, 'ai_used') }}>
+          <option value="">Not answered</option>
+          {% for key, label in YES_NO_UNKNOWN.items() %}
+          <option value="{{ key }}" {% if values.get('ai_used') == key %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, 'ai_used') }}
+        <div class="help">AI services get extra scrutiny for data use and model training.</div>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>DPIA and GRC</legend>
+    <p class="form-purpose">Whether a data protection impact assessment is needed, and its reference.</p>
+    <div class="form-grid">
+      <div>
+        <label for="dpia_required">DPIA required</label>
+        <select id="dpia_required" name="dpia_required"{{ invalid(errors, 'dpia_required') }}>
+          <option value="">Not answered</option>
+          {% for key, label in YES_NO_UNKNOWN.items() %}
+          <option value="{{ key }}" {% if values.get('dpia_required') == key %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, 'dpia_required') }}
+        <div class="help">The DPIA itself is kept in the GRC tool.</div>
+      </div>
+      <div>
+        <label for="grc_reference">GRC reference</label>
+        <input type="text" class="mono" id="grc_reference" name="grc_reference" value="{{ values.get('grc_reference', '') }}" maxlength="200"{{ invalid(errors, 'grc_reference') }}>
+        {{ field_error(errors, 'grc_reference') }}
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Reviews</legend>
+    <p class="form-purpose">The outcome of each review, who gave it and when.</p>
+    <div class="help">Reviews are run in your service desk. Record each outcome once the process has finished.</div>
+    {% for stage, label in REVIEW_STAGES.items() %}
+    <div>
+      <h2 class="form-subhead">{{ label }}</h2>
+      <div class="form-grid">
+        <div class="col-3">
+          <label for="review_{{ stage }}_outcome">Outcome</label>
+          <select id="review_{{ stage }}_outcome" name="review_{{ stage }}_outcome"{{ invalid(errors, 'review_' ~ stage ~ '_outcome') }}>
+            {% for key, outcome_label in REVIEW_OUTCOMES.items() %}
+            <option value="{{ key }}" {% if values.get('review_' ~ stage ~ '_outcome', 'not_recorded') == key %}selected{% endif %}>{{ outcome_label }}</option>
+            {% endfor %}
+          </select>
+          {{ field_error(errors, 'review_' ~ stage ~ '_outcome') }}
+        </div>
+        <div class="col-3">
+          <label for="review_{{ stage }}_reviewer">Reviewer</label>
+          <input type="text" id="review_{{ stage }}_reviewer" name="review_{{ stage }}_reviewer" value="{{ values.get('review_' ~ stage ~ '_reviewer', '') }}" maxlength="200"{{ invalid(errors, 'review_' ~ stage ~ '_reviewer') }}>
+          {{ field_error(errors, 'review_' ~ stage ~ '_reviewer') }}
+        </div>
+        <div class="col-3">
+          <label for="review_{{ stage }}_date">Date</label>
+          <input type="date" id="review_{{ stage }}_date" name="review_{{ stage }}_date" value="{{ values.get('review_' ~ stage ~ '_date', '') }}"{{ invalid(errors, 'review_' ~ stage ~ '_date') }}>
+          {{ field_error(errors, 'review_' ~ stage ~ '_date') }}
+        </div>
+        <div class="col-3">
+          <label for="review_{{ stage }}_reference">Reference</label>
+          <input type="text" class="mono" id="review_{{ stage }}_reference" name="review_{{ stage }}_reference" value="{{ values.get('review_' ~ stage ~ '_reference', '') }}" maxlength="200"{{ invalid(errors, 'review_' ~ stage ~ '_reference') }}>
+          {{ field_error(errors, 'review_' ~ stage ~ '_reference') }}
+        </div>
+        <div class="wide">
+          <label for="review_{{ stage }}_notes">Notes</label>
+          <textarea id="review_{{ stage }}_notes" name="review_{{ stage }}_notes" rows="2"{{ invalid(errors, 'review_' ~ stage ~ '_notes') }}>{{ values.get('review_' ~ stage ~ '_notes', '') }}</textarea>
+          {{ field_error(errors, 'review_' ~ stage ~ '_notes') }}
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </fieldset>
+
+  <fieldset>
+    <legend>Decision</legend>
+    <p class="form-purpose">The final decision and any conditions attached to it.</p>
+    <div class="form-grid">
+      <div>
+        <label for="decision">Decision</label>
+        <select id="decision" name="decision" required{{ invalid(errors, 'decision') }}>
+          <option value="">Choose the decision</option>
+          {% for key, label in REQUEST_DECISIONS.items() %}
+          <option value="{{ key }}" {% if values.get('decision') == key %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, 'decision') }}
+        <div class="help">Approved requests can create or link the asset.</div>
+      </div>
+      <div>
+        <label for="decision_date">Decision date</label>
+        <input type="date" id="decision_date" name="decision_date" value="{{ values.get('decision_date', '') }}"{{ invalid(errors, 'decision_date') }}>
+        {{ field_error(errors, 'decision_date') }}
+      </div>
+      <div>
+        <label for="decided_by">Decided by</label>
+        <input type="text" id="decided_by" name="decided_by" value="{{ values.get('decided_by', '') }}" maxlength="200"{{ invalid(errors, 'decided_by') }}>
+        {{ field_error(errors, 'decided_by') }}
+      </div>
+      <div class="wide">
+        <label for="conditions">Conditions</label>
+        <textarea id="conditions" name="conditions" rows="2"{{ invalid(errors, 'conditions') }}>{{ values.get('conditions', '') }}</textarea>
+        {{ field_error(errors, 'conditions') }}
+        <div class="help">Required when the decision is approved with conditions.</div>
+      </div>
+      <input type="hidden" name="asset_id" value="{{ values.get('asset_id', '') }}">
+    </div>
+  </fieldset>
+
+  <p class="actions form-actions sticky">
+    <button type="submit" class="btn">{{ submit_label }}</button>
+    <a class="btn secondary" href="{{ back_url }}">Cancel</a>
+  </p>
+</form>
+{% endblock %}

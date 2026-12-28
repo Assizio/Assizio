@@ -1,0 +1,45 @@
+{% extends "support_base.html" %}
+{% block title %}Reports{% endblock %}
+{% block content %}
+<h1>Reports</h1>
+<nav class="tabs" aria-label="Kind of report">
+  <a href="/support/reports"{% if not kind %} class="active" aria-current="page"{% endif %}>All</a>
+  <a href="/support/reports?kind=problem"{% if kind == "problem" %} class="active" aria-current="page"{% endif %}>Problem reports</a>
+  <a href="/support/reports?kind=feature"{% if kind == "feature" %} class="active" aria-current="page"{% endif %}>Feature requests</a>
+</nav>
+{% from "_macros.html" import list_controls with context %}
+{{ list_controls(controls) }}
+{% if reports %}
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>{% for key in controls.selected %}<th scope="col">{{ labels[key] }}</th>{% endfor %}</tr>
+    </thead>
+    <tbody>
+      {% for report in reports %}
+      <tr>
+        {% for key in controls.selected %}
+        {% if key == "kind" %}
+        <td><a href="/support/reports/{{ report.id }}">{{ kind_labels[report.kind] }} {{ report.id }}</a></td>
+        {% elif key == "status" %}
+        <td><span class="badge {{ 'info' if report.status == 'open' else ('ok' if report.status == 'answered' else 'muted') }}">{{ status_labels[report.status] }}</span></td>
+        {% elif key == "name" %}
+        <td>{{ report.reporter_name }}</td>
+        {% elif key == "sent" %}
+        <td>{{ report.created_at | datetime }}</td>
+        {% elif key == "path" %}
+        <td>{{ report.page_path }}</td>
+        {% elif key == "notice" %}
+        <td>{{ "Sent" if report.delivery_state == "sent" else ("Waiting" if report.delivery_state == "pending" else "Kept here") }}</td>
+        {% endif %}
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<p class="panel-purpose">{% if controls.error %}No results while this view is paused.{% elif controls.q or controls.expr %}No reports match.{% else %}No reports yet.{% endif %}</p>
+{% endif %}
+{% include "_admin_pager.html" %}
+{% endblock %}

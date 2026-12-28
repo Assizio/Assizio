@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, list_controls, empty_state, empty_note, no_matches with context %}
+{% block title %}Device check-outs &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head("Device check-outs", purpose="Who has each device, since when, and whether they accepted the terms.") %}
+    <a class="btn secondary" href="{{ csv_href }}">Download CSV</a>
+  {% endcall %}
+
+<p>Who received each device and when it came back, as evidence for ISO/IEC 27002 control 5.11.</p>
+
+{{ list_controls(controls) }}
+<div class="tabs">
+  {% for tab in tabs %}
+  <a href="{{ tab.href }}"{% if tab.current %} class="active" aria-current="page"{% endif %}>{{ tab.label }} ({{ tab.count }})</a>
+  {% endfor %}
+</div>
+
+{% if rows %}
+<div class="card">
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          {% for column in controls.selected %}
+            {% if column == "asset" %}
+              <th scope="col">Asset</th>
+            {% elif column == "recipient" %}
+              <th scope="col">To</th>
+            {% elif column == "date" %}
+              <th scope="col">Checked out</th>
+            {% elif column == "actor" %}
+              <th scope="col">By</th>
+            {% elif column == "returned" %}
+              <th scope="col">Returned</th>
+            {% elif column == "due" %}
+              <th scope="col">Due back</th>
+            {% elif column == "accepted" %}
+              <th scope="col">Accepted</th>
+            {% endif %}
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        {% set late = days_overdue(row, today) %}
+        <tr>
+          {% for column in controls.selected %}
+            {% if column == "asset" %}
+              <td>{% if row.asset %}<span><a href="/assets/{{ row.asset.id }}" class="tag">{{ row.asset.asset_tag }}</a> &middot; {{ row.asset.name }}</span>{% else %}{{ row.recipient_name }}{% endif %}</td>
+            {% elif column == "recipient" %}
+              <td>{{ row.recipient_name }} &middot; {{ row.recipient_email }}</td>
+            {% elif column == "date" %}
+              <td>{{ row.checked_out_at | date }}</td>
+            {% elif column == "actor" %}
+              <td>{{ row.checked_out_by }}</td>
+            {% elif column == "returned" %}
+              <td>{{ (row.returned_at | date) or "Not yet" }}{% if row.returned_by %} by {{ row.returned_by }}{% endif %}{% if row.return_condition %} <span class="badge {{ 'warn' if row.return_condition != 'good' else 'ok' }}">{{ condition_labels.get(row.return_condition, row.return_condition) }}</span>{% endif %}</td>
+            {% elif column == "due" %}
+              <td>{% if row.expected_return_date %}{{ row.expected_return_date | date }}{% if late %} <span class="badge bad">{{ late }} day{{ "" if late == 1 else "s" }} overdue</span>{% endif %}{% else %}Not set{% endif %}</td>
+            {% elif column == "accepted" %}
+              <td>{% if not row.acceptance_required %}Not asked{% elif row.accepted_at %}{{ row.accepted_at | date }} ({{ via_labels.get(row.accepted_via, row.accepted_via or "unknown") }}){% else %}Waiting for the recipient{% endif %}</td>
+            {% endif %}
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% elif controls.count %}
+{{ empty_note("There are no check-outs on this page.") }}
+{% elif controls.q|trim or controls.expr or not tabs[0].current %}
+{{ no_matches("check-outs", controls.q|trim, controls.all_url) }}
+{% else %}
+{{ empty_state("No check-outs recorded", "Check-outs appear here when a device is checked out to someone.") }}
+{% endif %}
+{% if controls.count and (page > 1 or more) %}
+<nav class="pager" aria-label="Check-out pages">
+  {% if page > 1 %}<a class="btn secondary" href="?{{ report_url.include_query_params(page=page-1).query }}">Previous</a>{% endif %}
+  <span>Page {{ page }}</span>
+  {% if more %}<a class="btn secondary" href="?{{ report_url.include_query_params(page=page+1).query }}">Next</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

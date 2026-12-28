@@ -1,0 +1,57 @@
+{% extends "help_page.html" %}
+{% block article %}
+{% from "_macros.html" import figure, callout, code_block %}
+<p>{% if hosted %}Assizio provides managed email for invitations, password reset links, notifications, service desk requests and alerts. Administrators can check delivery, switch sending off or choose their organisation's own mail service under{% else %}The register sends invitations, password reset links, notifications, service desk requests and alerts through your organisation's own mail service. Nothing is sent until an administrator sets it up under{% endif %} Settings, Email and notifications, <a href="/admin/email">Email</a>.</p>
+
+<h2>Two ways to send</h2>
+<p>With Microsoft 365, the register sends through Microsoft Graph as one mailbox, such as assets@your-organisation. It needs an app registration in Microsoft Entra ID that Exchange Online allows to send as that mailbox only. Microsoft is switching off password sign-in for mail servers in Microsoft 365, so this is the way to use Microsoft 365.</p>
+<p>A mail server (SMTP) works for any other mail service or an internal relay. The connection is encrypted with STARTTLS or TLS and the server's certificate is checked. A connection without encryption is only allowed for a relay that does not ask for a user name, so a password is never sent unprotected.</p>
+
+<h2>Reading and changing the email settings</h2>
+<p>The Email page shows what is saved, one panel for each topic. It changes nothing until you choose a Change button:</p>
+<ul>
+  <li><em>Sending</em> shows the method ({% if hosted %}Managed email, {% endif %}Mail server (SMTP), Microsoft 365 (Microsoft Graph) or Off), who the email comes from and the other saved details. Passwords and secrets show only as Set or Not set. Choose <em>Change email settings</em> to edit them.{% if hosted %} With managed email the status says Ready, or tells you to contact Assizio support.{% endif %}</li>
+  <li><em>Register address</em> is the public address that every emailed link starts from. Choose <em>Change the address</em> to edit it.</li>
+  <li><em>Email wording and history</em> holds <em>Change the wording of the emails</em> and <em>Sent email log</em>.</li>
+</ul>
+<p>Each Change button opens its own page with one form. <em>Save changes</em> keeps your edits, and <em>Cancel</em> goes back to the summary and keeps nothing.</p>
+
+<h2>The test email</h2>
+<p>The panel <em>Check that email arrives</em> acts straight away and does not save any settings. Choose <em>Send a test email</em> to send one message with the saved settings, to you or to an address you type. The button appears once the sending settings are complete. The page tells you whether the mail server or Microsoft accepted it. If it did not send, the message says why, for example a refused password or a certificate the register cannot check.</p>
+{% call callout() %}Microsoft accepting an email means it will try to deliver it, so check that it arrived.{% endcall %}
+
+<h2>Changing the wording</h2>
+<p>Each email the register sends has built-in wording. Under Change the wording of the emails you can change the subject and text of each one and go back to the built-in wording at any time. Words in double braces, such as {{ "{{ organisation }}" }}, are filled in when the email is sent; each email lists the ones it can use and anything else is refused. The email goes out as plain text with a copy in your organisation's colour and name from Settings, <a href="/admin/branding">Branding</a>.{% if entitled("intelligence") %} The register also sends coverage gap alerts when an admin switches them on under Settings, Alerts, <a href="/admin/coverage-alerts">Coverage gap alerts</a>; their wording is on the same wording page.{% endif %}</p>
+
+{% if entitled("intelligence") %}
+<h2>Email alerts</h2>
+<p>Administrators build email alert lists under Settings, Alerts, <a href="/admin/email-alerts">Email alerts</a>. Each list emails what is due (warranty ending, support ending, end of life, contract renewals, supplier reviews due, missed owner confirmations and leavers who still hold a Microsoft 365 licence) to the people it names. Anything already past its date is listed every time the list goes. Nothing is sent when nothing is due. The register sends the lists that are due every day at 06:00 in your organisation's time zone, and an admin can choose Run now on any list.</p>
+<p>Owners and members of an owning team get only the items they own; supplier reviews and licences go to the addresses and people the list names. The asset filter comes from the asset list: open a list's form, choose the filter on the <a href="/assets">asset list</a> and choose "Use this filter for an alert" to bring it back. Preview shows what would go today without sending anything. The emails link to the register, so links need the register's address set under Settings, Email and notifications, <a href="/admin/email">Email</a>, in the Register address panel.</p>
+{% call figure("An alert list: what it covers, who it goes to, and Send this list, which a new list leaves clear until you tick it. Preview shows what would go today.") %}
+<div class="mock__chrome"><i></i><i></i><i></i><span>Settings, Alerts, Email alerts</span></div>
+<div class="mock__body">
+  <div class="mock__side"><span>People and sign-in</span><span>Connectors</span><span>Email and notifications</span><span class="on">Alerts</span><span>Categories and fields</span><span>Branding</span></div>
+  <div class="mock__main">
+    <h3>Warranty and support, laptops</h3>
+    <div class="mock__grid">
+      <div class="mock__field"><span>Covers</span><div class="inp">Warranty ending, support ending</div></div>
+      <div class="mock__field"><span>Send to</span><div class="inp">Owners, service desk</div></div>
+    </div>
+    <div class="mock__tick"><i class="on"></i><span>Send this list</span></div>
+    <div class="mock__rows">
+      <div class="head"><span>Preview: would go today</span><span>Due</span></div>
+      <div><b>Finance laptop 14</b><span class="mchip warn">Warranty in 12 days</span></div>
+      <div><b>Reception PC 2</b><span class="mchip warn">Support in 40 days</span></div>
+    </div>
+    <div class="mock__row"><span class="mbtn mbtn--primary">Save alert list</span><span class="mbtn">Preview</span></div>
+  </div>
+</div>
+{% endcall %}
+{% endif %}
+
+<h2>The sent email log</h2>
+<p>The Sent email log lists every email the register tried to send: when, to whom, which email, the subject, how it was sent, and whether it worked, with the error if not. It does not keep the text of the emails. Entries are deleted automatically after one year.</p>
+
+<h2>Passwords and secrets</h2>
+<p>The mail server password and the Microsoft client secret are encrypted and are never shown again after you save them. Only administrators can see or change the email settings, and every change is in the audit log. If you change the mail server, its port or the user name, enter the password again or remove it in the same save; otherwise the change is refused, so a saved password is never sent to a different server.</p>
+{% endblock %}

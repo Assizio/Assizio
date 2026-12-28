@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block title %}Change usage information &middot; {{ branding.product_name }}{% endblock %}
+{% block crumb_tail %}<li class="path__step path__step--last"><span aria-current="page">Change usage information</span></li>{% endblock %}
+{% block content %}
+{# DDR-017: the usage information switch's edit page. One form, Save changes and Cancel at its end. #}
+{{ page_head("Change usage information", purpose="What the register records about how it is used, what it never records, and who sees it.") }}
+<form method="post" action="/admin/telemetry">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <fieldset>
+    <legend>Whether it is on</legend>
+    <div>
+      <input type="checkbox" id="telemetry-record" name="record" value="on" {% if organisation_on %}checked{% endif %}>
+      <label for="telemetry-record">Record usage information for our organisation</label>
+      <div class="help">This applies to everyone in your organisation; it cannot be switched off for one person. While it is off nothing new is recorded. What was recorded before is kept for the times shown on the Usage information page.{% if not server_on %} Recording has not started for this register yet, whichever you choose.{% endif %}</div>
+    </div>
+  </fieldset>
+  <p class="settings-save">
+    <button type="submit" class="btn">Save changes</button>
+    <a class="btn secondary" href="/admin/telemetry">Cancel</a>
+  </p>
+</form>
+{% endblock %}

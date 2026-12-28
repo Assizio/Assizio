@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, list_controls, empty_state, empty_inline with context %}
+{% block title %}Notifications &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{{ page_head("Notifications", purpose="Mentions, replies and the other things that need you, newest first. Each one shows its record as it is now.") }}
+{{ list_controls(controls) }}
+{#- DDR-019: with nothing at all, the page shows the "nothing yet" panel instead of the kinds and an empty card. #}
+{% if not items and not kind and not unread and not controls.q %}
+{{ empty_state("No notifications yet", "Mentions, replies, service desk requests and other things that need you appear here.") }}
+{% else %}
+<nav class="notif-filters" aria-label="Filter notifications">
+  <ul class="notif-filters__list">
+    <li><a href="{{ all_href }}"{% if not kind %} aria-current="true"{% endif %}>All kinds</a></li>
+    {% for f in filters %}
+    <li><a href="{{ f.href }}"{% if f.current %} aria-current="true"{% endif %}>{{ f.label }}</a></li>
+    {% endfor %}
+  </ul>
+  <p class="notif-filters__state"><a href="{{ unread_href }}"{% if unread %} aria-current="true"{% endif %}>Unread only</a></p>
+</nav>
+<section class="card" aria-labelledby="notif-list-title">
+  <div class="notif-head">
+    <div>
+      <h2 id="notif-list-title">Your notifications</h2>
+      <p class="panel-purpose">{{ unread_total }} unread in total.</p>
+    </div>
+    {% if items %}
+    <form method="post" action="/notifications/read" class="notif-all">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="all" value="1">
+      <input type="hidden" name="back" value="{{ back }}">
+      <button type="submit" class="btn secondary small">Mark all as read</button>
+    </form>
+    {% endif %}
+  </div>
+  {% if items %}
+  <ol class="notif-list">
+    {% for n in items %}
+    <li class="notif-row{% if not n.read %} is-unread{% endif %}" id="notification-{{ n.id }}">
+      <p class="notif-row__text">{{ n.sentence }}</p>
+      <p class="notif-row__meta">
+        <span class="notif-kind">{{ n.kind_label }}</span>
+        {% if n.link %}<a href="{{ n.link }}">{{ n.record or n.link_label }}</a>{% elif n.record %}<span>{{ n.record }}</span>{% endif %}
+        {% if n.at %}<time datetime="{{ n.at.isoformat() }}">{{ n.at | datetime }}</time>{% endif %}
+        {% if n.read %}<span class="badge muted">Read</span>{% else %}<span class="badge info">Unread</span>{% endif %}
+      </p>
+      {% if not n.read %}
+      <form method="post" action="/notifications/read" class="notif-row__action">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="ids" value="{{ n.id }}">
+        <input type="hidden" name="back" value="{{ back }}">
+        <button type="submit" class="btn secondary small">Mark as read<span class="visually-hidden">: {{ n.sentence }}</span></button>
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  {{ empty_inline("No notifications match", "Choose another kind, or turn off Unread only.", action_href=all_href, action_label="Show all notifications") }}
+  {% endif %}
+</section>
+{% endif %}
+{% include "_queue_pager.html" %}
+{% endblock %}

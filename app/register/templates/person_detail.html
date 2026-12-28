@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+{% from "_macros.html" import record_header, empty_note with context %}
+{% from "_data_macros.html" import count_link, mini_graph_card with context %}
+{% from "_list_card.html" import card_cells %}
+{% from "_header_more.html" import header_more %}
+{% block title %}{{ person.name }} &middot; {{ branding.product_name }}{% endblock %}
+{# 3.0.0: the record's own step in the path bar (base.html), after the area and the list. #}
+{% block crumb_tail %}<li class="path__step path__record path__step--last"><span aria-current="page">{{ person.name }}</span></li>{% endblock %}
+{% block content %}
+{% call record_header(person.name, kind="Person") %}
+    {% call header_more("person-more", person.name) %}
+    {% if entitled("intelligence") or access_href %}<p class="more-menu__group">Go to</p>{% endif %}
+    {% if entitled("intelligence") %}<a class="more-menu__item" href="/explore/person/{{ person.id }}">Explore relationships</a>{% endif %}
+    {% if access_href %}<a class="more-menu__item" href="{{ access_href }}">Account access</a>{% endif %}
+    {# Personal data (admins only), after a rule: the export, then the erasure in the danger style (DDR-013). #}
+    {% if is_admin %}
+    <hr>
+    <form method="post" action="/people/{{ person.id }}/export">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button class="more-menu__item" type="submit">Download everything held about this person</button>
+    </form>
+    {% if can_erase %}<a class="more-menu__item more-menu__item--danger" href="/people/{{ person.id }}/erase">Erase this person&hellip;</a>{% endif %}
+    <p class="help more-menu__help">The download holds everything the register keeps about this person in one Excel file. Erasing replaces their name, email address and other identifying details with a token.</p>
+    {% endif %}
+    {% endcall %}
+    {% if edit_href %}<a class="btn" href="{{ edit_href }}">Edit</a>{% endif %}
+  {% endcall %}
+
+<div class="rec-body"{% if entitled("intelligence") %} data-explore-href="/explore/person/{{ person.id }}"{% endif %}>
+<div class="rec-main">
+{{ mini_graph_card(mini_graph) }}
+<section class="card" aria-labelledby="person-assets-heading">
+  <div class="rec-card__head rec-card__head--flush">
+    <h2 id="person-assets-heading">Assets <span class="rec-count">({{ person_assets_total }})</span></h2>
+    {% if person_assets_total %}<a href="{{ person.related_href }}">See all<span class="visually-hidden"> assets owned by or assigned to {{ person.name }}</span></a>{% endif %}
+  </div>
+  {% if person_assets %}
+  {% set stage_tones = {"planned": "info", "ordered": "info", "in_stock": "info", "in_use": "ok", "in_repair": "info", "in_transit": "info", "pending_disposal": "warn", "retired": "muted", "disposed": "muted", "lost_stolen": "bad"} %}
+  <p class="help">Assets this person owns or is assigned to.{% if person_assets_total > person_assets | length %} Showing the first {{ person_assets | length }}.{% endif %}</p>
+  <div class="table-wrap">
+    <table class="list is-cards rec-linked">
+      <thead>
+        <tr>
+          <th scope="col">Asset</th>
+          <th scope="col">Category</th>
+          <th scope="col">Stage</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for asset in person_assets %}
+        {% set category = category_registry.label(asset.category) %}
+        {% set stage = LIFECYCLE_STAGES.get(asset.lifecycle_stage, asset.lifecycle_stage) %}
+        <tr>
+          <td class="c-wrap" data-card="title"><a class="rec-tag" href="/assets/{{ asset.id }}">{{ asset.asset_tag }}</a> {{ asset.name }}</td>
+          <td>{{ category }}</td>
+          <td><span class="badge {{ 'quiet' if asset.lifecycle_stage == 'in_use' else stage_tones.get(asset.lifecycle_stage, 'muted') }}">{{ stage }}</span></td>
+          {{ card_cells(sub=category, lines=[[("Owner" if asset.owner_id == person.id else "Assigned user"), stage]]) }}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  {{ empty_note("No assets are owned by or assigned to this person.") }}
+  {% endif %}
+</section>
+{% if show_directory %}
+<section class="card" aria-labelledby="directory-heading">
+  <h2 id="directory-heading">Microsoft 365 accounts</h2>
+  {% if directory_accounts %}
+  <div class="table-wrap">
+    <table class="list">
+      <thead>
+        <tr>
+          <th scope="col">Name</th>
+          <th scope="col">Email</th>
+          <th scope="col">State</th>
+          <th scope="col">Sign-in</th>
+          <th scope="col">Directory roles</th>
+          {% if is_admin %}<th scope="col"><span class="visually-hidden">Actions</span></th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for account in directory_accounts %}
+        <tr>
+          <td>{{ account.name }}</td>
+          <td class="c-wrap rec-email">{{ account.email }}</td>
+          <td>{{ account.state }}</td>
+          <td>{% if account.signs_in %}Signs in{% elif account.linked %}Linked by an admin{% endif %}</td>
+          <td>{% for r in account.roles %}{{ r.role_name }} ({{ r.scope }}){% if not loop.last %}<br>{% endif %}{% else %}None{% endfor %}</td>
+          {% if is_admin %}
+          <td>
+            {% if account.linked %}
+            <form method="post" action="/people/{{ person.id }}/directory/{{ account.link_id }}/unlink">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button class="btn secondary" type="submit" aria-label="Unlink {{ account.email or account.name }}">Unlink</button>
+            </form>
+            {% endif %}
+          </td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  {{ empty_note("No Microsoft 365 account is linked to this person.") }}
+  {% endif %}
+  {% if is_admin %}
+    {% if link_choices %}
+    <form method="post" action="/people/{{ person.id }}/directory/link" class="link-account rec-add" aria-labelledby="link-account-heading">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <h3 id="link-account-heading">Link an account</h3>
+      <div class="rec-add__row">
+        <div>
+          <label for="account-choice">Microsoft 365 account</label>
+          <select id="account-choice" name="account">
+            {% for tenant, object_id, label in link_choices %}
+            <option value="{{ tenant }}|{{ object_id }}">{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <button class="btn secondary" type="submit">Link account</button>
+      </div>
+      <p class="help">Linking is for information: leavers and licences count every linked account. It never lets anyone sign in.</p>
+    </form>
+    {% else %}
+    <p class="help">Every Microsoft 365 account from the last import is already linked to a person.</p>
+    {% endif %}
+  {% endif %}
+</section>
+{% endif %}
+{% include "_request_chips.html" %}
+{% include "_discussion.html" %}
+</div>
+
+<aside class="rec-rail" aria-label="About this person">
+<section class="card rec-card" data-panel-summary aria-labelledby="profile-heading">
+  <div class="rec-card__head">
+    <h2 id="profile-heading">Profile</h2>
+    {% if edit_href %}<a href="{{ edit_href }}">Edit<span class="visually-hidden"> profile</span></a>{% endif %}
+  </div>
+  <dl class="rec-rows">
+    {% for label, value in person.facts %}
+    {#- The Assizio access card says the role to an admin; do not say it twice. -#}
+    {% if not (label == "Access level" and is_admin) %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endif %}
+    {% endfor %}
+    <div><dt>Description</dt><dd>{{ person.description or "Not set" }}</dd></div>
+    <div><dt>Notes</dt><dd class="notes-text">{{ person.notes or "Not set" }}</dd></div>
+    <div><dt>Assets owned</dt><dd>{{ count_link(person.owned, person.owned_href if can("assets") else none, "assets owned by " ~ person.name) }}</dd></div>
+  </dl>
+</section>
+{% if is_admin %}
+<section class="card rec-card" aria-labelledby="sign-in-heading">
+  <div class="rec-card__head">
+    <h2 id="sign-in-heading">Assizio access</h2>
+    {% if sign_in %}<a href="{{ sign_in.edit_href }}">Change<span class="visually-hidden"> sign-in</span></a>{% endif %}
+  </div>
+  {% if sign_in %}
+  <dl class="rec-rows">
+    <div><dt>Role</dt><dd>{{ sign_in.role }}</dd></div>
+    <div><dt>Microsoft sign-in</dt><dd>{{ "Signs in with Microsoft" if sign_in.microsoft else "Not used" }}</dd></div>
+    <div><dt>Last sign-in</dt><dd>{{ sign_in.last_sign_in | datetime if sign_in.last_sign_in else "Never" }}</dd></div>
+  </dl>
+  {% else %}
+  {{ empty_note("No sign-in. This person cannot sign in to the register.") }}
+  {% endif %}
+</section>
+{% endif %}
+</aside>
+</div>
+{% endblock %}

@@ -1,0 +1,22 @@
+{# 3.13.0 (#204): the fields of the add-evidence form; the including template opens the <form> and carries the token. #}
+<div class="form-grid">
+  <div>
+    <label for="ev-kind-{{ ev_id | default('x') }}">Kind</label>
+    <select id="ev-kind-{{ ev_id | default('x') }}" name="kind" required>
+      {% for key, label in DISPOSAL_EVIDENCE_KINDS.items() %}
+      <option value="{{ key }}">{{ label }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div>
+    <label for="ev-ref-{{ ev_id | default('x') }}">Reference</label>
+    <input type="text" id="ev-ref-{{ ev_id | default('x') }}" name="reference" maxlength="300" required>
+    <div class="help">A certificate or waste transfer note number, for example.</div>
+  </div>
+  <div>
+    <label for="ev-url-{{ ev_id | default('x') }}">Link (optional)</label>
+    <input type="url" id="ev-url-{{ ev_id | default('x') }}" name="url" maxlength="500" placeholder="https://">
+    <div class="help">Only https:// addresses are kept.</div>
+  </div>
+</div>
+<p class="actions"><button type="submit" class="btn secondary">Add evidence</button></p>

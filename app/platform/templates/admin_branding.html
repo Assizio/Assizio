@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% from "_settings_summary.html" import settings_panel, setting_row %}
+{% block title %}Branding &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{# DDR-017: read first. The saved branding as facts per topic, each with Change to the branding edit page; the saved
+   preview and Reset act on what is stored, so they stay here. #}
+{{ page_head("Branding", purpose="Your organisation's name, logo, accent colour and sign-in message. The product itself stays Assizio.") }}
+
+{% call settings_panel("branding-organisation", "Organisation", "/admin/branding/edit#branding-organisation-fields", "Change organisation details", "Shown in emails and reports, and as the alternative text of your logos.") %}
+  {{ setting_row("Organisation name", values.get("organisation_name")) }}
+  {{ setting_row("Sign-in page message", values.get("login_message")) }}
+{% endcall %}
+
+{% call settings_panel("branding-accent", "Accent colour", "/admin/branding/edit#branding-accent-fields", "Change the accent colour", "Used for buttons, links, the current page in the navigation and the focus outline. Status colours are fixed and cannot be branded.") %}
+  {{ setting_row("Primary", branding.primary) }}
+{% endcall %}
+
+{% call settings_panel("branding-files", "Logos and favicon", "/admin/branding/edit#branding-files-fields", "Change logos and favicon", "SVG files are served sandboxed: a script inside one cannot reach the application.") %}
+  <div class="settings-row"><dt>Logo for light backgrounds</dt>
+    {% if branding.logo_light_url %}<dd><div class="logo-box light"><img src="{{ branding.logo_light_url }}" alt="Current logo for light backgrounds"></div></dd>{% else %}<dd class="is-empty">Not set</dd>{% endif %}</div>
+  <div class="settings-row"><dt>Logo for dark backgrounds</dt>
+    {% if branding.logo_dark_url %}<dd><div class="logo-box dark"><img src="{{ branding.logo_dark_url }}" alt="Current logo for dark backgrounds"></div></dd>{% else %}<dd class="is-empty">Not set</dd>{% endif %}</div>
+  <div class="settings-row"><dt>Favicon</dt>
+    {% if branding.favicon_url %}<dd><div class="logo-box light"><img src="{{ branding.favicon_url }}" alt="Current favicon"></div></dd>{% else %}<dd class="is-empty">Not set</dd>{% endif %}</div>
+{% endcall %}
+
+<div class="card branding-preview">
+  <h2>Preview (saved branding)</h2>
+  <p class="help">Sample elements drawn with the styles the application uses, so this is the accent that is saved. It updates after a successful save, not as you type.</p>
+  <div class="preview-row">
+    <button type="button" class="btn">Primary button</button>
+    <button type="button" class="btn secondary">Secondary button</button>
+    <a href="/admin/branding">Sample link</a>
+    <span class="badge info">Info badge</span>
+    <span class="branding-nav-sample">Active navigation item</span>
+  </div>
+  <div class="preview-row">
+    <span class="badge ok">Within 60 days</span>
+    <span class="badge warn">Within 30 days</span>
+    <span class="badge warn">Overdue</span>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Asset</th><th>Owner</th><th>Renewal</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Firewall subscription</td><td>Network team</td><td>12 days</td></tr>
+        <tr><td>Backup licences</td><td>Infrastructure team</td><td>140 days</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Start again</h2>
+  <p class="panel-purpose">Returns every field to the Assizio defaults and deletes the uploaded logos and favicon.</p>
+  <form method="post" action="/admin/branding/reset" data-confirm="Reset all branding to the Assizio defaults? Uploaded logos and the favicon are deleted.">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="panel__foot">
+      <button type="submit" class="btn danger">Reset branding</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

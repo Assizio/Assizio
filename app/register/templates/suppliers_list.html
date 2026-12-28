@@ -1,0 +1,225 @@
+{% extends "base.html" %}
+{% from "_data_macros.html" import criticality_badge with context %}
+{% from "_macros.html" import form_errors, page_head, filter_bar, empty_state, edit_link, delete_button, no_matches with context %}
+{% from "_list_card.html" import card_cells %}
+{% from "_header_more.html" import header_more with context %}
+{% block title %}Suppliers &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head("Suppliers", "The companies you buy from, their reviews and the software publishers found on your devices.", tip_key="page_suppliers") %}
+  {% if not controls and rows %}<a class="btn secondary" href="{{ full_export_url }}">Export CSV</a>{% endif %}
+  {% if can("suppliers", "edit") %}<a class="btn" href="/suppliers/new">New supplier</a>{% endif %}
+{% endcall %}
+
+{% if error %}{{ form_errors([error], lead=False) }}{% endif %}
+{% if scope.allowed() %}
+<div class="sup-bar">
+  <nav class="tabs sw-tabs" aria-label="Supplier directory">
+    {% for key, text in [("all", "All suppliers"), ("approved", "Approved"), ("discovered", "Discovered")] %}
+    <a href="{{ list_url(key) }}"{% if tab == key %} class="active" aria-current="page"{% endif %}>{{ text }} <span class="sw-count">{{ tab_counts[key] | thousands }}</span></a>
+    {% endfor %}
+  </nav>
+  <details class="menu sup-scope">
+    <summary class="btn secondary"{% if scope_active %} data-active="1"{% endif %}>
+      <svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-layers"></use></svg>
+      <span class="sup-scope__label">Portfolio &amp; roles</span>
+      <span class="sup-scope__summary">{{ scope_summary }}</span>
+      <svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-chev-down"></use></svg>
+    </summary>
+    <div class="menu__list sup-scope__menu">
+      <form method="get" action="/suppliers" class="sup-scope__form">
+        <p class="sup-scope__note">Decisions and roles apply to the chosen portfolio. Supplier reviews are shared.</p>
+        {% if tab != "all" %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}
+        {% if q %}<input type="hidden" name="q" value="{{ q }}">{% endif %}
+        {% for k in ("expr", "columns") if request.query_params.get(k) %}<input type="hidden" name="{{ k }}" value="{{ request.query_params.get(k) }}">{% endfor %}
+        {% if companies | length > 1 %}
+        <div class="sup-scope__field">
+          <label for="portfolio-company">Company</label>
+          <select name="company_id" id="portfolio-company">
+            {% for c in companies %}<option value="{{ c.id }}"{% if c.id == scope.company %} selected{% endif %}>{{ c.name }}</option>{% endfor %}
+          </select>
+        </div>
+        {% else %}
+        <input type="hidden" name="company_id" value="{{ scope.company }}">
+        {% endif %}
+        <div class="sup-scope__grid">
+          {% for name, label, values, current in [("context", "Use context", policy.CONTEXTS, context), ("delivery", "Delivery type", policy.DELIVERIES, delivery)] %}
+          <div class="sup-scope__field">
+            <label for="portfolio-{{ name }}">{{ label }}</label>
+            <select name="{{ name }}" id="portfolio-{{ name }}">
+              {% for key, text in values.items() %}<option value="{{ key }}"{% if key == current %} selected{% endif %}>{{ text }}</option>{% endfor %}
+            </select>
+          </div>
+          {% endfor %}
+        </div>
+        <fieldset class="sup-scope__roles">
+          <legend>Supplier roles</legend>
+          <div class="sup-scope__checks">
+            {% for key, label in policy.DIRECTORY_ROLES.items() %}
+            <label class="sup-scope__check">
+              <input type="checkbox" name="role" value="{{ key }}"{% if key in selected_roles %} checked{% endif %}>
+              <span>{{ label }}</span>
+            </label>
+            {% endfor %}
+          </div>
+          <div class="sup-scope__field">
+            <label for="portfolio-role-match">Role matching</label>
+            <select name="role_match" id="portfolio-role-match">
+              {% for key, label in policy.ROLE_MATCHES.items() %}<option value="{{ key }}"{% if key == role_match %} selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+          </div>
+        </fieldset>
+        <div class="sup-scope__actions">
+          <button class="btn" type="submit">Apply</button>
+          <a class="btn secondary sup-scope__reset" href="{{ clear_url }}">Reset</a>
+        </div>
+      </form>
+    </div>
+  </details>
+</div>
+{% if tab == "approved" %}<p class="help sup-note">These portfolios contain at least one approved product, including products approved with conditions. A product decision does not approve the supplier.</p>
+{% elif tab == "discovered" %}<p class="help sup-note">Publishers found on visible devices, including those linked to an existing supplier.</p>{% endif %}
+{% endif %}
+
+{% if controls %}{% from "_macros.html" import list_controls with context %}{{ list_controls(controls, other=scope_chips) }}
+{% else %}{{ filter_bar("/suppliers", total, "supplier", "suppliers", q=q, placeholder="Name, publisher or product", hidden=hidden, clear_href=list_url(search=""), filtered=q | trim != "") }}{% endif %}
+
+{% if rows %}
+<div class="table-wrap" data-quick-views="suppliers">
+  <table class="list supplier-portfolio is-cards">
+    <thead>
+      <tr>
+        {% if controls %}{% for k in controls.selected %}<th scope="col"{% if k in ("products", "devices", "assets") or k in policy.OUTCOMES %} class="num"{% endif %}>{{ labels[k] }}</th>{% endfor %}
+        {% else %}
+        <th scope="col">Name</th>
+        <th scope="col">Role</th>
+        <th scope="col">Last review outcome</th>
+        {% if scope.allowed() %}
+        <th scope="col">Portfolio</th>
+        <th scope="col" class="num">Products</th>
+        <th scope="col" class="num">Devices</th>
+        {% for label in policy.OUTCOMES.values() %}<th scope="col" class="num">{{ label }}</th>{% endfor %}
+        {% endif %}
+        <th scope="col">Country</th>
+        <th scope="col">Criticality</th>
+        <th scope="col">Next review</th>
+        {% if scope.allowed() %}<th scope="col" class="num">Assets</th>{% endif %}
+        {% endif %}
+        <th scope="col">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      {% set supplier = row.supplier %}
+      {% set profile = row.profile %}
+      {% set outcome_tone = {"approved": "ok", "approved_conditions": "warn", "rejected": "warn", "in_progress": "info"}.get(supplier.review_outcome if supplier else None, "muted") %}
+      {% set outcome_text = SUPPLIER_REVIEW_OUTCOMES.get(supplier.review_outcome if supplier else None, "Not reviewed") %}
+      <tr>
+        {% if controls %}
+        {% for k in controls.selected %}
+        {% if k == "darktrace_last_seen" %}<td>{{ row.last_seen or "No observation on a visible product device" }}</td>{% endif %}
+        {% if k == "name" %}<td class="c-title" data-card="title"><a href="{{ row.href }}">{{ row.name }}</a></td>{% endif %}
+        {% if k == "role" %}<td>{{ row.role_label }}</td>{% endif %}
+        {% if k == "outcome" %}<td><span class="badge {{ 'quiet' if supplier and supplier.review_outcome == 'approved' else outcome_tone }}">{{ outcome_text }}</span></td>{% endif %}
+        {% if k == "portfolio" %}<td><div>{{ profile.rule if profile else "No rule" }}
+          {% if profile and profile.exceptions %}<span class="badge info">With exceptions ({{ profile.exceptions }})</span>{% endif %}
+          {% if profile and profile.products | selectattr("new") | list %}<span class="badge info">New since approval</span>{% endif %}
+        </div></td>{% endif %}
+        {% if k == "products" %}<td class="num">{% set n = profile.products | length if profile else 0 %}{% if n %}{{ n }}{% else %}<span class="quiet">0</span>{% endif %}</td>{% endif %}
+        {% if k == "devices" %}<td class="num">{% set n = profile.devices | length if profile else 0 %}{% if n %}{{ n }}{% else %}<span class="quiet">0</span>{% endif %}</td>{% endif %}
+        {% if k in policy.OUTCOMES %}<td class="num">{% set n = profile.counts[k] if profile else 0 %}{% if n %}{{ n }}{% else %}<span class="quiet">0</span>{% endif %}</td>{% endif %}
+        {% if k == "country" %}<td>{% if supplier and supplier.country %}{{ supplier.country }}{% else %}<span class="quiet">Not set</span>{% endif %}</td>{% endif %}
+        {% if k == "criticality" %}<td>
+          {% if supplier and supplier.criticality %}
+          {{ criticality_badge(supplier.criticality) }}
+          {% else %}
+          <span class="quiet">Not rated</span>
+          {% endif %}
+        </td>{% endif %}
+        {% if k == "next_review" %}<td class="c-date">
+          {% if supplier and supplier.next_review_date %}
+          {% set next_badge = countdown_badge(supplier.next_review_date, kind="review") %}
+          <span class="date-countdown"><span>{{ supplier.next_review_date | date_dense }}</span><span class="badge {{ next_badge.tone }}">{{ next_badge.text }}</span></span>
+          {% else %}
+          <span class="quiet">Not set</span>
+          {% endif %}
+        </td>{% endif %}
+        {% if k == "assets" %}<td class="num">{% set n = asset_counts.get(supplier.id, 0) if supplier else 0 %}{% if n %}{{ n }}{% else %}<span class="quiet">0</span>{% endif %}</td>{% endif %}
+        {% endfor %}
+        {% else %}
+        <td class="c-title" data-card="title"><a href="{{ row.href }}">{{ row.name }}</a></td>
+        <td>{{ row.role_label }}</td>
+        <td><span class="badge {{ 'quiet' if supplier and supplier.review_outcome == 'approved' else outcome_tone }}">{{ outcome_text }}</span></td>
+        {% if scope.allowed() %}
+        <td><div>{{ profile.rule if profile else "No rule" }}
+          {% if profile and profile.exceptions %}<span class="badge info">With exceptions ({{ profile.exceptions }})</span>{% endif %}
+          {% if profile and profile.products | selectattr("new") | list %}<span class="badge info">New since approval</span>{% endif %}
+        </div></td>
+        <td class="num">{% set n = profile.products | length if profile else 0 %}{% if n %}{{ n }}{% else %}<span class="quiet">0</span>{% endif %}</td>
+        <td class="num">{% set n = profile.devices | length if profile else 0 %}{% if n %}{{ n }}{% else %}<span class="quiet">0</span>{% endif %}</td>
+        {% for key in policy.OUTCOMES %}<td class="num">{% set n = profile.counts[key] if profile else 0 %}{% if n %}{{ n }}{% else %}<span class="quiet">0</span>{% endif %}</td>{% endfor %}
+        {% endif %}
+        <td>{% if supplier and supplier.country %}{{ supplier.country }}{% else %}<span class="quiet">Not set</span>{% endif %}</td>
+        <td>
+          {% if supplier and supplier.criticality %}
+          {{ criticality_badge(supplier.criticality) }}
+          {% else %}
+          <span class="quiet">Not rated</span>
+          {% endif %}
+        </td>
+        <td class="c-date">
+          {% if supplier and supplier.next_review_date %}
+          {% set next_badge = countdown_badge(supplier.next_review_date, kind="review") %}
+          <span class="date-countdown"><span>{{ supplier.next_review_date | date_dense }}</span><span class="badge {{ next_badge.tone }}">{{ next_badge.text }}</span></span>
+          {% else %}
+          <span class="quiet">Not set</span>
+          {% endif %}
+        </td>
+        {% if scope.allowed() %}<td class="num">{% set n = asset_counts.get(supplier.id, 0) if supplier else 0 %}{% if n %}{{ n }}{% else %}<span class="quiet">0</span>{% endif %}</td>{% endif %}
+        {% endif %}
+        {#- DDR-018: on a phone the chip shows only when the last review outcome needs attention. -#}
+        {% set review_chip %}{% if not supplier or supplier.review_outcome != "approved" %}<span class="badge {{ outcome_tone }}">{{ outcome_text }}</span>{% endif %}{% endset %}
+        {% set crit_text = ("Criticality " ~ RATING_LABELS.get(supplier.criticality, "not rated")) if supplier and supplier.criticality else "Criticality not rated" %}
+        {% set review_text = ("Next review " ~ (supplier.next_review_date | date)) if supplier and supplier.next_review_date else None %}
+        {% set asset_n = asset_counts.get(supplier.id, 0) if supplier else 0 %}
+        {% set assets_text = (asset_n ~ (" asset" if asset_n == 1 else " assets")) if scope.allowed() else None %}
+        {{ card_cells(sub=row.role_label, lines=[[crit_text, review_text, assets_text]], chip=review_chip | trim) }}
+        <td data-card="actions">
+          <div class="row-actions">
+            {% if supplier and can("suppliers", "edit") %}
+            {{ edit_link('/suppliers/' ~ supplier.id ~ '/edit', supplier.name) }}
+            {% endif %}
+            {% if supplier and user and user.role == "admin" %}
+            {{ delete_button('/suppliers/' ~ supplier.id ~ '/delete', 'Delete the supplier ' ~ supplier.name ~ '?', supplier.name) }}
+            {% endif %}
+          </div>
+          {% if supplier %}
+          {% call header_more("supplier-more-" ~ supplier.id, supplier.name) %}
+            {%- if can("suppliers", "edit") %}<a class="more-menu__item" href="/suppliers/{{ supplier.id }}/edit">Edit</a>{% endif %}
+            {%- if user and user.role == "admin" %}<form method="post" action="/suppliers/{{ supplier.id }}/delete" data-confirm="Delete the supplier {{ supplier.name }}?"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="more-menu__item more-menu__item--danger">Delete</button></form>{% endif %}
+          {%- endcall %}
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if pages > 1 %}
+<div class="pager">
+  {% if prev_url %}<a class="btn secondary" href="{{ prev_url }}">Previous</a>{% endif %}
+  <span>Page {{ page }} of {{ pages }} ({{ total }} total)</span>
+  {% if next_url %}<a class="btn secondary" href="{{ next_url }}">Next</a>{% endif %}
+</div>
+{% endif %}
+{% elif filtered %}
+{{ no_matches("suppliers", q, clear_url) }}
+{% elif tab == "approved" %}
+{{ empty_state("No approved products", "Check the use context and delivery type, or review products on the Discovered tab.") }}
+{% elif tab == "discovered" %}
+{{ empty_state("No discovered publishers", "No visible device has reported a named publisher for this company.") }}
+{% elif can("suppliers", "edit") %}
+{{ empty_state("No suppliers yet", "Add the companies you buy from, so contracts and assets can name them.", action_href="/suppliers/new", action_label="New supplier") }}
+{% else %}
+{{ empty_state("No suppliers yet", "No supplier has been added yet. An editor or an admin can add them.") }}
+{% endif %}
+{% endblock %}

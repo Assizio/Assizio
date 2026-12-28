@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, no_matches, empty_state, list_controls with context %}
+{% from "_list_card.html" import card_cells %}
+{% block title %}Stock-takes &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{{ page_head("Stock-takes", "Walk the stock and record what is seen, where and by whom. Each stock-take is kept: nothing is deleted.") }}
+
+{% if can_run %}
+<section class="stock-start" aria-labelledby="start-title">
+  <h2 id="start-title">Start a stock-take</h2>
+  <form method="post" action="/stock-takes/new" class="form-stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="field">
+      <label for="f-location">Location</label>
+      <select id="f-location" name="location_id">
+        <option value="">Any location</option>
+        {% for loc in locations %}
+        <option value="{{ loc.id }}">{{ loc.name }}</option>
+        {% endfor %}
+      </select>
+      <p class="help">Choose the place being counted. Assets recorded there and seen are found; those recorded elsewhere are wrong place; those recorded there and not seen are missing. With "Any location", everything seen is found.</p>
+    </div>
+    <div class="form-actions">
+      <button type="submit" class="btn">Start stock-take</button>
+    </div>
+  </form>
+</section>
+{% endif %}
+
+<h2>Stock-takes</h2>
+{{ list_controls(controls) }}
+{% if rows %}
+<div class="table-wrap">
+  <table class="list is-cards">
+    <caption class="visually-hidden">Stock-takes, newest first</caption>
+    <thead>
+      <tr>
+        {% for column in controls.selected %}
+          {% if column == "started" %}
+            <th scope="col">Started</th>
+          {% elif column == "where" %}
+            <th scope="col">Where</th>
+          {% elif column == "status" %}
+            <th scope="col">Status</th>
+          {% elif column == "started_by" %}
+            <th scope="col">Started by</th>
+          {% elif column == "seen" %}
+            <th scope="col" class="num">Seen</th>
+          {% elif column == "finished" %}
+            <th scope="col">Finished</th>
+          {% endif %}
+        {% endfor %}
+        <th scope="col"><span class="visually-hidden">Open</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        {% for column in controls.selected %}
+          {% if column == "started" %}
+            <td>{{ row.started_at }}</td>
+          {% elif column == "where" %}
+            <td data-card="title"><a href="{% if row.state == 'finished' %}/stock-takes/{{ row.id }}/results{% else %}/stock-takes/{{ row.id }}{% endif %}">{{ row.where }}</a></td>
+          {% elif column == "status" %}
+            <td><span class="badge{% if row.state == 'finished' %} ok{% else %} info{% endif %}">{{ row.status }}</span></td>
+          {% elif column == "started_by" %}
+            <td>{{ row.started_by }}</td>
+          {% elif column == "seen" %}
+            <td class="num">{{ row.seen }}</td>
+          {% elif column == "finished" %}
+            <td>{% if row.finished_at %}{{ row.finished_at }}{% if row.finished_by %} by {{ row.finished_by }}{% endif %}{% else %}Not yet{% endif %}</td>
+          {% endif %}
+        {% endfor %}
+        {#- DDR-018: on a phone the chip shows the status only while the stock-take is not finished. -#}
+        {% set take_chip %}{% if row.state != "finished" %}<span class="badge info">{{ row.status }}</span>{% endif %}{% endset %}
+        {{ card_cells(sub=None, lines=[["Started " ~ row.started_at ~ ((" by " ~ row.started_by) if row.started_by else "")], [row.seen ~ (" asset seen" if row.seen == 1 else " assets seen"), ("Finished " ~ row.finished_at ~ ((" by " ~ row.finished_by) if row.finished_by else "")) if row.finished_at else None]], chip=take_chip | trim) }}
+        <td{% if "where" not in controls.selected %} data-card="title"{% endif %}>
+          <a href="/stock-takes/{{ row.id }}{% if row.state == 'finished' %}/results{% endif %}">{{ "Results" if row.state == "finished" else "Open" }}<span{% if "where" in controls.selected %} class="visually-hidden"{% endif %}> stock-take {{ row.id }}</span></a>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% elif controls.queue_filtered %}
+{{ no_matches("stock-takes", controls.q | trim, controls.queue_clear) }}
+{% else %}
+{{ empty_state("No stock-takes yet", "Start one above to record what you find." if can_run else "An editor can start a stock-take.") }}
+{% endif %}
+{% include "_queue_pager.html" %}
+{% endblock %}

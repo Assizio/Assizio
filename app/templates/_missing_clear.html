@@ -1,0 +1,10 @@
+{# The "Clear missing mark" form for an asset page (Task X3, docs/RECS-LABELS-SPEC.md call 15). Include it where the asset
+   page shows its verdict or actions: {% include "_missing_clear.html" %} with the asset in the context. Shown only while
+   the asset has a missing date and the person may edit assets. POST /assets/{id}/missing/clear keeps the CSRF check. #}
+{% if asset.missing_since and can("assets", "edit") %}
+<form method="post" action="/assets/{{ asset.id }}/missing/clear" class="missing-clear">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <p class="help">Missing since {{ asset.missing_since.strftime("%d %b %Y") }}{% if asset.missing_stock_take_id %} (stock-take {{ asset.missing_stock_take_id }}){% endif %}.</p>
+  <button type="submit" class="btn secondary small">Clear missing mark</button>
+</form>
+{% endif %}

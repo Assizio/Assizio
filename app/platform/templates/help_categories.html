@@ -1,0 +1,49 @@
+{% extends "help_page.html" %}
+{% block article %}
+{% from "_macros.html" import figure, callout %}
+<p>The categories follow the asset types ISO/IEC 27002 control 5.9 lists, plus cloud services, suppliers and certificates, which the supplier and cryptography controls need traced. Pick the category that best describes what the thing is. Use links on the asset page to show how assets relate, for example software <em>installed on</em> a laptop or a service <em>hosted on</em> a virtual machine.</p>
+
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">Category</th><th scope="col">Examples</th><th scope="col">What the form leaves out by default</th></tr></thead>
+  <tbody>
+    {% for row in category_rows %}
+    <tr><td>{{ row.label }}</td><td>{{ row.examples }}</td><td>{{ row.left_out }}{% if row.note %}. {{ row.note }}{% endif %}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+<p>There are {{ category_count }} built-in categories. Service account is a category of its own, apart from Certificate / domain / key. The Microsoft 365 imports fill in Enterprise app, AI agent, SharePoint site and Mailbox. Admins can change which fields each category leaves out.</p>
+
+<h2>Category details</h2>
+<p>Some categories have extra fields in a <strong>Details</strong> section: application type, version and licence type for software; service URL, tenant, hosting region, single sign-on and MFA for cloud services; issuer and auto-renewal for certificates. Changing an asset's category removes values that no longer apply, and the audit log keeps the old values.</p>
+{% call figure("New asset with Cloud / SaaS service chosen: the Details section asks for the service URL, hosting region, single sign-on and MFA, and the form leaves out warranty and serial number.") %}
+<div class="mock__chrome"><i></i><i></i><i></i><span>Home, New asset</span></div>
+<div class="mock__body">
+  <div class="mock__side"><span>Home</span><span class="on">Inventory</span><span>Graph</span><span>Governance</span><span>Intelligence</span><span>Settings</span></div>
+  <div class="mock__main">
+    <h3>New asset</h3>
+    <div class="mock__field"><span>Category</span><div class="inp is-focus">Cloud / SaaS service</div></div>
+    <div class="mock__grid">
+      <div class="mock__field"><span>Name</span><div class="inp">Tenable Vulnerability Management</div></div>
+      <div class="mock__field"><span>Owner</span><div class="inp">Priya Shah</div></div>
+    </div>
+    <p>Details</p>
+    <div class="mock__grid">
+      <div class="mock__field"><span>Service URL</span><div class="inp is-mono">https://cloud.tenable.com</div></div>
+      <div class="mock__field"><span>Hosting region</span><div class="inp">United Kingdom</div></div>
+      <div class="mock__field"><span>Single sign-on</span><div class="inp">Yes</div></div>
+      <div class="mock__field"><span>MFA</span><div class="inp">Yes</div></div>
+    </div>
+    <div class="mock__row"><span class="mbtn mbtn--primary">Create asset</span><span class="mbtn">Cancel</span></div>
+  </div>
+</div>
+{% endcall %}
+
+{% call callout() %}Suppliers themselves live under Inventory, <a href="/suppliers">Suppliers</a>. Use the Supplier / service provider asset category only when an outsourced function needs an owner, classification and review of its own.{% endcall %}
+
+<h2>Changing the categories</h2>
+<p>Each custom category sits in one of the asset areas, Other unless an administrator chooses another on the category's edit page, and its assets appear under that area on the asset list.</p>
+<p>Administrators can rename the built-in categories, give them another tag prefix and other subtype suggestions, hide them (they stay on their assets but are no longer offered for new ones), and add custom categories of their own. All of this happens under Settings, <a href="/admin/categories">Categories and fields</a>.</p>
+<p>Every category has an icon, shown beside each asset's name on the asset list. Built-in categories start with their own icon, and a new custom category starts with a tag. An administrator can pick another icon from the app's own set on the category's form. Hardware's Laptop, Desktop, Server, Network device, Mobile device and Tablet subtypes show their own icon, and other subtypes show their category's icon.</p>
+{% endblock %}

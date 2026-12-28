@@ -1,0 +1,8 @@
+{# Mailbox sizes as KB, MB or GB with one decimal place (#271, Task X1). Imported by the Mailboxes page and the panel. #}
+{# @component
+when_to_use: Format a known mailbox byte count in KB, MB or GB.
+not_for: Missing measurements or general storage totals.
+canonical_example: {{ size(1048576) }}
+#}{% macro size(n) -%}
+{%- if n >= 1073741824 %}{{ "%.1f" | format(n / 1073741824) }} GB{% elif n >= 1048576 %}{{ "%.1f" | format(n / 1048576) }} MB{% else %}{{ "%.1f" | format(n / 1024) }} KB{% endif -%}
+{%- endmacro %}

@@ -1,0 +1,80 @@
+<section class="card">
+  <h2>Publisher links</h2>
+  <p class="panel-purpose">The publisher, service operator and reseller may be different organisations. Links apply only to {{ company.name }} and leave contracts and supplier reviews unchanged.</p>
+  <div class="table-wrap">
+    <table class="list supplier-portfolio">
+      <thead>
+        <tr>
+          <th scope="col">Discovered name</th>
+          {% for label in policy.ROLES.values() %}<th scope="col">{{ label }}</th>{% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for key, name in profile.publishers.items() %}
+        <tr>
+          <td>{{ name }}</td>
+          {% for role in policy.ROLES %}
+          {% set target = profile.links.get((key, role)) %}
+          <td>
+            {% if target %}
+            <a href="/suppliers/{{ target }}?company_id={{ scope.company }}&amp;context={{ context }}&amp;delivery={{ delivery }}">{{ organisation_names[target] }}</a>
+            {% else %}
+            No link
+            {% endif %}
+          </td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if scope.review %}
+  {% if organisations %}
+  <details>
+    <summary>Manage publisher links</summary>
+    <form method="post" action="/suppliers/publishers/link">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="company_id" value="{{ scope.company }}">
+      <input type="hidden" name="context" value="{{ context }}">
+      <input type="hidden" name="delivery" value="{{ delivery }}">
+      <input type="hidden" name="version" value="{{ profile.version }}">
+      <fieldset>
+        <legend>Confirm or undo a link</legend>
+        <p class="form-purpose">Check the identity before linking. A publisher link groups its products under the supplier. Undo removes only the chosen role for this name.</p>
+        <div class="form-grid">
+          <div>
+            <label for="link-publisher">Discovered name</label>
+            <select id="link-publisher" name="publisher" required>
+              {% for key, name in profile.publishers.items() %}<option value="{{ key }}">{{ name }}</option>{% endfor %}
+            </select>
+          </div>
+          <div>
+            <label for="link-role">Role</label>
+            <select id="link-role" name="role" required>
+              {% for key, label in policy.ROLES.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+            </select>
+          </div>
+          <div>
+            <label for="link-supplier">Organisation to link</label>
+            <select id="link-supplier" name="supplier_id" required>
+              <option value="">Choose a supplier</option>
+              {% for s in organisations %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}
+            </select>
+          </div>
+          <div>
+            <label for="link-reason">Reason</label>
+            <input type="text" name="reason" id="link-reason" required>
+          </div>
+        </div>
+      </fieldset>
+      <p class="actions">
+        <button class="btn" type="submit" name="action" value="link">Confirm link</button>
+        {% if profile.links %}<button class="btn secondary" type="submit" name="action" value="unlink" formnovalidate>Undo selected link</button>{% endif %}
+      </p>
+    </form>
+  </details>
+  {% else %}
+  <p><a href="/suppliers/new">Add a supplier</a> before linking this publisher.</p>
+  {% endif %}
+  {% endif %}
+</section>

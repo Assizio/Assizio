@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
+{% block title %}Account &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{{ page_head("Account", "Your details in the register and how you sign in.") }}
+<div class="grid cols-2 account-grid">
+  <div class="card">
+    <h2>Profile</h2>
+    <p class="panel-purpose">An administrator can change these details.</p>
+    <dl class="facts">
+      <dt>Name</dt>
+      <dd>{{ user.display_name }}</dd>
+      <dt>Email</dt>
+      <dd>{{ user.email }}</dd>
+      <dt>Role</dt>
+      <dd>{{ ROLE_LABELS.get(user.role, user.role) }}</dd>
+      {% if user.department %}
+      <dt>Department</dt>
+      <dd>{{ user.department }}</dd>
+      {% endif %}
+      {% if user.last_sign_in_at %}
+      <dt>Last sign-in</dt>
+      <dd>{{ user.last_sign_in_at | datetime }}</dd>
+      {% endif %}
+    </dl>
+  </div>
+  <div class="card">
+    <h2>Change password</h2>
+    <p class="panel-purpose">Saving a new password signs you out everywhere else. This browser stays signed in.</p>
+    {% if user.password_hash %}
+    {{ form_errors(errors) }}
+    <form method="post" action="/account/password">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="form-grid">
+        <div>
+          <label for="current_password">Current password</label>
+          <input type="password" id="current_password" name="current_password" autocomplete="current-password" required{{ invalid(errors, "current_password") }}>
+          {{ field_error(errors, "current_password") }}
+        </div>
+        <div>
+          <label for="new_password">New password</label>
+          <input type="password" id="new_password" name="new_password" autocomplete="new-password" required{{ invalid(errors, "new_password") }}>
+          <div class="help">At least {{ min_password_length }} characters.</div>
+          {{ field_error(errors, "new_password") }}
+        </div>
+        <div>
+          <label for="confirm_password">Confirm new password</label>
+          <input type="password" id="confirm_password" name="confirm_password" autocomplete="new-password" required{{ invalid(errors, "confirm_password") }}>
+          {{ field_error(errors, "confirm_password") }}
+        </div>
+      </div>
+      <div class="panel__foot"><button type="submit" class="btn">Change password</button></div>
+    </form>
+    {% else %}
+    {{ form_errors(errors) }}
+    <p>This account signs in with Microsoft and has no password.</p>
+    {% endif %}
+  </div>
+  <div class="card">
+    <h2>Microsoft account</h2>
+    <p class="panel-purpose">Sign in with your organisation's Microsoft account instead of a password.</p>
+    {% if sso_error %}
+    {{ form_errors([sso_error], lead=false) }}
+    {% endif %}
+    {% if user.entra_object_id %}
+    <p><span class="badge ok">Connected</span></p>
+    <form method="post" action="/account/entra/unlink" data-confirm="Disconnect your Microsoft account?">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="panel__foot"><button type="submit" class="btn danger">Disconnect</button></div>
+    </form>
+    {% elif sign_in_policy.sso_enabled %}
+    <p><span class="badge muted">Not connected</span></p>
+    <form method="post" action="/auth/entra/link">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      {% if user.password_hash %}
+      <div class="form-grid">
+        <div>
+          <label for="link-password">Your password</label>
+          <input type="password" id="link-password" name="password" autocomplete="current-password" required>
+        </div>
+      </div>
+      {% endif %}
+      <div class="panel__foot"><button type="submit" class="btn secondary">Connect Microsoft account</button></div>
+    </form>
+    {% else %}
+    <p>Microsoft sign-in is not switched on.</p>
+    {% endif %}
+  </div>
+  <div class="card">
+    <h2>Authenticator app</h2>
+    <p class="panel-purpose">Use an authenticator app for a second step when you sign in with a password.</p>
+    <div class="panel__foot"><a class="btn secondary" href="/account/mfa">Authenticator app</a> <a class="btn secondary" href="/account/notifications">Notifications</a></div>
+  </div>
+  {% if entitled("intelligence") %}
+  <div class="card">
+    <h2>Connected assistants</h2>
+    <p class="panel-purpose">AI assistants you have allowed to use the register as you, with a way to disconnect each one.</p>
+    <div class="panel__foot"><a class="btn secondary" href="/account/assistants">Connected assistants</a></div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

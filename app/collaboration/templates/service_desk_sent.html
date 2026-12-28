@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, callout with context %}
+{% block title %}Sent to the service desk &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head("Sent to the service desk", "Request " ~ sent.id) %}
+  <a class="btn secondary" href="{{ back_href }}">Back to the list</a>
+{% endcall %}
+
+<section class="card" aria-labelledby="sent-title">
+  <h2 id="sent-title">Request {{ sent.id }}</h2>
+  {% if repeated %}
+  <p class="notice">This form was already sent, so nothing more was sent. This is the request it made.</p>
+  {% endif %}
+  <p>{{ records | length }} record{{ '' if records | length == 1 else 's' }} addressed to
+    {% for a in chosen %}{{ a }}{% if not loop.last %}, {% endif %}{% endfor %}
+    with the subject <b>{{ sent.subject }}</b>.</p>
+  <p>{% if per_record %}One email for each record.{% else %}One email for all the records.{% endif %}</p>
+  {% if status.text %}
+  {% call callout("Emails", "warn" if status.failed else "note") %}{{ status.text }}{% endcall %}
+  {% if status.failures %}
+  <ul>
+    {% for line in status.failures %}<li>{{ line }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+  {% if status.failed and not status.retrying %}
+  <form method="post" action="/service-requests/{{ sent.id }}/retry" class="form-actions">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="next" value="{{ back_href }}">
+    <button type="submit" class="btn secondary">Try again</button>
+  </form>
+  {% endif %}
+  {% endif %}
+  {% if dropped %}
+  <p class="notice">{{ dropped }} record{{ '' if dropped == 1 else 's' }} you cannot see {{ 'was' if dropped == 1 else 'were' }} left out.</p>
+  {% endif %}
+  <p class="help">Each record now shows an open request. Enter the ticket reference there and close the request when the service desk is done.</p>
+  <h3>Records</h3>
+  <ul>
+    {% for href, name in links %}
+    <li><a href="{{ href }}">{{ name }}</a></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endblock %}

@@ -1,0 +1,137 @@
+{% from "_macros.html" import empty_note with context %}
+{% from "_data_macros.html" import timestamp_cell with context %}
+{# 3.13.0 (#201, #204, #194): time in stage and the stage history, the disposal evidence and batch, and Receive. Context
+   from services/disposal.asset_page_context (lc_*); included once on the Overview tab. #}
+<div class="card">
+  <h2>Stage and history</h2>
+  <p>
+    <span class="badge {{ stage_tones.get(asset.lifecycle_stage, 'muted') }}">{{ LIFECYCLE_STAGES.get(asset.lifecycle_stage, asset.lifecycle_stage) }}</span>
+    {% if lc_days is not none %}for {{ lc_days }} day{{ "" if lc_days == 1 else "s" }}{% endif %}
+  </p>
+  {% if lc_history %}
+  <div class="table-wrap">
+    <table class="list">
+      <caption class="visually-hidden">Stage history, newest first</caption>
+      <thead>
+        <tr>
+          <th scope="col">When</th>
+          <th scope="col">From</th>
+          <th scope="col">To</th>
+          <th scope="col">Reason</th>
+          <th scope="col">By</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in lc_history %}
+        <tr>
+          <td>{{ timestamp_cell(row.changed_at) }}</td>
+          <td>{{ lc_stage_label(row.from_stage) if row.from_stage else "Created" }}</td>
+          <td>{{ lc_stage_label(row.to_stage) }}</td>
+          <td>{{ row.reason or "" }}</td>
+          <td>{{ row.changed_by }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  {{ empty_note("No stage changes are recorded yet.") }}
+  {% endif %}
+</div>
+
+{% if lc_can_receive %}
+<div class="card">
+  <h2>Receive</h2>
+  <p class="help">Record that this ordered asset has arrived. It moves to In stock.</p>
+  <form method="post" action="/assets/{{ asset.id }}/receive">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-grid">
+      <div>
+        <label for="rc-date">Received on</label>
+        <input type="date" id="rc-date" name="received_on" value="{{ lc_today.isoformat() }}" max="{{ lc_today.isoformat() }}">
+      </div>
+      <div>
+        <label for="rc-serial">Serial number</label>
+        <input type="text" id="rc-serial" name="serial_number" maxlength="120" value="{{ asset.serial_number or '' }}">
+      </div>
+      <div>
+        <label for="rc-location">Location (optional)</label>
+        <select id="rc-location" name="location_id">
+          <option value="">Leave as it is</option>
+          {% for loc in lc_locations %}
+          <option value="{{ loc.id }}" {% if asset.location_id == loc.id %}selected{% endif %}>{{ loc.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <p class="actions"><button type="submit" class="btn secondary">Receive</button></p>
+  </form>
+</div>
+{% endif %}
+
+{% if lc_show_disposal %}
+<div class="card">
+  <h2>Disposal evidence</h2>
+  <p class="help">Disposed needs a disposal date, a method and at least one piece of evidence: a reference to a document held elsewhere. The register keeps no files.</p>
+  {% if lc_batch %}
+  <p>In disposal batch <a href="/disposals/{{ lc_batch.id }}">{{ lc_batch.reference }}</a> ({{ lc_batch.status }}). Its evidence counts for this asset.</p>
+  {% endif %}
+  {% set ev_items = lc_evidence %}
+  {% set ev_remove_base = "/assets/" ~ asset.id ~ "/disposal-evidence/" %}
+  {% set ev_can_remove = lc_can_edit and not lc_evidence_locked %}
+  {% include "_disposal_evidence_table.html" %}
+  {% if lc_batch_evidence %}
+  <h3>From the batch</h3>
+  {% set ev_items = lc_batch_evidence %}
+  {% set ev_can_remove = false %}
+  {% include "_disposal_evidence_table.html" %}
+  {% endif %}
+  {% if asset.disposal_evidence %}
+  <p class="help">Recorded as text before evidence items existed: {{ asset.disposal_evidence }}</p>
+  {% endif %}
+  {% if lc_can_edit and not lc_evidence_locked %}
+  <form method="post" action="/assets/{{ asset.id }}/disposal-evidence">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% set ev_id = "asset" %}
+    {% include "_disposal_evidence_form.html" %}
+  </form>
+  {% endif %}
+  {% if lc_open_batches %}
+  <h3>Disposal batch</h3>
+  <form method="post" action="/assets/{{ asset.id }}/disposal-batch">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-grid">
+      <div>
+        <label for="lc-batch">Add to an open batch</label>
+        <select id="lc-batch" name="batch_id">
+          {% for b in lc_open_batches %}
+          <option value="{{ b.id }}">{{ b.reference }}</option>
+          {% endfor %}
+        </select>
+        <div class="help">The asset moves to Pending disposal.</div>
+      </div>
+    </div>
+    <p class="actions"><button type="submit" class="btn secondary">Add to batch</button></p>
+  </form>
+  {% endif %}
+</div>
+{% elif lc_open_batches %}
+<div class="card">
+  <h2>Disposal batch</h2>
+  <form method="post" action="/assets/{{ asset.id }}/disposal-batch">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-grid">
+      <div>
+        <label for="lc-batch">Add to an open batch</label>
+        <select id="lc-batch" name="batch_id">
+          {% for b in lc_open_batches %}
+          <option value="{{ b.id }}">{{ b.reference }}</option>
+          {% endfor %}
+        </select>
+        <div class="help">The asset moves to Pending disposal.</div>
+      </div>
+    </div>
+    <p class="actions"><button type="submit" class="btn secondary">Add to batch</button></p>
+  </form>
+</div>
+{% endif %}

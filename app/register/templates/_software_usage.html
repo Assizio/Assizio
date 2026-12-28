@@ -1,0 +1,63 @@
+{% from "_macros.html" import empty_note with context %}
+{# @component
+when_to_use: Show measured software activity and evidence periods for the selected product.
+not_for: Inferring use from an installation alone.
+canonical_example: {{ software_usage(report) }}
+#}{% macro software_usage(report) %}
+<div class="card">
+  <h2>Software activity</h2>
+  <p>{{ report.usage.status }} · {{ report.assets | length }} linked asset{{ "s" if report.assets | length != 1 }}</p>
+  {% if report.rows %}
+  <p class="notes-text">Installation, assignment and network sightings alone cannot confirm use. Each measurement covers its own reporting period.</p>
+  <div class="table-wrap">
+    <table class="list">
+      <thead><tr>
+        <th scope="col">Product and source</th>
+        <th scope="col">Evidence</th>
+        <th scope="col">Purpose and decision</th>
+        <th scope="col">Activity and period</th>
+      </tr></thead>
+      <tbody>
+        {% for row in report.rows %}
+        <tr>
+          <td>
+            {{ row.title }}<br>{{ row.source }}
+            {% if row.tenant_id %}<br>Tenant {{ row.tenant_id }}{% endif %}
+            {% if row.workspace_id %}<br>Workspace {{ row.workspace_id }}{% endif %}
+            {% if row.ai in ("service", "feature") %}<br>AI {{ row.ai }}{% endif %}
+          </td>
+          <td>
+            {{ row.kind | capitalize }}
+            {% if row.observed_at %}<br>{{ row.observed_at | datetime }}{% elif row.imported_at %}<br>Imported {{ row.imported_at | datetime }}{% endif %}
+            {% if row.kind == "configuration" and row.configured_name %}
+              <br>{{ row.configured_name }} ({{ "enabled" if row.enabled else "disabled" }})
+              <br>Single sign-on {{ row.sso or "unknown" }}
+              <br>{{ row.assignment }}{% if row.assigned_users %} ({{ row.assigned_users }} direct){% endif %}
+            {% endif %}
+            <br>Confidence {{ row.confidence }}
+            {% for k in ["provider", "stream_id", "transactions", "upload_bytes", "download_bytes", "source_risk", "edition", "module", "publisher_ref", "subscribed_seats", "assigned_accounts", "channel", "feature_ref", "model_developer_ref"] %}
+            {% if row[k] is defined and row[k] is not none %}<br>{{ k|replace("_"," ")|capitalize }} · {{ row[k] }}{% endif %}
+            {% endfor %}
+          </td>
+          <td>
+            {{ 'Unclassified' if row.purpose == 'unknown' else row.purpose | capitalize }} · {{ {"approved":"Approved", "conditional":"Approved with conditions", "denied":"Not approved", "review":"Needs review"}[row.decision] }}
+            {% if row.delivery == "saas" %}<br>Workspace owner {{ row.ownership }}{% endif %}
+            {% if row.risk %}<br>Reported risk {{ row.risk }}{% endif %}
+            {% if row.sanction %}<br>Source label {{ row.sanction }}{% endif %}
+          </td>
+          <td>
+            {% if row.kind == "activity" %}
+              {{ row.metric | replace("_", " ") | capitalize }} · {{ row.value | thousands }} {{ row.unit }}
+              {% if (row.integration_id, row.record_id) in report.overlaps %}<br>Overlapping period{% endif %}
+              {% if row.last_activity %}<br>Last activity {{ row.last_activity | datetime }}{% endif %}
+            {% else %}Usage unknown{% endif %}
+            {% if row.window_start %}<br>{{ row.window_start | datetime }} to {{ row.window_end | datetime }} (end excluded){% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}{{ empty_note("No observations in this view.") }}{% endif %}
+</div>
+{% endmacro %}

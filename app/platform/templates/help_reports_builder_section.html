@@ -1,0 +1,29 @@
+{% if entitled("intelligence") %}
+<h2>Reports you build</h2>
+<p>Open Intelligence, <a href="/reports/builder">Report builder</a>. The page lists reports in three groups: Ready-made, Shared and Mine. Choose a report to run it, or choose <em>New report</em>. The More menu on the page also opens the ISO 27001 audit pack. Under <em>What it lists</em>, choose one kind of record and then <em>Change</em>: {{ record_types_text }}. You can only choose the kinds you may view. A saved report keeps its kind of record. Make a new report to list something else.</p>
+
+<h3>What a report can list</h3>
+<p>Choose up to 30 columns. A column is a field of the record, or a field of a record it links to, such as the owner's team of an asset. The form offers links up to two steps away. Where a linked record is one you may not see, its value shows as Not available.</p>
+
+<h3>Conditions, grouping and totals</h3>
+<p>Conditions narrow the records, and all of them must match; you can add up to 30. Text can be or not be a value, contain a value, or be empty. Numbers and money can equal, be at least, or be at most a value. Dates can be before or after a date, or within the next or last number of days. Yes or no fields take yes or no, and choice fields take any of the values you tick.</p>
+<p>Group by up to three levels. Each group shows its count, and up to ten totals you choose: count, sum, average, earliest or latest. Money adds up per currency, so pounds and dollars are never added together. Choose a field to sort by, and Descending to reverse it. Under Chart, choose Bars to draw the first group level's first total, with the same figures in a table.</p>
+<p>On an asset report, Saved filter applies one of your saved asset filters, or a shared one, the same way the asset list applies it. After you choose a field, press <em>Update rows</em> to see its conditions and values. <em>Save report</em> keeps what is on the form.</p>
+
+<h3>Sharing</h3>
+<p>A private report is only yours. If you tick Share this report, anyone who can view its records can run it, and each person sees only what they may see: a linked record someone may not see shows as Not available, and a report with a column someone may not see at all does not run for them and says which column. Only the author can change a report. You can delete your own reports, and an Admin can also delete a shared one.</p>
+
+<h3>Ready-made reports</h3>
+<p>The register includes {{ report_count }} ready-made reports:</p>
+<ul>
+  {% for name in ready_reports %}<li>{{ name }}</li>
+  {% endfor %}
+</ul>
+<p>They are shared, and each person runs them with their own access. They appear under Ready-made. An Admin with no tag limit can change a ready-made report. Nobody can delete one, so a ready-made report you change stays in the list.</p>
+
+<h3>Exporting</h3>
+<p>Each report's page has four downloads: HTML, PDF, Excel (XLSX) and CSV. HTML and PDF carry your organisation's name and logo. Excel keeps every text cell as text. CSV is plain, without branding. Every download is recorded in the audit log.</p>
+
+<h3>Limits</h3>
+<p>A report refuses to run when more than 10,000 records match. The message says how many matched and asks for a condition that narrows the list, so a total is never worked out from part of the records. The page shows the first 500 rows; the totals and the downloads cover every row.</p>
+{% endif %}

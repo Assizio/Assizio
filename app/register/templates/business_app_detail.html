@@ -1,0 +1,210 @@
+{% extends "base.html" %}
+{% from "_macros.html" import form_errors, empty_note with context %}
+{% from "_macros.html" import record_header with context %}
+{% block title %}{{ app.name }} &middot; {{ branding.product_name }}{% endblock %}
+{% block crumb_tail %}<li class="path__step path__record path__step--last"><span aria-current="page">{{ app.name }}</span></li>{% endblock %}
+{% block content %}
+{% set status_tones = {"active": "ok", "planned": "info", "retiring": "warn", "decommissioned": "muted"} %}
+{% set facts %}
+<div><dt class="fact">Hosting</dt><dd>{{ APP_HOSTING_TYPES.get(app.hosting_type, "Not set") }}</dd></div>
+<div><dt class="fact">Owner</dt><dd>{% if app.owner_id %}{{ app.owner.display_name }}{% elif app.owner_team_id %}{{ app.owner_team.name }}{% else %}Not set{% endif %}</dd></div>
+<div><dt class="fact">Supplier</dt><dd>{{ app.supplier.name if app.supplier_id else "Not set" }}</dd></div>
+<div><dt class="fact">Criticality</dt><dd>{% if app.criticality %}{{ RATING_LABELS.get(app.criticality) }}{% else %}Not rated{% endif %}</dd></div>
+{% endset %}
+{% call record_header(app.name, None, None, (status_tones.get(app.status, 'muted'), APP_STATUSES.get(app.status, app.status)), (), facts, kind="Business application") %}
+    {% if can("assets", "edit") %}
+    <a class="btn" href="/business-apps/{{ app.id }}/edit">Edit</a>
+    {% endif %}
+  {% endcall %}
+
+<p>
+  {%- for key in flags %}<span class="badge warn">{{ flag_labels[key] }}</span> {% else %}<span class="badge ok">No governance gaps</span>{% endfor -%}
+  {% if app.processes_pii %} <span class="badge info">Processes personal data</span>{% endif %}
+</p>
+
+{% if error %}
+{{ form_errors([error], lead=False) }}
+{% endif %}
+
+<div class="record-sections">
+<div class="card" data-panel-summary>
+  <h2>Application</h2>
+  <dl class="facts">
+    <dt>Description</dt>
+    <dd>{{ app.description or "Not set" }}</dd>
+    <dt>Status</dt>
+    <dd><span class="badge {{ status_tones.get(app.status, 'muted') }}">{{ APP_STATUSES.get(app.status, app.status) }}</span></dd>
+    <dt>Hosting</dt>
+    <dd>{{ APP_HOSTING_TYPES.get(app.hosting_type, "Not set") }}</dd>
+    <dt>Entra app ID</dt>
+    <dd>{{ app.entra_app_id or "Not set" }}</dd>
+    {% if company_name %}
+    <dt>Company</dt>
+    <dd>{{ company_name }}</dd>
+    {% endif %}
+  </dl>
+</div>
+
+<div class="card" data-panel-summary>
+  <h2>Ownership</h2>
+  <dl class="facts">
+    <dt>Owner</dt>
+    <dd>{{ app.owner.display_name if app.owner_id else "Not set" }}</dd>
+    <dt>Owning team</dt>
+    <dd>{{ app.owner_team.name if app.owner_team_id else "Not set" }}</dd>
+    <dt>Owner last confirmed</dt>
+    <dd>{{ (app.last_owner_confirmed_at | datetime) if app.last_owner_confirmed_at else "Never" }}</dd>
+    <dt>Supplier</dt>
+    <dd>
+      {% if app.supplier_id %}
+      {% if can("suppliers") %}<a href="/suppliers/{{ app.supplier.id }}">{{ app.supplier.name }}</a>
+      {% else %}{{ app.supplier.name }}{% endif %}
+      {% if app.processes_pii %}<span class="badge {{ 'ok' if app.supplier.dpa_in_place else 'warn' }}">{{ "DPA in place" if app.supplier.dpa_in_place else "No DPA on record" }}</span>{% endif %}
+      {% else %}Not set{% endif %}
+    </dd>
+  </dl>
+  {% if can("assets", "edit") and not app.is_unowned %}
+  <form method="post" action="/business-apps/{{ app.id }}/confirm-owner">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <p><button type="submit" class="btn secondary">Confirm the owner</button></p>
+  </form>
+  {% endif %}
+</div>
+
+<div class="card" data-panel-summary>
+  <h2>Classification and data</h2>
+  <dl class="facts">
+    {% for field, label in (("criticality", "Criticality"), ("confidentiality", "Confidentiality"), ("integrity", "Integrity"), ("availability", "Availability")) %}
+    <dt>{{ label }}</dt>
+    <dd>
+      {%- if not app[field] %}Not rated
+      {%- elif field == "criticality" %}{{ RATING_LABELS.get(app[field]) }}
+      {%- else %}{{ app[field] }}: {{ RATING_LABELS.get(app[field]) }}
+      {%- endif -%}
+    </dd>
+    {% endfor %}
+    <dt>Data classification</dt>
+    <dd>{{ app.data_classification or "Not classified" }}</dd>
+    <dt>Processes personal data</dt>
+    <dd>{{ "Yes" if app.processes_pii else "No" }}</dd>
+  </dl>
+</div>
+
+{% if can_view_contracts %}
+<div class="card">
+  <h2>Contracts</h2>
+  {% if contract_links %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Contract</th>
+          <th scope="col">Ends</th>
+          {% if can("assets", "edit") and can_edit_contracts %}<th scope="col">Action</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for link in contract_links %}
+        {% set end_badge = countdown_badge(link.contract.end_date, kind="expiry") %}
+        <tr>
+          <td><a href="/contracts/{{ link.contract.id }}">{{ link.contract.name }}</a></td>
+          <td>{% if link.contract.end_date %}{{ link.contract.end_date | date }} <span class="badge {{ end_badge.tone }}">{{ end_badge.text }}</span>{% else %}Not set{% endif %}</td>
+          {% if can("assets", "edit") and can_edit_contracts %}
+          <td>
+            <form method="post" action="/business-apps/{{ app.id }}/contracts/{{ link.id }}/delete" data-confirm="Unlink this contract from the application?">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn secondary" aria-label="Remove {{ link.contract.name }}">Remove</button>
+            </form>
+          </td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  {{ empty_note("No contracts linked.") }}
+  {% endif %}
+  {% if can("assets", "edit") and can_edit_contracts %}
+  <form method="post" action="/business-apps/{{ app.id }}/contracts">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-grid">
+      <div>
+        <label for="contract_id">Link a contract</label>
+        <select id="contract_id" name="contract_id">
+          <option value="">Choose a contract</option>
+          {% for contract in contracts_for_select %}<option value="{{ contract.id }}">{{ contract.name }}</option>{% endfor %}
+        </select>
+      </div>
+    </div>
+    <p><button type="submit" class="btn">Link contract</button></p>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Infrastructure assets</h2>
+  {% if asset_links %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Asset</th>
+          {% if can("assets", "edit") %}<th scope="col">Action</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for link in asset_links %}
+        <tr>
+          <td><a href="/assets/{{ link.asset.id }}">{{ link.asset.asset_tag }}</a> &middot; {{ link.asset.name }}</td>
+          {% if can("assets", "edit") %}
+          <td>
+            <form method="post" action="/business-apps/{{ app.id }}/assets/{{ link.id }}/delete" data-confirm="Unlink this asset from the application?">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn secondary" aria-label="Remove {{ link.asset.asset_tag }} {{ link.asset.name }}">Remove</button>
+            </form>
+          </td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  {{ empty_note("No assets linked.") }}
+  {% endif %}
+  {% if can("assets", "edit") %}
+  <form method="post" action="/business-apps/{{ app.id }}/assets">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-grid">
+      <div>
+        <label for="asset_id">Link an asset</label>
+        <select id="asset_id" name="asset_id">
+          <option value="">Choose an asset</option>
+          {% for asset in assets_for_select %}<option value="{{ asset.id }}">{{ asset.asset_tag }} &middot; {{ asset.name }}</option>{% endfor %}
+        </select>
+        <div class="help">Servers, virtual machines, cloud services and other assets it runs on, in the same company.</div>
+      </div>
+    </div>
+    <p><button type="submit" class="btn">Link asset</button></p>
+  </form>
+  {% endif %}
+</div>
+
+{% with svc_kind="business_app", svc_id=app.id %}{% include "_affected_services.html" %}{% endwith %}
+
+<div class="card">
+  <h2>Delete business application</h2>
+  {% if user and user.role == "admin" %}
+  <p class="help">Its links to contracts and assets are removed with it; the contracts and assets stay.</p>
+  <form method="post" action="/business-apps/{{ app.id }}/delete" data-confirm="Delete the business application {{ app.name }}?">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <p><button type="submit" class="btn danger">Delete business application</button></p>
+  </form>
+  {% else %}
+  <p class="help">Only an admin can delete business applications.</p>
+  {% endif %}
+</div>
+</div>
+{% endblock %}

@@ -1,0 +1,21 @@
+{# @component
+when_to_use: Ask for access review confirmation using the supplied authentication state. Import with context.
+not_for: An ordinary save or an unrelated sign-in form.
+canonical_example: {{ confirm("decision", auth, "Record decision") }}
+#}{% macro confirm(action, state, label) %}
+  <input type="hidden" name="action" value="{{ action }}">
+  {% if state.work and not state.checked %}
+    <button class="btn" type="submit" name="verify" value="1" formnovalidate>Confirm with Microsoft</button>
+    <p class="help">{{ "Choose the service before confirming." if action == "assign" else "Confirm before filling in the form." }} Returning from Microsoft reloads this page.</p>
+  {% else %}
+    {% if state.work %}
+      <p>Work account confirmed for five minutes.</p>
+    {% else %}
+      <label>Current password <input type="password" name="password" autocomplete="current-password" required></label>
+      {% if state.code_required %}
+        <label>Authenticator or recovery code <input type="text" name="code" autocomplete="one-time-code" required></label>
+      {% endif %}
+    {% endif %}
+    <button class="btn" type="submit">{{ label }}</button>
+  {% endif %}
+{% endmacro %}

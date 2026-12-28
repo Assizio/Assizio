@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% from "_macros.html" import form_errors, page_head, list_controls, filter_bar, empty_state, edit_link, delete_button, no_matches with context %}
+{% from "_list_card.html" import card_cells %}
+{% from "_header_more.html" import header_more with context %}
+{% from "_data_macros.html" import count_link, ctx_trigger with context %}
+{% block title %}People &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head("People", "Everyone who can own assets or sign in, with their access level and what they own.") %}
+    {% if can("people", "edit") %}
+    <a class="btn" href="/people/new">New person</a>
+    {% endif %}
+  {% endcall %}
+
+{% if error %}
+{{ form_errors([error], lead=False) }}
+{% endif %}
+
+{% if controls %}{{ list_controls(controls) }}{% else %}{{ filter_bar("/people", total, "person", "people", q=q, placeholder="Name or email", clear_href="/people", filtered=q | trim != "") }}{% endif %}
+
+{% if people %}
+{# X3: the selection form (services/selection.list_state): send only, for people who may send records. #}
+{% if bulk_select %}
+<form method="get" action="{{ bulk_select.path }}" class="bulk-form" id="bulk-form" aria-label="Selection">
+  {% include "_bulk_bar.html" %}
+{% endif %}
+<div class="table-wrap" data-quick-views="people" data-context-menu="people">
+  <table class="list is-cards">
+    <thead>
+      <tr>
+        {% if bulk_select %}<th scope="col" class="c-select"><span class="visually-hidden">Select</span></th>{% endif %}
+        {% for column in (controls.selected if controls else ['display_name', 'department', 'role', 'entra_account_state', 'assets']) %}
+          {% if column == "display_name" %}
+            <th scope="col">Name</th>
+          {% elif column == "email" %}
+            <th scope="col">Email</th>
+          {% elif column == "department" %}
+            <th scope="col">Department</th>
+          {% elif column == "role" %}
+            <th scope="col">Role</th>
+          {% elif column == "is_active" %}
+            <th scope="col">Active</th>
+          {% elif column == "entra_account_state" %}
+            <th scope="col">Entra account</th>
+          {% elif column == "assets" %}
+            <th scope="col" class="num">Assets owned</th>
+          {% endif %}
+        {% endfor %}
+        <th scope="col">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for person in people %}
+      <tr data-ctx-row data-ctx-label="{{ person.display_name }}" data-ctx-href="/people/{{ person.id }}" data-ctx-quick="1"{% if person.email %} data-ctx-copy="{{ person.email }}" data-ctx-copy-label="email"{% endif %}{% if entitled("intelligence") %} data-ctx-explore="/explore/person/{{ person.id }}"{% endif %}{% if can("people", "edit") %} data-ctx-edit="/people/{{ person.id }}/edit"{% endif %}>
+        {% if bulk_select %}<td class="c-select"><label><input type="checkbox" name="ids" value="{{ person.id }}" id="sel-{{ person.id }}"{% if person.id in bulk_select.ticked or bulk_select.select_page or bulk_select.all_matching %} checked{% endif %}><span class="visually-hidden">Select {{ person.display_name }}</span></label></td>{% endif %}
+        {% for column in (controls.selected if controls else ['display_name', 'department', 'role', 'entra_account_state', 'assets']) %}
+          {% if column == "display_name" %}
+            <td class="c-title" data-card="title"><a href="/people/{{ person.id }}">{{ person.display_name }}</a>{% if person.email and "email" not in (controls.selected if controls else []) %}<small>{{ person.email }}</small>{% endif %}</td>
+          {% elif column == "email" %}
+            <td>{{ person.email }}</td>
+          {% elif column == "department" %}
+            <td>{{ person.department or "Not set" }}</td>
+          {% elif column == "role" %}
+            <td>{% if person.role %}<span class="badge {{ 'quiet' if person.role == 'staff' else 'info' }}">{{ ROLE_LABELS.get(person.role, person.role) }}</span>{% else %}<span class="muted">No sign-in</span>{% endif %}</td>
+          {% elif column == "is_active" %}
+            <td>{% if person.is_active %}<span class="quiet">Yes</span>{% else %}No{% endif %}</td>
+          {% elif column == "entra_account_state" %}
+            <td>{% if person.entra_account_state %}<span class="badge {{ 'muted' if person.entra_account_state == 'disabled' else ('warn' if person.entra_account_state == 'not_found' else 'quiet') }}">{{ ENTRA_STATE_LABELS[person.entra_account_state] }}</span>{% else %}<span class="badge muted">Not imported</span>{% endif %}</td>
+          {% elif column == "assets" %}
+            <td class="num">{{ count_link(owned_counts.get(person.id, 0), "/assets?owner=" ~ person.id if can("assets") else none, "assets owned by " ~ person.display_name) }}</td>
+          {% endif %}
+        {% endfor %}
+        {#- DDR-018: on a phone the chip shows only when the Entra account needs attention. -#}
+        {% set entra_chip %}{% if person.entra_account_state in ("disabled", "not_found") %}<span class="badge warn">{{ "Entra account off" if person.entra_account_state == "disabled" else "Not in Entra" }}</span>{% endif %}{% endset %}
+        {% set owned = owned_counts.get(person.id, 0) %}
+        {{ card_cells(sub=person.email, lines=[[person.department, ROLE_LABELS.get(person.role, person.role) if person.role else "No sign-in", (owned ~ (" asset" if owned == 1 else " assets"))]], chip=entra_chip | trim) }}
+        <td data-card="actions">
+          <div class="row-actions">
+            {% if can("people", "edit") %}
+            {{ edit_link('/people/' ~ person.id ~ '/edit', person.display_name) }}
+            {% endif %}
+            {% if user and user.role == "admin" %}
+            {{ delete_button('/people/' ~ person.id ~ '/delete', 'Delete ' ~ person.display_name ~ ' from the directory?', person.display_name) }}
+            {% endif %}
+            {{ ctx_trigger(person.display_name) }}
+          </div>
+          {% call header_more("person-more-" ~ person.id, person.display_name) %}
+            {%- if can("people", "edit") %}<a class="more-menu__item" href="/people/{{ person.id }}/edit">Edit</a>{% endif %}
+            {%- if user and user.role == "admin" %}<form method="post" action="/people/{{ person.id }}/delete" data-confirm="Delete {{ person.display_name }} from the directory?"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="more-menu__item more-menu__item--danger">Delete</button></form>{% endif %}
+          {%- endcall %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if bulk_select %}</form>{% endif %}
+{% if pages > 1 %}
+<div class="pager">
+  {% if prev_url %}
+  <a class="btn secondary" href="{{ prev_url }}">Previous</a>
+  {% endif %}
+  <span>Page {{ page }} of {{ pages }} ({{ total }} total)</span>
+  {% if next_url %}
+  <a class="btn secondary" href="{{ next_url }}">Next</a>
+  {% endif %}
+</div>
+{% endif %}
+{% elif q or (controls and controls.expr) %}
+{{ no_matches("people", q, controls.clear_filters_url if controls else "/people") }}
+{% elif can("people", "edit") %}
+{{ empty_state("No people yet", "Add the people who own assets, or import them from your directory.", action_href="/people/new", action_label="New person") }}
+{% else %}
+{{ empty_state("No people yet", "Nobody is in the directory yet. An editor or an admin can add people.") }}
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ static_url('js/bulk-select.js') }}" defer></script>{% endblock %}

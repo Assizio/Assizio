@@ -1,0 +1,195 @@
+# Assizio: the app and its own PostgreSQL 18 database (docs/DEPLOY.md).
+#
+# First time:   ./install.sh            writes .env (mode 600) and starts everything
+# After that:   docker compose up -d    (or docker compose up -d --build after an upgrade)
+#
+# Every secret comes from .env through variable interpolation. Each container receives only
+# the values it needs: the app never sees the PostgreSQL superuser password.
+# Organisations with their own PostgreSQL server set DATABASE_URL in .env and remove the
+# COMPOSE_PROFILES line, so the bundled database is not started (docs/DEPLOY.md).
+
+name: asset-register
+
+# The settings the app and the worker share (the worker runs the same image and reads the same database, mail and
+# connector settings). One definition, so a setting added for one is never missing from the other.
+x-app-environment: &app-environment
+  # Your own server: set DATABASE_URL in .env. Otherwise it is built from the bundled
+  # database's login. Passwords from install.sh are letters and digits, so they are
+  # safe inside a URL.
+  DATABASE_URL: ${DATABASE_URL:-postgresql://${APP_DB_USER:-asset_register}:${APP_DB_PASSWORD:?.env is missing or incomplete; run ./install.sh}@db:5432/${APP_DB_NAME:-asset_register}}
+  SECRET_KEY: ${SECRET_KEY:?.env is missing or incomplete; run ./install.sh}
+  ENCRYPTION_KEY: ${ENCRYPTION_KEY:?.env is missing or incomplete; run ./install.sh}
+  # 2.50.0: older encryption keys, newest first, while stored secrets move to a new key (rotate-encryption-key).
+  ENCRYPTION_OLD_KEYS: ${ENCRYPTION_OLD_KEYS:-}
+  BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
+  BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+  SESSION_HTTPS_ONLY: ${SESSION_HTTPS_ONLY:-true}
+  ALLOW_HTTP_CONNECTORS: ${ALLOW_HTTP_CONNECTORS:-false}
+  # 2.36.0: support access and the problem report intake; off and blank unless set.
+  SUPPORT_ACCESS: ${SUPPORT_ACCESS:-false}
+  PROBLEM_INTAKE_URL: ${PROBLEM_INTAKE_URL:-}
+  PROBLEM_INTAKE_KEY: ${PROBLEM_INTAKE_KEY:-}
+  # Client addresses and https come from the reverse proxy's X-Forwarded-* headers only when the
+  # proxy is trusted. A proxy on the Docker host reaches the app through the frontend network's
+  # gateway (Docker's port forwarding replaces the client address with it), so that gateway is
+  # trusted by default (2.12.0 review fix). Without it every visitor seemed to share one
+  # address and 20 wrong passwords from anyone locked everyone out for five minutes.
+  FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1,::1,${FRONTEND_GATEWAY:-172.30.80.1}}
+  CLASSIFICATION_LEVELS: ${CLASSIFICATION_LEVELS:-}
+  # 2.50.0: hosted mode, the tunnel's address on this server, a label for log
+  # lines, and the migration timeouts. Off, blank and the defaults unless set.
+  HOSTED_MODE: ${HOSTED_MODE:-off}
+  TUNNEL_PEERS: ${TUNNEL_PEERS:-}
+  ORGANISATION_LABEL: ${ORGANISATION_LABEL:-}
+  MIGRATION_LOCK_TIMEOUT: ${MIGRATION_LOCK_TIMEOUT:-15}
+  MIGRATION_STATEMENT_TIMEOUT: ${MIGRATION_STATEMENT_TIMEOUT:-600}
+  # 2.51.0: the public half of our backup key (never the private half), and usage
+  # information, off unless both TELEMETRY=on and a person key of at least 32 characters are set.
+  BACKUP_PUBLIC_KEY: ${BACKUP_PUBLIC_KEY:-}
+  # 3.5.0 (#355): this server's own signing key (private, a secret: .env or Key Vault), so a restore can prove a copy
+  # came from this server. Hosted servers refuse to seal without it.
+  BACKUP_SIGNING_KEY: ${BACKUP_SIGNING_KEY:-}
+  BACKUP_SIGNING_REQUIRED: ${BACKUP_SIGNING_REQUIRED:-}
+  TELEMETRY: ${TELEMETRY:-off}
+  TELEMETRY_PERSON_KEY: ${TELEMETRY_PERSON_KEY:-}
+  # 3.4.0 (#412, #352): web processes, request threads and database pool per process (docs/DEPLOY.md, "Web workers").
+  # WEB_WORKERS is read by the app image's start command; the worker service ignores it.
+  WEB_WORKERS: ${WEB_WORKERS:-1}
+  WEB_THREADS: ${WEB_THREADS:-24}
+  DB_POOL_SIZE: ${DB_POOL_SIZE:-10}
+  DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-20}
+  DB_POOL_TIMEOUT: ${DB_POOL_TIMEOUT:-30}
+  # 3.7.0 (#491): limits on one connector sync, and the worker's database timeouts (docs/DEPLOY.md).
+  CONNECTOR_SYNC_DEADLINE_SECONDS: ${CONNECTOR_SYNC_DEADLINE_SECONDS:-10800}
+  CONNECTOR_MAX_RESPONSE_MB: ${CONNECTOR_MAX_RESPONSE_MB:-256}
+  WORKER_DB_LOCK_TIMEOUT: ${WORKER_DB_LOCK_TIMEOUT:-1800}
+  WORKER_DB_IDLE_IN_TRANSACTION_TIMEOUT: ${WORKER_DB_IDLE_IN_TRANSACTION_TIMEOUT:-14400}
+  # Open-Core signed commercial licence (#957, #960): Assizio Core is always active and free (Apache 2.0).
+  # Optional commercial modules (intelligence, identity) unlock via a signed licence uploaded in
+  # Settings -> Modules and modes, or via ASSIZIO_LICENCE below.
+  ASSIZIO_LICENCE: ${ASSIZIO_LICENCE:-}
+
+services:
+  app:
+    build: .
+    image: ${ASSET_REGISTER_IMAGE:-asset-register}:${ASSET_REGISTER_TAG:-4.1.1}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+        restart: true
+        # false: with your own server (bundled-db profile off) the app starts without it.
+        required: false
+    environment: *app-environment
+    ports:
+      # Loopback only by default: publish it through your reverse proxy (docs/DEPLOY.md).
+      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-8000}:8000"
+    volumes:
+      - appdata:/data
+    networks:
+      - frontend
+      - backend
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 512
+    healthcheck:
+      # Same check as the image's HEALTHCHECK, polled every 2 s while the app starts
+      # (start_interval needs Docker Engine 25; install.sh asks for 28.0.0).
+      test: ["CMD", "python", "-c", "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=4).status == 200 else 1)"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+
+  worker:
+    # 3.4.0 (#411): the job worker, the same image as the app. It runs the queued jobs (Import now, manual syncs) and
+    # every recurring schedule that used to be a host cron line, so nothing on the host calls app.cli any more
+    # (docs/DEPLOY.md, "The worker"). No ports; it needs the database (backend) and the way out to Microsoft 365 and
+    # the connectors (frontend). Two workers are safe, but one is enough.
+    build: .
+    image: ${ASSET_REGISTER_IMAGE:-asset-register}:${ASSET_REGISTER_TAG:-4.1.1}
+    command: ["python", "-m", "app.cli", "worker"]
+    restart: unless-stopped
+    depends_on:
+      app:
+        # The app runs the database upgrade first; the worker starts when it is healthy.
+        condition: service_healthy
+    environment: *app-environment
+    volumes:
+      - appdata:/data
+    networks:
+      - frontend
+      - backend
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 512
+    # A job in hand gets two minutes to finish when the worker is stopped; one that does not is put back in the queue.
+    stop_grace_period: 2m
+    healthcheck:
+      # The worker touches this file every few seconds; stale for two minutes means its main loop is stuck.
+      test: ["CMD", "python", "-c", "import os, sys, time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/assizio-worker-alive') < 120 else 1)"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
+      start_interval: 2s
+
+  db:
+    # Pinned by digest (#407): the tag alone moves. Update both together, deliberately, with a release.
+    image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    profiles: ["bundled-db"]
+    restart: unless-stopped
+    shm_size: 128mb
+    environment:
+      # Plain defaults, not required checks: Compose interpolates this service even when the
+      # bundled-db profile is off. The app's DATABASE_URL check above catches a missing .env,
+      # the image refuses an empty superuser password and the set-up script an empty app one.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      # Read once, on the first start, by deploy/postgres/initdb/10-create-app-database.sh.
+      ASSET_REGISTER_DB_USER: ${APP_DB_USER:-asset_register}
+      ASSET_REGISTER_DB_NAME: ${APP_DB_NAME:-asset_register}
+      ASSET_REGISTER_DB_PASSWORD: ${APP_DB_PASSWORD:-}
+    volumes:
+      # From PostgreSQL 18 the official image stores data in /var/lib/postgresql/18/docker and
+      # expects the persistent volume at /var/lib/postgresql; mounting /var/lib/postgresql/data
+      # loses data when the container is re-created.
+      - pgdata:/var/lib/postgresql
+      - ./deploy/postgres/initdb:/docker-entrypoint-initdb.d:ro
+      - ./deploy/postgres/create-app-database.sql:/opt/asset-register/create-app-database.sql:ro
+    networks:
+      - backend
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 512
+    # No ports: the database is reachable only from the app, on the internal network.
+    healthcheck:
+      # Over TCP on purpose: while the image runs its first-start scripts the server listens
+      # on its Unix socket only, so this check stays unhealthy until set-up has finished.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432 -U \"$${ASSET_REGISTER_DB_USER}\" -d \"$${ASSET_REGISTER_DB_NAME}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+      start_interval: 2s
+
+networks:
+  frontend:
+    # A fixed address range, so the gateway trusted in FORWARDED_ALLOW_IPS above is known in advance.
+    # If it clashes with a network the host already uses, set FRONTEND_SUBNET and FRONTEND_GATEWAY
+    # in .env (docs/DEPLOY.md, "Reverse proxy and TLS").
+    ipam:
+      config:
+        - subnet: ${FRONTEND_SUBNET:-172.30.80.0/24}
+          gateway: ${FRONTEND_GATEWAY:-172.30.80.1}
+  backend:
+    # No route out: the database cannot reach the internet or the host's networks.
+    internal: true
+
+volumes:
+  pgdata: {}
+  appdata: {}

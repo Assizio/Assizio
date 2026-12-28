@@ -1,0 +1,520 @@
+{# Shared template helpers. Import with: {% from "_macros.html" import tip %}
+   page_head needs the page context (for the settings tabs): {% from "_macros.html" import page_head with context %} #}
+
+{# An "i" tooltip for a field or heading. `key` looks up FIELD_HELP (app/help_text.py);
+   pass `text` to override, and `uid` when the same key appears more than once on a page. Renders nothing when there is no text for the key. #}
+{# @component
+when_to_use: Explain a field or heading with a short tooltip.
+not_for: Essential instructions or errors.
+canonical_example: {{ tip("owner", text="The person responsible for the asset.") }}
+#}{% macro tip(key, text=None, uid=None) -%}
+{%- set body = text or FIELD_HELP.get(key) -%}
+{%- if body -%}
+<span class="tip"><button type="button" class="tip-btn" aria-describedby="tip-{{ key }}{{ '-' ~ uid if uid else '' }}" aria-label="More information">i</button><span class="tip-text" role="tooltip" id="tip-{{ key }}{{ '-' ~ uid if uid else '' }}">{{ body }}</span></span>
+{%- endif -%}
+{%- endmacro %}
+
+{# The page head every page opens with (2.24.0, DESIGN.md section 7): the title, an optional line saying
+   what the page is for, and the page's actions on the right (the body of a {% call %} block).
+   `tip_key` adds an "i" tooltip after the title, `badge` an information chip and `suffix` a second part after
+   a dash ("HW-000123 &mdash; Laptop"). On settings pages that
+   cover several screens it also shows the tabs from app/platform/services/nav.py, so each one stays a click away.
+   Use: {% call page_head("Assets", "Every device the register knows about.") %}<a class="btn" ...>Add</a>{% endcall %}
+   or, with no actions, {{ page_head("Audit log") }}. #}
+{# @component
+when_to_use: Open a list or settings page with its title and purpose. Import with context for tabs.
+not_for: A record page with identifiers and a verdict.
+canonical_example: {% call page_head("Assets", "Devices in the register.") %}{{ actions }}{% endcall %}
+#}{% macro page_head(title, purpose=None, tip_key=None, badge=None, suffix=None) -%}
+<div class="topbar page-head">
+  <div class="page-head__text">
+    <h1>{{ title }}{% if suffix %} &mdash; {{ suffix }}{% endif %}{% if tip_key %} {{ tip(tip_key) }}{% endif %}{% if badge %} <span class="badge info">{{ badge }}</span>{% endif %}</h1>
+    {%- if purpose %}
+    <p class="page-sub">{{ purpose }}</p>
+    {%- endif %}
+  </div>
+  {%- if caller is defined %}
+  <div class="actions">{{ caller() }}</div>
+  {%- endif %}
+</div>
+{%- if section_tabs %}
+<nav class="tabs section-tabs" aria-label="Pages in this section">
+  {%- for tab in section_tabs %}
+  <a href="{{ tab.href }}"{% if tab.current %} class="active" aria-current="page"{% endif %}>{{ tab.label }}</a>
+  {%- endfor %}
+</nav>
+{%- endif %}
+{%- endmacro %}
+
+{# An empty state (DESIGN.md section 8): why the list is empty and what to do next, with one of the
+   Aurora line drawings (section 8a). `art` is one of register, reports, crystal. `action_href` and
+   `action_label` add the next step as a button. #}
+{# @component
+when_to_use: Explain why a list is empty and suggest a next step.
+not_for: A failed form submission.
+canonical_example: {{ empty_state("No matches", "Try a shorter search.") }}
+#}{% macro empty_state(title, text, art="register", action_href=None, action_label=None) -%}
+<div class="empty">
+  <div class="empty__art" aria-hidden="true">{% include "_art.html" %}</div>
+  <h2>{{ title }}</h2>
+  <p>{{ text }}</p>
+  {%- if action_href %}
+  <a class="btn" href="{{ action_href }}">{{ action_label }}</a>
+  {%- endif %}
+</div>
+{%- endmacro %}
+
+{# A compact empty state for an empty section inside a card or table (DESIGN.md section 8): a small drawing, one
+   line of title, an optional one-line hint and an optional single link. In a table, wrap it in a full-width cell
+   (<tr><td colspan="N">...). Use empty_state for a whole page. `art` is one of the Aurora drawings (section 8a). #}
+{# @component
+when_to_use: Say that a section inside a card or table is empty, with an optional next step.
+not_for: A whole page with nothing to show (use empty_state) or a failed form submission.
+canonical_example: {{ empty_inline("No linked contracts", "Link a contract from its own page.") }}
+#}{% macro empty_inline(title, text=None, art="register", action_href=None, action_label=None) -%}
+<div class="empty-inline">
+  <div class="empty-inline__art" aria-hidden="true">{% include "_art.html" %}</div>
+  <div class="empty-inline__body">
+    <p class="empty-inline__title">{{ title }}</p>
+    {%- if text %}
+    <p class="empty-inline__text">{{ text }}</p>
+    {%- endif %}
+    {%- if action_href %}
+    <a class="empty-inline__action" href="{{ action_href }}">{{ action_label }}</a>
+    {%- endif %}
+  </div>
+</div>
+{%- endmacro %}
+
+{# DDR-019 (Brief 7, option A): a search or filter that finds nothing. The toolbar stays above it; this is the small
+   drawn message naming the search, with one way back to the whole list. Use empty_state for a list with nothing
+   in it yet, and empty_note for an empty part of a page. #}
+{# @component
+when_to_use: Say that a search or filter on a list found nothing, and offer to clear it.
+not_for: A list with nothing in it yet (use empty_state) or an empty section of a record (use empty_note).
+canonical_example: {{ no_matches("assets", q, clear_href) }}
+#}{% macro no_matches(nouns, q="", clear_href=None, text=None) -%}
+<div class="card no-matches">
+{{ empty_inline(("No " ~ nouns ~ " match “" ~ q ~ "”") if q else ("No " ~ nouns ~ " match these filters"),
+                text or ("Check the spelling, or remove a filter." if q else "Remove a filter to see more."),
+                action_href=clear_href, action_label="Clear the search and filters" if clear_href else None) }}
+</div>
+{%- endmacro %}
+
+{# DDR-019 (Brief 7, option A): an empty group or section inside a page (a Renewals band, comments on a record, a
+   dashboard tile) is one quiet line, with a link only when there is a next step. No drawing, no table headings. #}
+{# @component
+when_to_use: Say in one quiet line that a section, group or tile inside a page has nothing in it.
+not_for: A whole list with nothing yet (use empty_state) or a search that found nothing (use no_matches).
+canonical_example: {{ empty_note("No comments yet.") }}
+#}{% macro empty_note(text, action_href=None, action_label=None) -%}
+<p class="empty-note">{{ text }}{% if action_href %} <a href="{{ action_href }}">{{ action_label }}</a>{% endif %}</p>
+{%- endmacro %}
+
+{# The lists' filter bar (2.25.0, DESIGN.md section 8): a plain GET form that filters without script. The search
+   field keeps the name q; `chips` (services/list_view.chips) are the applied filters, each with a link that drops
+   it; `panel` (a {% set %} block of the list's own fields, under their existing names) goes in the "Add filter"
+   disclosure with an Apply button; `hidden` are (name, value) pairs the form must carry (sort, direction, the
+   alert hand-back). "Clear all" shows while anything is applied. The body of a {% call %} block goes on the
+   right of the result line (Save view). `count` is the number of rows; `noun` and `nouns` say what they are. #}
+{# @component
+when_to_use: Keep the existing GET search, chips and filter panel on a simple list.
+not_for: Lists with a versioned list_controls model.
+canonical_example: {{ filter_bar("/assets", count, "asset", "assets", q=q) }}
+#}{% macro filter_bar(action, count, noun, nouns, q="", placeholder="Search", chips=(), panel=None, hidden=(), clear_href=None, filtered=False, search=True) -%}
+{#- DDR-019: no bar on a list with nothing in it yet, unless a scope parameter is set (see list_query). #}
+{% set _quiet = ["page", "columns", "sort", "dir", "direction", "order", "all"] %}
+{% set _scoped = (request.query_params.keys()|reject("in", _quiet)|list) if request is defined and request else [] %}
+{% if count or filtered or q or chips or _scoped %}
+<div class="filterbar">
+  {%- if search or panel %}
+  <form method="get" action="{{ action }}" class="filterbar__form" role="search" aria-label="Filter the list">
+    {%- for name, value in hidden %}
+    <input type="hidden" name="{{ name }}" value="{{ value }}">
+    {%- endfor %}
+    <div class="filterbar__row">
+      {%- if search %}
+      <div class="field">
+        <svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-search"></use></svg>
+        <label class="visually-hidden" for="f-q">Search</label>
+        <input type="search" id="f-q" name="q" value="{{ q or '' }}" placeholder="{{ placeholder }}">
+      </div>
+      <button type="submit" class="btn secondary small filterbar__go">Search</button>
+      {%- endif %}
+      {%- if chips %}
+      <ul class="fchips" aria-label="Applied filters">
+        {%- for chip in chips %}
+        <li class="fchip"><span>{{ chip.label }}:</span><b>{{ chip.value }}</b><a href="{{ chip.remove_href }}" data-chip-remove aria-label="Remove filter {{ chip.label }}: {{ chip.value }}"><svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-x"></use></svg></a></li>
+        {%- endfor %}
+      </ul>
+      {%- endif %}
+      {%- if panel %}
+      <details class="menu add-filter">
+        <summary><svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-plus"></use></svg>Add filter</summary>
+        <div class="menu__list add-filter__panel">
+          {{ panel }}
+          <div class="add-filter__foot"><button type="submit" class="btn">Apply filters</button></div>
+        </div>
+      </details>
+      {%- endif %}
+      {%- if clear_href and filtered %}
+      <a class="btn ghost small" href="{{ clear_href }}">Clear all</a>
+      {%- endif %}
+    </div>
+  </form>
+  {%- endif %}
+  <div class="result">
+    <p class="result__count"><output data-count>{{ count }}</output> {{ noun if count == 1 else nouns }}{% if filtered %} match{% endif %}</p>
+    {%- if caller is defined %}
+    <div class="result__actions">{{ caller() }}</div>
+    {%- endif %}
+  </div>
+</div>
+{% endif %}
+{%- endmacro %}
+
+{# The filter builder (2.39.0, docs/FILTER-BUILDER-SPEC.md): `b` is the filter_builder.Builder the route
+   built. Plain HTML first: fields, operators and chips are links, values are one GET form, so the whole
+   walk works without script. With script (app.js) the field list gets a search field that is a combobox over a
+   grouped listbox and steps load in place; values stay native tick boxes in a fieldset, operators native links. `count` is the number
+   of rows; `noun` and `nouns` say what they are; the body of a {% call %} block goes on the right of the
+   result line (Save view). #}
+{# @component
+when_to_use: Show grouped conditions from an existing builder supplied by the route.
+not_for: Lists that already supply a list_controls model.
+canonical_example: {{ filter_builder(builder, count, "asset", "assets") }}
+#}{% macro filter_builder(b, count, noun, nouns, q="", placeholder="Search") -%}
+{#- DDR-019: no bar on a list with nothing in it yet, unless a scope parameter is set (see list_query). #}
+{% set _quiet = ["page", "columns", "sort", "dir", "direction", "order", "all"] %}
+{% set _scoped = (request.query_params.keys()|reject("in", _quiet)|list) if request is defined and request else [] %}
+{% if count or q or b.chips or b.step or b.adding or _scoped %}
+<div class="filterbar">
+  <div class="filterbar__row" data-builder>
+    <form method="get" action="{{ b.path }}" class="filterbar__form" role="search" aria-label="Search the list">
+      {%- for name, value in b.hidden %}
+      <input type="hidden" name="{{ name }}" value="{{ value }}">
+      {%- endfor %}
+      <div class="field">
+        <svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-search"></use></svg>
+        <label class="visually-hidden" for="f-q">Search</label>
+        <input type="search" id="f-q" name="q" value="{{ q or '' }}" placeholder="{{ placeholder }}">
+      </div>
+      <button type="submit" class="btn secondary small filterbar__go">Search</button>
+    </form>
+    {%- if b.chips %}
+    <ul class="fchips" aria-label="Applied filters">
+      {%- for chip in b.chips %}
+      <li class="fchip">
+        {%- if chip.edit_href %}<a class="fchip__text" href="{{ chip.edit_href }}" aria-label="Change filter: {{ chip.sentence }}"><span>{{ chip.field_label }} {{ chip.op_words }}</span> <b>{{ chip.value_words }}</b></a>
+        {%- else %}<span class="fchip__text"><span>{{ chip.field_label }} {{ chip.op_words }}</span> <b>{{ chip.value_words }}</b></span>{% endif -%}
+        <a href="{{ chip.remove_href }}" data-chip-remove aria-label="Remove filter: {{ chip.sentence }}"><svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-x"></use></svg></a></li>
+      {%- endfor %}
+    </ul>
+    {%- endif %}
+    <details class="menu add-filter" data-builder-menu{% if b.step or b.adding %} open{% endif %}>
+      <summary><svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-plus"></use></svg>Add filter</summary>
+      <div class="menu__list add-filter__panel" data-builder-panel>
+        {%- if not b.step %}
+        <p class="add-filter__title" id="fb-title">Add a filter</p>
+        <label class="visually-hidden" for="fb-search">Search the fields</label>
+        <input type="search" id="fb-search" class="add-filter__search" placeholder="Search the fields" autocomplete="off" hidden data-builder-search>
+        <div class="fb-fields" id="fb-fields" data-builder-fields>
+          {%- for group in b.groups %}{% set gi = loop.index %}
+          <div class="fb-group" data-builder-group>
+            <p class="fb-group__label" id="fb-g-{{ gi }}">{{ group.label }}</p>
+            <ul aria-labelledby="fb-g-{{ gi }}">
+              {%- for f in group.fields %}<li><a href="{{ f.href }}" id="fb-f-{{ f.key }}" data-builder-field data-text="{{ (group.label ~ ' ' ~ f.label) | lower }}">{{ f.label }}{% if f.used %}<span class="fb-used">In use</span>{% endif %}</a></li>{% endfor %}
+            </ul>
+          </div>
+          {%- endfor %}
+        </div>
+        {%- elif b.step.op is none %}
+        <p class="add-filter__title" id="fb-title">{{ b.step.field.label }}</p>
+        <ul class="fb-ops" aria-labelledby="fb-title">
+          {%- for o in b.step.ops %}<li><a href="{{ o.href }}" data-builder-op>{{ b.step.field.label }} {{ o.words }}</a></li>{% endfor %}
+        </ul>
+        <p class="fb-nav"><a href="{{ b.step.back_href }}" data-builder-back>Back to the fields</a> <a href="{{ b.step.cancel_href }}">Cancel</a></p>
+        {%- else %}
+        <p class="add-filter__title" id="fb-title">{{ b.step.field.label }} {{ b.step.op_words }}</p>
+        {%- if b.step.input == "choice" and (b.step.values.count > 8 or b.step.search or b.step.values.truncated) %}
+        <form method="get" action="{{ b.path }}" class="fb-valsearch" role="search" aria-label="Search the values">
+          {%- for name, value in b.step.search_hidden %}
+          <input type="hidden" name="{{ name }}" value="{{ value }}">
+          {%- endfor %}
+          <label for="fb-q">Search the values</label>
+          <input type="search" id="fb-q" name="fbq" value="{{ b.step.search }}" autocomplete="off" data-builder-valsearch>
+          <button type="submit" class="btn secondary small">Search</button>
+        </form>
+        {%- endif %}
+        <form method="get" action="{{ b.path }}" class="fb-values" data-builder-values{% if b.step.values and b.step.values.truncated %} data-builder-truncated{% endif %}>
+          {%- for name, value in b.step.hidden %}
+          <input type="hidden" name="{{ name }}" value="{{ value }}">
+          {%- endfor %}
+          {%- if b.step.input == "choice" %}
+          {# filter_values always returns its groups, even an empty one when a search matches nothing. #}
+          {%- set shown = b.step.values.groups | selectattr("options") | list %}
+          {%- if shown %}
+          {%- for group in shown %}{% set gi = loop.index %}
+          <fieldset class="fb-options">
+            {%- if group.label %}<legend>{{ group.label }}</legend>
+            {%- else %}<legend class="visually-hidden">{{ b.step.field.label }} {{ b.step.op_words }}</legend>{% endif -%}
+            {%- for o in group.options %}{% set oi = loop.index %}
+            <label for="fb-v-{{ gi }}-{{ oi }}"><input type="checkbox" id="fb-v-{{ gi }}-{{ oi }}" name="{{ b.step.param }}" value="{{ o.value }}"{% if o.checked %} checked{% endif %}> {{ o.label }}</label>
+            {%- endfor %}
+          </fieldset>
+          {%- endfor %}
+          {%- else %}
+          <p class="help">{% if b.step.search %}Nothing matches that search.{% else %}Nothing to choose from yet.{% endif %}</p>
+          {%- endif %}
+          {%- if b.step.values.truncated %}
+          <p class="help">Showing the first 300. Search to find the rest.</p>
+          {%- endif %}
+          {%- elif b.step.input == "text" %}
+          {%- for value in b.step.current %}
+          <label for="fb-text-{{ loop.index }}">Text {{ loop.index }}</label>
+          <input type="text" id="fb-text-{{ loop.index }}" name="{{ b.step.param }}" maxlength="100" value="{{ value }}">
+          {%- endfor %}
+          <label for="fb-text">Text</label>
+          <input type="text" id="fb-text" name="{{ b.step.param }}" maxlength="100">
+          <p class="help">Each text matches anywhere in the field, ignoring capitals. Several texts match any of them.</p>
+          {%- elif b.step.input == "date" %}
+          <label for="fb-date">Date</label>
+          <input type="date" id="fb-date" name="{{ b.step.param }}" value="{{ b.step.current[0] if b.step.current else '' }}" required>
+          {%- else %}
+          <label for="fb-days">Number of days</label>
+          <input type="number" id="fb-days" name="{{ b.step.param }}" min="1" max="3650" step="1" inputmode="numeric" value="{{ b.step.current[0] if b.step.current else '' }}" required>
+          <p class="help">From 1 to 3650. Today counts.</p>
+          {%- endif %}
+          {%- if b.step.current and (b.step.input == "choice" or b.step.input == "text") %}
+          <p class="help">Clear every value and apply to remove this filter.</p>
+          {%- endif %}
+          <div class="add-filter__foot"><a href="{{ b.step.back_href }}" data-builder-back>Back</a> <a href="{{ b.step.cancel_href }}">Cancel</a> <button type="submit" class="btn">Apply</button></div>
+        </form>
+        {%- endif %}
+      </div>
+    </details>
+    <p class="visually-hidden" data-builder-status aria-live="polite"></p>
+    {%- if b.filtered %}
+    <a class="btn ghost small" href="{{ b.clear_href }}">Clear all</a>
+    {%- endif %}
+  </div>
+  <div class="result">
+    <p class="result__count"><output data-count>{{ count }}</output> {{ noun if count == 1 else nouns }}{% if b.filtered %} match{% endif %}</p>
+    {%- if caller is defined %}
+    <div class="result__actions">{{ caller() }}</div>
+    {%- endif %}
+  </div>
+</div>
+{% endif %}
+{%- endmacro %}
+
+{# A sortable column heading (2.25.0): `link` is {"href", "state"} from the route, state "ascending",
+   "descending" or None. #}
+{# @component
+when_to_use: Give a sortable table column a link and its current sort direction.
+not_for: A static column heading.
+canonical_example: {{ sort_th("Name", sort_links.name) }}
+#}{% macro sort_th(label, link, cls="") -%}
+<th scope="col"{% if cls %} class="{{ cls }}"{% endif %}{% if link.state %} aria-sort="{{ link.state }}"{% endif %}><a class="sort" href="{{ link.href }}">{{ label }}<svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-chev-down"></use></svg></a></th>
+{%- endmacro %}
+
+{# A record page's header (2.26.0, DESIGN.md section 8): the identifiers (tag in the identifier face, host name,
+   `kind` in words, a status chip as (tone, text)), the name as the page title, the verdict line
+   (services/verdict.Sentence list; the box takes the worst tone among its sentences: red only for bad, amber for
+   warn, neutral otherwise) and the key facts (a {% set %} block of <div><dt class="fact">..</dt><dd>..</dd></div>).
+   The body of a {% call %} block is the page's actions. #}
+{# @component
+when_to_use: Open a record with its identifiers, verdict and facts.
+not_for: A list or settings page.
+canonical_example: {{ record_header("Laptop", tag="HW-001", facts=facts) }}
+#}{% macro record_header(title, tag=None, host=None, chip=None, verdict=(), facts=None, kind=None) -%}
+<header class="record">
+  <div class="record__top">
+    <div class="record__head">
+      {%- if tag or host or kind or chip %}
+      <p class="record__ids">{% if tag %}<span class="tag">{{ tag }}</span>{% endif %}{% if host %}<span class="host">{{ host }}</span>{% endif %}{% if kind %}<span class="kind">{{ kind }}</span>{% endif %}{% if chip %}<span class="badge {{ chip[0] }}">{{ chip[1] }}</span>{% endif %}</p>
+      {%- endif %}
+      <h1>{{ title }}</h1>
+    </div>
+    {%- if caller is defined %}
+    <div class="actions">{{ caller() }}</div>
+    {%- endif %}
+  </div>
+  {%- if verdict %}
+  {%- set tones = verdict | map(attribute="tone") | list %}
+  {%- set worst = "bad" if "bad" in tones else ("warn" if "warn" in tones else ("info" if "info" in tones else "ok")) %}
+  <div class="verdict verdict--{{ worst }}">
+    <svg class="i" aria-hidden="true"><use href="/static/icons/sprite.svg#{{ {'bad': 'i-crit', 'warn': 'i-warn', 'info': 'i-info', 'ok': 'i-ok'}[worst] }}"></use></svg>
+    <p>
+      {%- for s in verdict %}<span class="verdict__s verdict__s--{{ s.tone }}">{{ s.text }}</span>{% if not loop.last %} {% endif %}{% endfor -%}
+    </p>
+  </div>
+  {%- endif %}
+  {%- if facts %}
+  <dl class="record-facts">{{ facts }}</dl>
+  {%- endif %}
+</header>
+{%- endmacro %}
+
+{# Forms (2.27.0, DESIGN.md section 8): errors next to the field as well as in a summary at the top.
+   `errors` is the route's list; entries that are services/form_errors.FieldError carry `.field`, plain sentences
+   do not. form_errors() is the summary: each error about a field links to it (`ids` maps a field name to its
+   input's id when they differ). field_error() goes under a field's input; invalid() goes inside the input's tag
+   and adds aria-invalid and aria-describedby when that field has an error. `lead` replaces the summary's opening
+   sentence; lead=False leaves it out, for forms that do not save a record (the sign-in code and set-up, 2.30.0),
+   and a single error is then one sentence instead of a list. #}
+{# @component
+when_to_use: Summarise validation failures and link to invalid fields above the form.
+not_for: Confirmation of a successful save.
+canonical_example: {{ form_errors(errors) }}
+#}{% macro form_errors(errors, ids={}, lead=None) -%}
+{%- if errors %}
+<div class="errors" role="alert" tabindex="-1" id="form-errors">
+  {%- if lead is false and errors | length == 1 %}
+  {%- set error = errors[0] %}
+  <p>{% if error.field %}<a href="#{{ ids.get(error.field, error.field) }}">{{ error }}</a>{% else %}{{ error }}{% endif %}</p>
+  {%- else %}
+  {%- if lead is not false %}
+  <p><strong>{{ lead or ("This needs fixing before it can be saved:" if errors | length == 1 else "These need fixing before it can be saved:") }}</strong></p>
+  {%- endif %}
+  <ul>
+    {%- for error in errors %}
+    <li>{% if error.field %}<a href="#{{ ids.get(error.field, error.field) }}">{{ error }}</a>{% else %}{{ error }}{% endif %}</li>
+    {%- endfor %}
+  </ul>
+  {%- endif %}
+</div>
+{%- endif %}
+{%- endmacro %}
+
+{# @component
+when_to_use: Show the error sentence below its named field.
+not_for: A form-wide error without a field.
+canonical_example: {{ field_error(errors, "name") }}
+#}{% macro field_error(errors, name) -%}
+{%- for error in (errors or []) if error.field == name %}
+<p class="field-error" id="err-{{ name }}{{ '-' ~ loop.index if loop.index > 1 else '' }}">{{ error }}</p>
+{%- endfor %}
+{%- endmacro %}
+
+{# @component
+when_to_use: Add error attributes inside a field tag alongside its field_error message.
+not_for: Standalone visible error text.
+canonical_example: {{ invalid(errors, "name") }}
+#}{% macro invalid(errors, name) -%}
+{%- set mine = errors | selectattr("field", "equalto", name) | list if errors else [] -%}
+{%- if mine %} aria-invalid="true" aria-describedby="{% for e in mine %}err-{{ name }}{{ '-' ~ loop.index if loop.index > 1 else '' }}{% if not loop.last %} {% endif %}{% endfor %}"{% endif -%}
+{%- endmacro %}
+
+{# 2.31.0: help article parts (DESIGN.md sections 8 and 9). A figure is a mock-up drawn in HTML and CSS on the
+   aurora wash, hidden from assistive technology; its caption carries what it shows. A looping figure shows its
+   last frame until app.js plays it, only while it is on screen and only when motion is allowed; its Pause and
+   Play button stays hidden without script. Copy on a code block is added by script too. #}
+{# @component
+when_to_use: Wrap a static help illustration with a caption.
+not_for: Interactive controls or real records.
+canonical_example: {% call figure("The asset list") %}{{ mock_table }}{% endcall %}
+#}{% macro figure(caption) -%}
+<figure class="figure">
+  <div class="figure__stage"><div class="mock" aria-hidden="true">{{ caller() }}</div></div>
+  <figcaption>{{ caption }}</figcaption>
+</figure>
+{%- endmacro %}
+
+{# @component
+when_to_use: Show a help sequence with playback controls and a static final frame.
+not_for: Essential steps available only through motion.
+canonical_example: {% call loop_figure("Adding a connector") %}{{ mock_steps }}{% endcall %}
+#}{% macro loop_figure(caption, seconds=6) -%}
+<figure class="figure loop" data-loop>
+  <div class="figure__stage">
+    <button type="button" class="loop__toggle" data-loop-toggle hidden><svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-pause"></use></svg><span>Pause</span><span class="visually-hidden"> the animation</span></button>
+    <div class="mock" aria-hidden="true">{{ caller() }}</div>
+  </div>
+  <figcaption><b>Animation, {{ seconds }} seconds.</b> {{ caption }}</figcaption>
+</figure>
+{%- endmacro %}
+
+{# @component
+when_to_use: Present a labelled code sample in a help article.
+not_for: An editable input or any secret.
+canonical_example: {% call code_block("Example name") %}asset.csv{% endcall %}
+#}{% macro code_block(label) -%}
+<div class="code">
+  <div class="code__bar"><span>{{ label }}</span><button type="button" class="code__copy" data-copy hidden><svg class="i i--sm" aria-hidden="true"><use href="/static/icons/sprite.svg#i-copy"></use></svg><span>Copy</span></button></div>
+  <pre><code>{{ caller() | trim }}</code></pre>
+</div>
+{%- endmacro %}
+
+{# @component
+when_to_use: Highlight a note or warning in a document.
+not_for: Validation errors in a form.
+canonical_example: {% call callout("Before starting") %}Check the column headings.{% endcall %}
+#}{% macro callout(title=None, kind="note") -%}
+<div class="callout{% if kind == 'warn' %} callout--warn{% endif %}" role="note">{% if title %}<b>{{ title }}</b> {% endif %}{{ caller() }}</div>
+{%- endmacro %}
+
+
+{# Row actions (2.32.2): small square icon buttons for a table's Actions column, side by side in .row-actions. Each
+   has a tooltip and a text name for screen readers that includes the row it acts on ("Delete Public"). #}
+{# @component
+when_to_use: Add a decorative sprite icon beside an accessible label.
+not_for: The only label for an action.
+canonical_example: {{ icon("edit") }}
+#}{% macro icon(name) -%}<svg class="i" aria-hidden="true"><use href="/static/icons/sprite.svg#i-{{ name }}"></use></svg>{%- endmacro %}
+
+{# @component
+when_to_use: Link to the edit form for a named row.
+not_for: A change submitted directly by POST.
+canonical_example: {{ edit_link(edit_url, row.name) }}
+#}{% macro edit_link(href, name) -%}
+<a class="btn secondary small icon-action" href="{{ href }}" title="Edit">{{ icon("edit") }}<span class="visually-hidden">Edit {{ name }}</span></a>
+{%- endmacro %}
+
+{# @component
+when_to_use: Submit a named row deletion with confirmation. Import with context for CSRF.
+not_for: Navigation or a button inside another form.
+canonical_example: {{ delete_button(delete_url, "Delete this item?", row.name) }}
+#}{% macro delete_button(action, confirm, name) -%}
+<form method="post" action="{{ action }}" data-confirm="{{ confirm }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <button type="submit" class="btn danger small icon-action" title="Delete">{{ icon("trash") }}<span class="visually-hidden">Delete {{ name }}</span></button>
+</form>
+{%- endmacro %}
+
+{# Up and down arrows next to each other; the first row has no up and the last no down, and a gap keeps the other
+   arrow in its column. #}
+{# @component
+when_to_use: Reorder a row with up and down buttons. Import with context for CSRF.
+not_for: Changing the sort order of a report.
+canonical_example: {{ move_buttons(move_url, loop.first, loop.last, row.name) }}
+#}{% macro move_buttons(action, is_first, is_last, name) -%}
+<div class="row-actions">
+  {% for direction, shown in (("up", not is_first), ("down", not is_last)) %}
+  {% if shown %}
+  <form method="post" action="{{ action }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="direction" value="{{ direction }}">
+    <button type="submit" class="btn secondary small icon-action" title="Move {{ direction }}">{{ icon("arrow-" ~ direction) }}<span class="visually-hidden">Move {{ name }} {{ direction }}</span></button>
+  </form>
+  {% else %}
+  <span class="icon-action-gap" aria-hidden="true"></span>
+  {% endif %}
+  {% endfor %}
+</div>
+{%- endmacro %}
+
+{# The versioned input to the shared builder. Search preserves the applied state without script. #}
+{# @component
+when_to_use: Build search and view controls from a versioned list model. Import with context.
+not_for: A record header or a list lacking the view model.
+canonical_example: {{ list_controls(controls) }}
+#}{% macro list_controls(model, other=()) -%}
+{#- Every list shares the Query ribbon (_list_query.html, DDR-009). The model carries its own tree (list_filters.controls),
+    so no caller changes. A saved view is current when the request names it. -#}
+{% from "_list_query.html" import list_query with context %}
+{% set saved = request.query_params.get("saved_view") if request is defined and request else none %}
+{% set toolbar_views = [] %}
+{%- for v in model.views or () %}{% set _ = toolbar_views.append({"label": v.label, "href": v.href, "shared": v.shared, "current": saved is not none and v.id is defined and saved == v.id|string}) %}{% endfor %}
+{{ list_query(model, model.tree, toolbar_views, other=other, all_label="All") }}
+{%- endmacro %}

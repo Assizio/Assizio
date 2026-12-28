@@ -1,0 +1,45 @@
+{% extends "help_page.html" %}
+{% block article %}
+{% from "_macros.html" import figure %}
+<h2>What My items shows</h2>
+<p>My items lists what the register holds in your name: the assets you own, yourself or through a team, the devices you are the assigned user or the custodian of, devices waiting for you to accept, devices checked out to you, and devices on their way to you.</p>
+<p>The page opens with a line saying what needs you. Below it each job has its own section: On the way to you, Devices to accept, Assets you own, Devices checked out to you and Devices in your name. A section shows only while it has something in it.</p>
+{% call figure("My items: a line saying what needs you, then a card for each asset with its confirmation status and the Confirm button.") %}
+<div class="mock__chrome"><i></i><i></i><i></i><span>My items</span></div>
+<div class="mock__body mock__body--plain">
+  <div class="mock__main">
+    <div class="mock__row"><h3>My items</h3><span class="mbtn mbtn--primary">Confirm all due (1)</span></div>
+    <div class="mock__verdict">1 asset is due for confirmation.</div>
+    <p>Assets you own</p>
+    <div class="mock__grid">
+      <div class="mock__card"><span class="mtag">HW-0142</span><b>Finance laptop 14</b><div class="foot"><span class="mchip warn">Due</span><span class="mbtn">Confirm</span></div></div>
+      <div class="mock__card"><span class="mtag">SW-0031</span><b>Payroll export</b><div class="foot"><span class="mchip ok">Confirmed</span><span class="mtag">Next in March</span></div></div>
+    </div>
+  </div>
+</div>
+{% endcall %}
+
+<h2>Confirming your assets</h2>
+<p>Assets you own fall due for confirmation from time to time. Each due asset in your list has a <em>Confirm</em> button, and <em>Confirm all due</em> confirms every asset that is due or due soon in one go. Your organisation sets how often assets fall due.</p>
+
+<h2>Confirming a delivery</h2>
+<p>When an editor sends an asset to you and marks the move as in transit, the asset appears under On the way to you. Each row names the asset, the day it was sent and where it is going. When the equipment arrives, choose <em>Confirm receipt</em> on its row. The asset then returns to the stage it was in, and the move is recorded as received by you. Confirm only when the asset has arrived. Only the person the asset is going to, and editors, can confirm it. If you have more than 25 deliveries, use Previous deliveries and Next deliveries.</p>
+
+<h2>Accepting a device</h2>
+<p>When a device is checked out to you it waits for you on My items. Tick the box to say you have received the device and accept the terms and conditions, then choose <em>Accept</em>. Your acceptance is recorded with the date and time.</p>
+
+<h2>The Staff level</h2>
+<p>If your account is at the Staff level you see only these items, and under <em>Device details</em> on each card a short summary: tag, name, category, manufacturer and model, serial number, location, lifecycle stage, warranty end, the date a device was checked out, and the owner's name. You see no costs, no notes and no history. If something is wrong or missing, or you need wider access, ask an administrator.</p>
+
+<h2>Searching your items</h2>
+<p>The search box at the top looks through the items on My items: their tag, name, serial number, manufacturer and model. Part of a word is enough, and a small spelling mistake in a longer word is forgiven. You only find your own items.</p>
+
+<h2>Reporting a problem or asking for a feature</h2>
+{% if problem_reports_enabled %}
+<p>Anyone signed in can report a problem or ask for a feature from any page: choose <em>Report a problem</em> in your account menu, or the same name under <em>Help</em> in the sidebar. Say what happened, or what you need; the report keeps the page you came from, the version and the time, but nothing you had typed into that page. {% if hosted %}We read every report and write our reply back on{% else %}The support accounts on this register read every report and write a reply back on{% endif %} <a href="/my-reports">My reports</a>.</p>
+<p>For something new, ask for a feature instead: <a href="/feature-requests">Feature requests</a> shows what people in your organisation have already asked for, and you can add your name to one rather than asking again.</p>
+<p>Admins can read every report and every reply. What you write stays in your register{% if hosted %}, which is hosted in the UK; our support team answers from their own access, not an account your organisation manages.{% else %}. Replies come from the support accounts on this register, which the person who looks after its server adds.{% endif %}</p>
+{% else %}
+<p>For questions about your devices or account, ask your IT team or register administrator. To report a bug in Assizio or suggest a feature, open an issue on <a href="https://github.com/Assizio/Assizio/issues">GitHub</a>.</p>
+{% endif %}
+{% endblock %}

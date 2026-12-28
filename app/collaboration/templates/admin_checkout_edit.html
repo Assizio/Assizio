@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
+{% block title %}Change check-out settings &middot; {{ branding.product_name }}{% endblock %}
+{% block crumb_tail %}<li class="path__step path__step--last"><span aria-current="page">Change check-out settings</span></li>{% endblock %}
+{% block content %}
+{# DDR-017: an edit page. One form, Save changes and Cancel at its end. #}
+{{ page_head("Change check-out settings", purpose="The terms people accept when they take a device, and when they are reminded to return it.") }}
+{{ form_errors(errors, lead="The settings were not saved.") }}
+
+<form method="post" action="/admin/checkout">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <fieldset>
+    <legend>Terms and conditions</legend>
+    <div class="form-grid">
+      <div class="wide">
+        <label for="terms">Terms and conditions</label>
+        <textarea id="terms" name="terms" rows="14" maxlength="20000"
+          {% if invalid(errors, "terms") %}aria-invalid="true" aria-describedby="err-terms terms-help"
+          {% else %}aria-describedby="terms-help"{% endif %}>{{ terms }}</textarea>
+        {{ field_error(errors, "terms") }}
+        <div class="help" id="terms-help">Shown to people when they accept a device. Saving changed text keeps the old version for the acceptances already given. Leave empty to ask people to accept the device only.</div>
+      </div>
+      <div>
+        <input type="checkbox" id="acceptance_default" name="acceptance_default" value="on" {% if acceptance_default %}checked{% endif %}>
+        <label for="acceptance_default">Ask recipients to accept by default</label>
+        <div class="help">Ticks "Ask the recipient to accept the device and the terms on My items" on every check-out form. Editors can untick it for a single device.</div>
+      </div>
+      <div>
+        <label for="reminder_days">Days before the return date to send the reminder</label>
+        <input type="number" id="reminder_days" name="reminder_days" min="0" max="30" value="{{ reminder_days }}"
+          {% if invalid(errors, "reminder_days") %}aria-invalid="true" aria-describedby="err-reminder_days reminder_days-help"
+          {% else %}aria-describedby="reminder_days-help"{% endif %}>
+        {{ field_error(errors, "reminder_days") }}
+        <div class="help" id="reminder_days-help">When a check-out has an expected return date, the person who has the device and the person who checked it out are reminded this many days before it (0 is the day itself), and told once more if it is overdue. Each is sent once.</div>
+      </div>
+    </div>
+  </fieldset>
+  <p class="settings-save">
+    <button type="submit" class="btn">Save changes</button>
+    <a class="btn secondary" href="/admin/checkout">Cancel</a>
+  </p>
+</form>
+{% endblock %}

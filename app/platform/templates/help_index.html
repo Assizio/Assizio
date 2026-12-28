@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block title %}Help and guidance &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{%- set icon_for = {"getting-started": "i-home", "categories": "i-register", "ownership": "i-people", "lifecycle": "i-clock",
+                    "suppliers": "i-file", "requests": "i-inbox", "connectors": "i-orgs", "iso27001": "i-crystal",
+                    "signing-in": "i-key", "email": "i-report", "portal": "i-bag", "setting-up": "i-settings",
+                    "using": "i-search"} %}
+{# 2.48.0: the index in parts. Setting up is for admins; Using the register for everyone but Staff; the connector
+   pages for Admins and Editors; then the reference pages as they were. The route passes only what each level may see. #}
+{# @component
+scope: local
+when_to_use: Link to a permitted article from the help index.
+not_for: An action that changes data.
+canonical_example: {{ card(href, title, summary, "i-home") }}
+#}{% macro card(href, title, summary, icon) -%}
+<li>
+  <a href="{{ href }}">
+    <span class="help-cards__icon" aria-hidden="true"><svg class="i"><use href="/static/icons/sprite.svg#{{ icon }}"></use></svg></span>
+    <div><h2>{{ title }}</h2><p>{{ summary }}</p></div>
+  </a>
+</li>
+{%- endmacro %}
+<div class="help-index">
+  <header class="help-head">
+    {{ page_head("Help and guidance", purpose="Short guides to the register: one automatic inventory of your IT estate, kept ready for audit" ~ (", that your own AI assistants can query." if entitled("intelligence") else ".")) }}
+    <div class="help-head__art" aria-hidden="true">{% with art = "register" %}{% include "_art.html" %}{% endwith %}</div>
+  </header>
+  <p class="help-index__lede">Forms give their guidance under each field. A page that has a short note about its purpose shows an information button beside its title: hover over it, or tab to it, to read the note.</p>
+
+  {% if "setting-up" in pages %}
+  <section class="help-part" aria-labelledby="part-setting-up">
+    <h2 id="part-setting-up">Setting up</h2>
+    <p class="help-part__intro">For the administrators of a new organisation: the steps in order, from Microsoft sign-in to scheduled jobs.</p>
+    <ul class="help-cards">
+      {{ card("/help/setting-up", pages["setting-up"][0], pages["setting-up"][1], icon_for["setting-up"]) }}
+    </ul>
+  </section>
+  {% endif %}
+
+  {% if "using" in pages %}
+  <section class="help-part" aria-labelledby="part-using">
+    <h2 id="part-using">Using the register</h2>
+    <p class="help-part__intro">For everyone who uses the register, task by task.</p>
+    <ul class="help-cards">
+      {{ card("/help/using", pages["using"][0], pages["using"][1], icon_for["using"]) }}
+    </ul>
+  </section>
+  {% endif %}
+
+  {% if connector_pages %}
+  <section class="help-part" aria-labelledby="part-connector-pages">
+    <h2 id="part-connector-pages">Connector pages</h2>
+    <p class="help-part__intro">One page for each connector: what it reads, what it needs, how to test it and what to do when a sync fails.</p>
+    <ul class="help-cards">
+      {% for kind, item in connector_pages.items() %}
+      {{ card("/help/connectors/" ~ kind, item.title, item.index, "i-network") }}
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  <section class="help-part" aria-labelledby="part-reference">
+    <h2 id="part-reference">Reference pages</h2>
+    <ul class="help-cards">
+      {% for slug, page in pages.items() if slug not in ("setting-up", "using") %}
+      {{ card("/help/" ~ slug, page[0], page[1], icon_for.get(slug, "i-help")) }}
+      {% endfor %}
+    </ul>
+  </section>
+</div>
+{% endblock %}

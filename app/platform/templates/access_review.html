@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, empty_note with context %}
+{% from "_review_auth.html" import confirm with context %}
+{% block title %}Review access &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% set item = row.subject %}
+<a href="/admin/access-reviews?company_id={{ company }}">All reviews in this company</a>
+{{ page_head(item.name, purpose=kinds[item.kind]) }}
+<section class="card">
+  <h2>Current access</h2>
+  <p>{{ item.permissions | rights | join(", ") or "No current permissions" }}</p>
+  <p>{{ row.flags(today) | join(", ") or "Up to date" }}</p>
+  {% if item.last_used_at %}<p>{{ "Last run" if item.kind == "integration" else "Last use" }} {{ item.last_used_at | datetime }}</p>{% endif %}
+  {% if row.next_review %}<p>Next review {{ row.next_review | date }}</p>{% endif %}
+</section>
+<section class="card">
+  <h2>Record a decision</h2>
+  <p>Arrange any change or removal separately. Keep credentials and private details out of the evidence.</p>
+  <form method="post" action="{{ url }}" class="form-stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="revision" value="{{ revision }}">
+    <label>Accountable owner <select name="owner_id" required>
+      <option value="">Choose an active person</option>
+      {% for owner in owners %}<option value="{{ owner.id }}"{% if owner.id == row.owner_id %} selected{% endif %}>{{ owner.display_name }} ({{ owner.email }})</option>{% endfor %}
+    </select></label>
+    {% if item.kind != "person" %}
+    <label>Approved purpose <textarea name="purpose" maxlength="500" required>{{ row.purpose }}</textarea></label>
+    {% endif %}
+    <label>Decision <select name="outcome" required>
+      <option value="">Choose a decision</option>
+      {% for key, label in outcomes.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+    </select></label>
+    <label>Reason <textarea name="reason" maxlength="500" required></textarea></label>
+    <label>Next review <input type="date" name="next_review" min="{{ earliest }}" required></label>
+    {{ confirm("decision", auth, "Record decision") }}
+  </form>
+</section>
+<section class="card">
+  <h2>Decision history</h2>
+  {% for past in history %}
+    <h3>{{ outcomes[past.outcome] }} &middot; {{ past.reviewed_at | datetime }}</h3>
+    <p>Reviewer {{ past.reviewer_id }} &middot; Owner {{ past.owner_id }} &middot; Next review {{ past.next_review | date }}</p>
+    <p>{{ past.reason }}</p>
+    {% if past.purpose %}<p>Approved purpose &middot; {{ past.purpose }}</p>{% endif %}
+    <p>{{ past.permissions | rights | join(", ") or "No permissions" }}</p>
+  {% else %}{{ empty_note("No decisions yet.") }}{% endfor %}
+</section>
+{% endblock %}

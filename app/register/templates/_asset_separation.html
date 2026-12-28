@@ -1,0 +1,9 @@
+{% if separation %}
+<section class="card">
+  <h2>Why the records were kept apart</h2>
+  <p>{{ separation.reason }}
+    {% if separation.other %}Other record <a href="/assets/{{ separation.other.id }}">{{ separation.other.asset_tag }}</a>.{% endif %}
+  </p>
+  <p>Recorded in the discovery note for {{ asset.source }}. Asset created {{ asset.created_at | datetime }}.</p>
+</section>
+{% endif %}

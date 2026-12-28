@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
+{% block title %}Edit {{ level.name }} &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head("Edit " ~ level.name) %}
+    <a class="btn secondary" href="/admin/classification">Back to classification levels</a>
+  {% endcall %}
+
+{{ form_errors(errors) }}
+
+<p class="help">
+  {% if asset_count %}{{ asset_count }} asset{{ 's' if asset_count != 1 else '' }} carri{{ 'es' if asset_count == 1 else 'e' }} this level. Renaming it relabels all of them and records each change in the audit log.{% else %}No assets carry this level, so renaming it touches nothing but the name.{% endif %}
+</p>
+
+<form method="post" action="/admin/classification/{{ level.id }}/edit" class="form-sheet">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <fieldset>
+    <legend>Level</legend>
+    <p class="form-purpose">The name people pick on the asset form, and what it means.</p>
+    <div class="form-grid">
+      <div class="col-6">
+        <label for="name">Name</label>
+        <input type="text" id="name" name="name" value="{{ values.get('name', '') }}" required maxlength="60"{{ invalid(errors, 'name') }}>
+        {{ field_error(errors, 'name') }}
+        <div class="help">Up to 60 characters, unique whatever the capitals.</div>
+      </div>
+      <div class="wide">
+        <label for="description">Description</label>
+        <textarea id="description" name="description" rows="3" maxlength="500"{{ invalid(errors, 'description') }}>{{ values.get('description', '') }}</textarea>
+        {{ field_error(errors, 'description') }}
+        <div class="help">What belongs at this level, for whoever classifies. Optional, up to 500 characters.</div>
+      </div>
+    </div>
+  </fieldset>
+  <p class="actions form-actions">
+    <button type="submit" class="btn">Save changes</button>
+    <a class="btn secondary" href="/admin/classification">Cancel</a>
+  </p>
+</form>
+{% endblock %}
