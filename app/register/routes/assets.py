@@ -466,10 +466,10 @@ def asset_list(
     # names the page and marks the sidebar, it never filters (docs/PEOPLE-AREAS-SPEC.md call 10).
     columns, defaults, selected = asset_columns.configuration(db, scope, area, request.query_params)
     if sort == "days_in_stage":
-        order = (Asset.stage_changed_at.asc() if dir == "desc" else Asset.stage_changed_at.desc()).nulls_last()
+        order = (Asset.stage_changed_at.asc() if dir == "desc" else Asset.stage_changed_at.desc()).nullslast()
     elif sort in SORT_FIELDS:
         column = getattr(Asset, sort)
-        order = column.desc() if dir == "desc" else column.asc()
+        order = (column.desc() if dir == "desc" else column.asc()).nullslast()
     else:
         order = Asset.asset_tag.asc()
     query = query.order_by(order, Asset.asset_tag.asc())

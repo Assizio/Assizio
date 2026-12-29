@@ -11,7 +11,7 @@ from sqlalchemy import inspect, text
 from app import migrate
 from app.db import Base
 
-HEAD = "0003"  # 0003_company_on_records: stock-takes, comments and team notes belong to a company (#1008)
+HEAD = "0005"  # 0005_scale_indexes: composite and partial indexes for 25k-asset Explorer scale (#630)
 
 
 def test_fresh_database_reaches_head_with_no_drift(empty_engine):

@@ -14,7 +14,10 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("m0001", ROOT / "app/migrations/versions/0001_initial.py")
 m0001 = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m0001)
-SEARCH_INDEXES = m0001.SEARCH_INDEXES
+spec_0004 = importlib.util.spec_from_file_location("m0004", ROOT / "app/migrations/versions/0004_jsonb_columns.py")
+m0004 = importlib.util.module_from_spec(spec_0004)
+spec_0004.loader.exec_module(m0004)
+SEARCH_INDEXES = {**m0001.SEARCH_INDEXES, **m0004.UPDATED_SEARCH_INDEXES}
 
 
 def _indexes(conn) -> set[str]:

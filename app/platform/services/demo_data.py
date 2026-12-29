@@ -196,7 +196,8 @@ class _Loader:
         # he would be after years of imports; the import then records his account as switched off.
         leaver = next(p for p in self.org.people if not p.enabled and not p.guest)
         self.db.add(User(email=leaver.email, display_name=leaver.name, department=leaver.department,
-                         description=leaver.title, is_active=True))
+                         description=leaver.title, is_active=True,
+                         entra_tenant_id=demo_org.TENANT_ID, entra_object_id=leaver.oid))
         self.db.flush()
         errors = teams.save_directory(self.db, self.key, {"tenant_id": demo_org.TENANT_ID,
                                                           "client_id": demo_org.CLIENT_ID,

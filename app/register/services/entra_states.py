@@ -55,16 +55,29 @@ class StateChanges:
     not_found: int = 0
     enabled_again: int = 0
     skipped: bool = False  # the listing held no accounts, so nothing was recorded
+    short_listing: bool = False  # #117: too many linked people missing; not_found transitions held
+    not_found_held: int = 0
+    not_found_limit: int = 0
 
     def describe(self) -> str:
         if self.skipped:
             return "Entra listed no accounts, so no account states were recorded."
-        return (f"Account states: {self.disabled} newly switched off, {self.not_found} newly not found, "
-                f"{self.enabled_again} switched back on.")
+        summary = (f"Account states: {self.disabled} newly switched off, {self.not_found} newly not found, "
+                   f"{self.enabled_again} switched back on.")
+        if self.short_listing:
+            summary += (f" Short directory listing: {self.not_found_held} linked people were missing "
+                        f"(more than the {self.not_found_limit} limit), so nobody was marked not found.")
+        return summary
 
 
 # Worst first: a person with any linked account disabled, then gone, counts as that (design call 16).
 WORST = (STATE_DISABLED, STATE_NOT_FOUND, STATE_ENABLED)
+
+# #117: short-listing share floor mirroring app/connectors/services/source_presence.py (RETIRE_FLOOR / RETIRE_SHARE).
+# A truncated non-empty Entra listing that would mark more than max(MISSING_FLOOR, int(linked * MISSING_SHARE))
+# linked people as newly not_found holds all not_found transitions so Leavers is never flooded.
+MISSING_FLOOR = 10
+MISSING_SHARE = 0.10
 
 
 def _set_state(db: Session, user: User, state: str, now: datetime, actor: str, changes: StateChanges) -> None:
@@ -86,11 +99,12 @@ def _set_state(db: Session, user: User, state: str, now: datetime, actor: str, c
 
 def record_states(db: Session, tenant: str, accounts: list[tuple[str, str, bool]], listed_oids: set[str],
                   actor: str, now: datetime | None = None) -> StateChanges:
-    """Record the account state of every person the import matched. Flushes; the caller commits.
+    """Record the account state of every linked person in ``tenant``. Flushes; the caller commits.
 
     ``accounts`` are the listed members (not guests) with a usable id and address, as (object id, email,
     enabled); ``listed_oids`` every valid object id the listing held, guests included, so a linked person
     who shows up as a guest is not taken for missing. ``tenant`` is the directory the import read.
+    Account states are recorded strictly for linked Entra identities (never email-only matches, #121).
     """
     now = now or utcnow()
     changes = StateChanges()
@@ -102,32 +116,59 @@ def record_states(db: Session, tenant: str, accounts: list[tuple[str, str, bool]
 
     company_id = tenant_company(db, tenant)
     by_oid = people_links.people_by_oid(db, tenant)
-    linked_people = {u.id for u in by_oid.values()}
-    by_email = {u.email.lower(): u for u in db.query(User).filter(
-        func.lower(User.email).in_([email for _oid, email, _enabled in accounts]),
-        User.company_id == company_id,
-        people_links.no_identity()).all()} if accounts else {}
     states: dict[int, tuple[User, list[str]]] = {}
     matched: set[str] = set()
-    for oid, email, enabled in accounts:
+    for oid, _email, enabled in accounts:
         user = by_oid.get(oid)
-        if user is None:
-            user = by_email.get(email)
-            # Linked to an Entra identity already: not this account (the import leaves such people alone).
-            if user is None or user.id in linked_people:
-                continue
-        if user.company_id != company_id:
+        if user is None or user.company_id != company_id:
             continue
         matched.add(oid)
         states.setdefault(user.id, (user, []))[1].append(STATE_ENABLED if enabled else STATE_DISABLED)
+    missing_users: dict[int, User] = {}
     for oid, user in by_oid.items():
         if user.company_id == company_id and oid not in matched and oid not in listed_oids:
-            states.setdefault(user.id, (user, []))[1].append(STATE_NOT_FOUND)
+            missing_users[user.id] = user
+    if missing_users:
+        # #117: count linked people in this tenant/company not already not_found so already-gone accounts
+        # cannot inflate the floor (same rule as source_presence.retire_limit).
+        active_linked = {
+            user.id
+            for user in by_oid.values()
+            if user.company_id == company_id and user.entra_account_state != STATE_NOT_FOUND
+        }
+        limit = max(MISSING_FLOOR, int(len(active_linked) * MISSING_SHARE))
+        newly_not_found = sum(
+            1
+            for uid, user in missing_users.items()
+            if user.entra_account_state != STATE_NOT_FOUND
+            and STATE_DISABLED not in (states[uid][1] if uid in states else ())
+        )
+        if newly_not_found > limit:
+            changes.short_listing = True
+            changes.not_found_held = newly_not_found
+            changes.not_found_limit = limit
+            audit.record(
+                db,
+                actor,
+                "leavers_held",
+                "settings",
+                None,
+                f"Held leaver updates for tenant {tenant}: {newly_not_found} of {len(active_linked)} linked people "
+                f"were missing (above the {limit} limit)",
+            )
+        else:
+            for user in missing_users.values():
+                states.setdefault(user.id, (user, []))[1].append(STATE_NOT_FOUND)
     for user, found in states.values():
         if any(s != STATE_NOT_FOUND for s in found):
             changes.read += 1
         # The worst of the person's accounts: one disabled or gone is enough to look at them (design call 16).
-        _set_state(db, user, min(found, key=WORST.index), now, actor, changes)
+        worst = min(found, key=WORST.index)
+        # #117: on a truncated listing, never clear an existing leaver whose other linked account was omitted.
+        if (changes.short_listing and user.id in missing_users and worst == STATE_ENABLED
+                and user.entra_account_state in LEAVER_STATES):
+            continue
+        _set_state(db, user, worst, now, actor, changes)
     db.flush()
     return changes
 

@@ -68,11 +68,13 @@ x-app-environment: &app-environment
   # Optional commercial modules (intelligence, identity) unlock via a signed licence uploaded in
   # Settings -> Modules and modes, or via ASSIZIO_LICENCE below.
   ASSIZIO_LICENCE: ${ASSIZIO_LICENCE:-}
+  # Keep Fontconfig and other XDG caches inside the writable /tmp tmpfs when the root filesystem is read-only (#161).
+  XDG_CACHE_HOME: /tmp/.cache
 
 services:
   app:
     build: .
-    image: ${ASSET_REGISTER_IMAGE:-asset-register}:${ASSET_REGISTER_TAG:-4.1.1}
+    image: ${ASSET_REGISTER_IMAGE:-asset-register}:${ASSET_REGISTER_TAG:-4.2.1}
     restart: unless-stopped
     depends_on:
       db:
@@ -86,6 +88,9 @@ services:
       - "${APP_BIND:-127.0.0.1}:${APP_PORT:-8000}:8000"
     volumes:
       - appdata:/data
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,nodev,size=384m
     networks:
       - frontend
       - backend
@@ -110,7 +115,7 @@ services:
     # (docs/DEPLOY.md, "The worker"). No ports; it needs the database (backend) and the way out to Microsoft 365 and
     # the connectors (frontend). Two workers are safe, but one is enough.
     build: .
-    image: ${ASSET_REGISTER_IMAGE:-asset-register}:${ASSET_REGISTER_TAG:-4.1.1}
+    image: ${ASSET_REGISTER_IMAGE:-asset-register}:${ASSET_REGISTER_TAG:-4.2.1}
     command: ["python", "-m", "app.cli", "worker"]
     restart: unless-stopped
     depends_on:
@@ -120,6 +125,9 @@ services:
     environment: *app-environment
     volumes:
       - appdata:/data
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,nodev,size=128m
     networks:
       - frontend
       - backend

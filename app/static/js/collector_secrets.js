@@ -64,10 +64,11 @@
     var sealed = [];
     for (var i = 0; i < inputs.length; i++) {
       var input = inputs[i];
-      if (!input.value) { continue; }
+      var val = input.hasAttribute("data-preserve-whitespace") ? input.value : input.value.trim();
+      if (!val) { continue; }
       var field = input.getAttribute("data-collector-secret");
       sealed.push({ input: input, field: field,
-        envelope: await encryptField(input.value, keyB64, kid, connectionId, field) });
+        envelope: await encryptField(val, keyB64, kid, connectionId, field) });
     }
     for (var j = 0; j < inputs.length; j++) {
       if (inputs[j].hasAttribute("name")) { inputs[j].removeAttribute("name"); }  // never post the plain text

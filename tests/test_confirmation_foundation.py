@@ -155,7 +155,8 @@ def test_review_route_rules(client, db, make_asset):
     stranger = _user(db, "stranger@example.test")
     member = _user(db, "teammate@example.test")
     _team(db, "Ops", member)
-    asset = make_asset(name="Ops server", owner_id=owner.id, owner_group="Ops")
+    asset = make_asset(name="Ops server", owner_group="Ops")
+    personal = make_asset(name="Owned server", owner_id=owner.id, owner_group="Ops")
 
     def sign_in(user):
         response = client.post(f"/test/sign-in/{user.id}")
@@ -164,6 +165,8 @@ def test_review_route_rules(client, db, make_asset):
     token = sign_in(stranger)
     assert client.post(f"/assets/{asset.id}/review", data={"csrf_token": token}).status_code == 403
     token = sign_in(member)
+    # #128: named person owner takes precedence over team owner.
+    assert client.post(f"/assets/{personal.id}/review", data={"csrf_token": token}).status_code == 403
     response = client.post(f"/assets/{asset.id}/review?next=/my-assets", data={"csrf_token": token})
     assert response.status_code == 303 and response.headers["location"] == "/my-assets"
     response = client.post(f"/assets/{asset.id}/review?next=https://evil.example", data={"csrf_token": token})
@@ -225,9 +228,12 @@ def test_my_assets_query_shape(db, make_asset, app):
 
 
 # ------------------------------------------------------------------ automatic confirmations
-def _seen(db, asset, kind="vcenter", days=1):
+def _seen(db, asset, kind="vcenter", days=1, activity_days=None):
+    act = days if activity_days is None else activity_days
     db.add(SourceRecord(source=kind, external_id=f"{kind}-{asset.id}", asset_id=asset.id,
-                        synced_at=NOW - timedelta(days=days), first_listed_at=NOW - timedelta(days=90)))
+                        synced_at=NOW - timedelta(days=days),
+                        last_seen=(NOW - timedelta(days=act)) if act is not None else None,
+                        first_listed_at=NOW - timedelta(days=90)))
     db.commit()
 
 

@@ -228,8 +228,8 @@ class IntuneConnector(Connector):
 
 
 def _map_device(row: dict) -> DiscoveredDevice:
-    serial = row.get("serialNumber")
-    if isinstance(serial, str) and serial.strip().lower() in constants.PLACEHOLDER_SERIALS:
+    serial = _text(row.get("serialNumber")) or None
+    if serial and serial.lower() in constants.PLACEHOLDER_SERIALS:
         serial = None
 
     macs: list[str] = []
@@ -238,8 +238,12 @@ def _map_device(row: dict) -> DiscoveredDevice:
         if mac and mac not in macs:
             macs.append(mac)
 
-    model = row.get("model")
-    os_name = row.get("operatingSystem")
+    manufacturer = _text(row.get("manufacturer")) or None
+    model = _text(row.get("model")) or None
+    os_name = _text(row.get("operatingSystem")) or None
+    os_version = _text(row.get("osVersion")) or None
+    if os_version == "0.0.0.0":
+        os_version = None
     extra = {
         "compliance_state": row.get("complianceState"),
         "is_encrypted": row.get("isEncrypted"),
@@ -247,22 +251,22 @@ def _map_device(row: dict) -> DiscoveredDevice:
         "owner_type": row.get("managedDeviceOwnerType"),
         "enrolled": row.get("enrolledDateTime"),
     }
-    if isinstance(os_name, str) and os_name.strip().lower() in MOBILE_OS:
+    if os_name and os_name.lower() in MOBILE_OS:
         extra["form"] = "mobile"
 
     return DiscoveredDevice(
         source="intune",
         external_id=row.get("id") or "",
-        hostname=row.get("deviceName"),
+        hostname=_text(row.get("deviceName")) or None,
         serial_number=serial,
         entra_device_id=clean_guid(row.get("azureADDeviceId")),
         mac_addresses=macs,
-        manufacturer=row.get("manufacturer"),
+        manufacturer=manufacturer,
         model=model,
         os_name=os_name,
-        os_version=row.get("osVersion"),
+        os_version=os_version,
         last_seen=parse_ts(row.get("lastSyncDateTime")),
-        assigned_user_email=row.get("userPrincipalName") or None,
-        is_virtual=bool(model) and "virtual" in str(model).lower(),
+        assigned_user_email=_text(row.get("userPrincipalName")) or None,
+        is_virtual=bool(model) and "virtual" in model.lower(),
         extra=extra,
     )

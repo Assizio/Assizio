@@ -630,9 +630,12 @@ def _save(request: Request, db: Session, user: User, kind: str, integration: Int
 
     for spec in cls.fields:
         if spec.secret and on_collector:
-            ignored_plain = ignored_plain or bool(str(form.get(spec.key, "")).strip())
+            posted_plain = str(form.get(spec.key, ""))
+            ignored_plain = ignored_plain or bool(posted_plain if spec.preserve_whitespace else posted_plain.strip())
             continue
-        raw = str(form.get(spec.key, "")).strip()
+        raw = str(form.get(spec.key, ""))
+        if not spec.preserve_whitespace:
+            raw = raw.strip()
         if spec.multiline:
             raw = raw.replace("\r\n", "\n").replace("\r", "\n")
         limit = spec.max_length or MAX_FIELD_LEN

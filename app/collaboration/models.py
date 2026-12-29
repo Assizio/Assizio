@@ -23,13 +23,13 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
-    JSON,
     Numeric,
     String,
     Text,
     UniqueConstraint,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -69,7 +69,7 @@ class SoftwareRequest(Base):
 
     # data (the DPIA screening questions from the Freshservice form; the full DPIA lives in the GRC tool)
     data_types_processed: Mapped[str | None] = mapped_column(String(300), default=None)
-    data_types_collected: Mapped[list | None] = mapped_column(JSON, default=None)
+    data_types_collected: Mapped[list | None] = mapped_column(JSONB, default=None)
     contains_personal_data: Mapped[str | None] = mapped_column(String(10), default=None)  # YES_NO_UNKNOWN
     data_storage: Mapped[str | None] = mapped_column(String(200), default=None)
     data_location: Mapped[str | None] = mapped_column(String(200), default=None)
@@ -343,7 +343,7 @@ class ServiceRequest(Base):
     sender_email: Mapped[str] = mapped_column(String(254), default="")
     template: Mapped[str] = mapped_column(String(100), default="")
     subject: Mapped[str] = mapped_column(String(200), default="")
-    recipients: Mapped[list] = mapped_column(JSON, default=list)
+    recipients: Mapped[list] = mapped_column(JSONB, default=list)
     per_record: Mapped[bool] = mapped_column(Boolean, default=False)
     ticket_reference: Mapped[str] = mapped_column(String(100), default="")
     sent_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
@@ -369,7 +369,7 @@ class ServiceRequestMail(Base):
     position: Mapped[int] = mapped_column(default=0)
     recipient: Mapped[str] = mapped_column(String(254), default="")
     subject: Mapped[str] = mapped_column(String(200), default="")
-    record_ids: Mapped[list] = mapped_column(JSON, default=list)
+    record_ids: Mapped[list] = mapped_column(JSONB, default=list)
     status: Mapped[str] = mapped_column(String(10), default="pending")
     error: Mapped[str] = mapped_column(String(300), default="")
     attempts: Mapped[int] = mapped_column(default=0)
@@ -475,8 +475,8 @@ class Suggestion(Base):
     subject_key: Mapped[str | None] = mapped_column(String(120), default=None)
     title: Mapped[str] = mapped_column(String(300), default="")
     rationale: Mapped[str] = mapped_column(Text, default="")
-    evidence_json: Mapped[dict | None] = mapped_column(JSON, default=None)
-    proposed_changes_json: Mapped[dict | None] = mapped_column(JSON, default=None)
+    evidence_json: Mapped[dict | None] = mapped_column(JSONB, default=None)
+    proposed_changes_json: Mapped[dict | None] = mapped_column(JSONB, default=None)
     confidence: Mapped[float | None] = mapped_column(Float, default=1.0)
     status: Mapped[str] = mapped_column(String(15), index=True, default="pending", server_default="pending")
     snoozed_until: Mapped[date | None] = mapped_column(Date, default=None)
@@ -501,7 +501,7 @@ class CaseEvent(Base):
     state: Mapped[str] = mapped_column(Text)
     reason: Mapped[str] = mapped_column(Text)
     owner_id: Mapped[int | None]
-    ticket: Mapped[dict | None] = mapped_column(JSON)
+    ticket: Mapped[dict | None] = mapped_column(JSONB)
 
 
 class RelationshipDecision(Base):
@@ -521,11 +521,11 @@ class RelationshipDecision(Base):
     at: Mapped[datetime] = mapped_column(default=utcnow)
     state: Mapped[str] = mapped_column(Text)
     action: Mapped[str] = mapped_column(Text)
-    evidence_ids: Mapped[list] = mapped_column(JSON)
+    evidence_ids: Mapped[list] = mapped_column(JSONB)
     threshold: Mapped[int]
     window_days: Mapped[int]
     reset_id: Mapped[str | None] = mapped_column(Text)
-    snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
+    snapshot: Mapped[dict] = mapped_column(JSONB, default=dict)
 
 
 class FreshserviceReference(Base):
@@ -542,5 +542,5 @@ class FreshserviceReference(Base):
     kind: Mapped[str] = mapped_column(Text)
     external_id: Mapped[str] = mapped_column(Text)
     local_id: Mapped[int]
-    detail: Mapped[dict] = mapped_column(JSON)
+    detail: Mapped[dict] = mapped_column(JSONB)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)

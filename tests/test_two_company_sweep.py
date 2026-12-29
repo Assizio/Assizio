@@ -250,6 +250,7 @@ def test_import_only_matches_people_in_the_directory_company(app, db, settings, 
     a = companies.first_company(db)
     b = paid_rows.create_company(db, "Second", "tests")
     own = _person(db, "linked@example.test", "viewer", a, "Account A")
+    own.entra_tenant_id, own.entra_object_id = TENANT, OID[0]
     hidden = _person(db, "byemail@example.test", "viewer", b, "Account B")
     # A reassigned tenant may still have sign-in and manual links to the old company.
     moved = _person(db, "moved@example.test", "viewer", b, "Moved")
@@ -407,7 +408,7 @@ def test_owner_confirmations(db, world, run_jobs, make_asset):
     local = _connection(db, "intune", company=world["a"])
     for asset, source in ((own, local), (misplaced, world["connection"])):
         db.add(SourceRecord(asset_id=asset.id, source="intune", integration_id=source.id,
-                            external_id=str(asset.id), synced_at=utcnow()))
+                            external_id=str(asset.id), synced_at=utcnow(), last_seen=utcnow()))
     assert not confirmations.save(db, {"default_months": "12", "sightings_count": "on"}, "test")
     _queue(db, run_jobs, "cli", argv=["owner-confirmations"])
     confirmed = {r.asset_id for r in db.query(AssetConfirmation)}

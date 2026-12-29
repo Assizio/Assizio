@@ -17,12 +17,12 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
-    JSON,
     String,
     UniqueConstraint,
     false,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -66,11 +66,11 @@ class CoverageAlert(Base):
     name: Mapped[str] = mapped_column(String(100))
     name_key: Mapped[str] = mapped_column(String(100), unique=True)  # lower(trim(name))
     enabled: Mapped[bool] = mapped_column(Boolean, default=False)
-    pairs: Mapped[list] = mapped_column(JSON, default=list)          # "seen:missing" values
+    pairs: Mapped[list] = mapped_column(JSONB, default=list)          # "seen:missing" values
     asset_filter: Mapped[str] = mapped_column(String(1000), default="")
     grace_days: Mapped[int] = mapped_column(Integer, default=7)
-    recipients: Mapped[list] = mapped_column(JSON, default=list)
-    last_run: Mapped[dict | None] = mapped_column(JSON, default=None)
+    recipients: Mapped[list] = mapped_column(JSONB, default=list)
+    last_run: Mapped[dict | None] = mapped_column(JSONB, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     created_by: Mapped[str] = mapped_column(String(254))
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
@@ -175,15 +175,15 @@ class AlertList(Base):
     name: Mapped[str] = mapped_column(String(100))
     name_key: Mapped[str] = mapped_column(String(100), unique=True)  # lower(trim(name))
     enabled: Mapped[bool] = mapped_column(Boolean, default=False)
-    kinds: Mapped[dict] = mapped_column(JSON, default=dict)
+    kinds: Mapped[dict] = mapped_column(JSONB, default=dict)
     asset_filter: Mapped[str] = mapped_column(String(1000), default="")
     frequency: Mapped[str] = mapped_column(String(10), default="weekly")
     weekday: Mapped[int | None] = mapped_column(Integer, default=None)    # 0 Monday to 6 Sunday
     month_day: Mapped[int | None] = mapped_column(Integer, default=None)  # 1 to 28
-    recipients: Mapped[list] = mapped_column(JSON, default=list)
+    recipients: Mapped[list] = mapped_column(JSONB, default=list)
     send_to_owners: Mapped[bool] = mapped_column(Boolean, default=False)
     schedule_done_on: Mapped[date | None] = mapped_column(Date, default=None)
-    last_run: Mapped[dict | None] = mapped_column(JSON, default=None)
+    last_run: Mapped[dict | None] = mapped_column(JSONB, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     created_by: Mapped[str] = mapped_column(String(254))
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
@@ -218,7 +218,7 @@ class Report(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(200))
     record_type: Mapped[str] = mapped_column(String(20))
-    definition: Mapped[dict | None] = mapped_column(JSON, default=None)
+    definition: Mapped[dict | None] = mapped_column(JSONB, default=None)
     shared: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, default=None)
     template_key: Mapped[str | None] = mapped_column(String(60), unique=True, default=None)
@@ -276,6 +276,6 @@ class Dashboard(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True, default=None)
-    tiles: Mapped[list | None] = mapped_column(JSON, default=None)
+    tiles: Mapped[list | None] = mapped_column(JSONB, default=None)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_by: Mapped[str] = mapped_column(String(254), default="", server_default="")

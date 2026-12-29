@@ -83,7 +83,7 @@ def own_items_clause(user_id: int, *, checkouts=True):
     checked_out = select(AssetCheckout.asset_id).where(AssetCheckout.user_id == user_id,
                                                        AssetCheckout.returned_at.is_(None))
     in_name = or_(Asset.assigned_user_id == user_id, Asset.custodian_id == user_id, Asset.owner_id == user_id,
-                  func.lower(func.btrim(Asset.owner_group)).in_(team_keys))
+                  and_(Asset.owner_id.is_(None), func.lower(func.btrim(Asset.owner_group)).in_(team_keys)))
     return or_(and_(Asset.lifecycle_stage.not_in(constants.INACTIVE_STAGES), in_name), Asset.id.in_(checked_out) if checkouts else false())
 
 

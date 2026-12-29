@@ -338,6 +338,13 @@ def _import_rows(db: Session, reader: csv.DictReader, actor: str, apply: bool, r
     if result.errors:
         return result
     users = {u.email.lower(): u for u in db.query(User).filter(func.lower(User.email).in_([p[0] for p in plans])).all()}
+    if actor_user is not None:
+        foreign = sorted({email for email, _n, _d, _t in plans
+                          if email in users and users[email].company_id != actor_user.company_id})
+        for email in foreign:
+            result.errors.append(f'"{email}" belongs to another company and cannot be imported here.')
+        if result.errors:
+            return result
     teams = {t.name_key: t for t in db.query(Team).filter(Team.name_key.in_([p[3].lower() for p in plans if p[3]])).all()}
     new_people, new_teams = set(), set()
     for email, name, department, team in plans:
@@ -367,23 +374,52 @@ def _import_rows(db: Session, reader: csv.DictReader, actor: str, apply: bool, r
     for email, name, department, team_name in plans:
         user = users.get(email)
         if user is None:
-            user = User(email=email, display_name=name or email.split("@")[0], role=constants.DEFAULT_NEW_ROLE, password_hash=None,
-                        department=department or None, is_active=True)
+            candidate = User(email=email, display_name=name or email.split("@")[0], role=constants.DEFAULT_NEW_ROLE,
+                             password_hash=None, department=department or None, is_active=True)
             if actor_user is not None:  # #851: new people join the company of the person importing them
-                user.company_id = actor_user.company_id
-            db.add(user)
-            db.flush()
-            users[email] = user
-            audit.record(db, actor, "create", "user", user.id, f"Added {email} from a CSV import (staff)",
-                         {"email": [None, email]})
+                candidate.company_id = actor_user.company_id
+            try:
+                with db.begin_nested():  # #121: concurrent creation of the same email never aborts the import
+                    db.add(candidate)
+                    db.flush()
+                user = candidate
+                users[email] = user
+                audit.record(db, actor, "create", "user", user.id, f"Added {email} from a CSV import (staff)",
+                             {"email": [None, email]})
+            except IntegrityError:
+                existing_user = (
+                    db.query(User)
+                    .filter(func.lower(User.email) == email)
+                    .order_by(User.id)
+                    .first()
+                )
+                if existing_user is None:
+                    raise
+                result.people_created = max(0, result.people_created - 1)
+                if actor_user is not None and existing_user.company_id != actor_user.company_id:
+                    result.errors.append(f'"{email}" belongs to another company and cannot be imported here.')
+                    continue
+                user = existing_user
+                users[email] = user
         if team_name:
-            team_row = teams.get(team_name.lower())
+            team_key = team_name.lower()
+            team_row = teams.get(team_key)
             if team_row is None:
-                team_row = Team(name=team_name, name_key=team_name.lower(), source="csv")
-                db.add(team_row)
-                db.flush()
-                teams[team_row.name_key] = team_row
-                audit.record(db, actor, "create", "team", team_row.id, f"Created team {team_name} from a CSV import")
+                candidate_team = Team(name=team_name, name_key=team_key, source="csv")
+                try:
+                    with db.begin_nested():  # #121: concurrent creation of the same team never aborts the import
+                        db.add(candidate_team)
+                        db.flush()
+                    team_row = candidate_team
+                    teams[team_row.name_key] = team_row
+                    audit.record(db, actor, "create", "team", team_row.id, f"Created team {team_name} from a CSV import")
+                except IntegrityError:
+                    existing_team = db.query(Team).filter(Team.name_key == team_key).one_or_none()
+                    if existing_team is None:
+                        raise
+                    team_row = existing_team
+                    teams[team_row.name_key] = team_row
+                    result.teams_created = max(0, result.teams_created - 1)
             if add_member(db, team_row, user, actor, source="csv", actor_user=actor_user):
                 result.members_added += 1
     db.flush()
@@ -632,6 +668,9 @@ def _import_tenant(db: Session, encryption_key: str, actor: str, client_factory:
     db.flush()
     existing = db.query(TeamMember).filter(TeamMember.user_id.in_(read_users)).all() if read_users else []
     have = {(m.team_id, m.user_id) for m in existing}
+    team_by_id = {t.id: t for t in teams.values()}
+    user_by_id = ({u.id: u for u in db.query(User).filter(User.id.in_(read_users)).all()}
+                  if read_users else {})
     for member in existing:
         if member.source == "entra" and (member.team_id, member.user_id) not in wanted:
             carried = limit_tag_names(db, member.team_id)
@@ -639,6 +678,14 @@ def _import_tenant(db: Session, encryption_key: str, actor: str, client_factory:
                 audit.record(db, actor, "update", "team", member.team_id,
                              f"Removed user {member.user_id} from a team that limits access to "
                              f"{', '.join(carried)} (Entra department change)")
+            person = user_by_id.get(member.user_id)
+            team_obj = team_by_id.get(member.team_id)
+            email_label = person.email if person else str(member.user_id)
+            team_label = team_obj.name if team_obj else str(member.team_id)
+            # #121: audit every removed Entra team membership per person.
+            audit.record(db, actor, "update", "user", member.user_id,
+                         f"Removed {email_label} from team {team_label} (Entra department change)",
+                         {"team": [team_label, None]})
             db.delete(member)
             result.members_removed += 1
     for team_id, user_id in wanted - have:

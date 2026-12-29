@@ -19,7 +19,6 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
-    JSON,
     Numeric,
     String,
     Text,
@@ -28,6 +27,7 @@ from sqlalchemy import (
     inspect,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, object_session, relationship
 
 from app import constants
@@ -69,7 +69,7 @@ class Supplier(Base):
     criticality: Mapped[int | None] = mapped_column(Integer, default=None)  # 1..4, RATING_LABELS
     processes_personal_data: Mapped[bool] = mapped_column(Boolean, default=False)
     dpa_in_place: Mapped[bool] = mapped_column(Boolean, default=False)  # data processing agreement signed
-    certifications: Mapped[list | None] = mapped_column(JSON, default=None)  # e.g. ["ISO 27001", "SOC 2 Type II"]
+    certifications: Mapped[list | None] = mapped_column(JSONB, default=None)  # e.g. ["ISO 27001", "SOC 2 Type II"]
     review_outcome: Mapped[str | None] = mapped_column(String(30), default=None)  # SUPPLIER_REVIEW_OUTCOMES
     last_review_date: Mapped[date | None] = mapped_column(Date, default=None)
     next_review_date: Mapped[date | None] = mapped_column(Date, index=True, default=None)
@@ -102,8 +102,8 @@ class PortfolioRevision(Base):
     profile: Mapped[str] = mapped_column(Text)
     mode: Mapped[str] = mapped_column(Text)
     outcome: Mapped[str | None] = mapped_column(Text)
-    products: Mapped[list] = mapped_column(JSON)
-    product_labels: Mapped[dict | None] = mapped_column(JSON, default=None)
+    products: Mapped[list] = mapped_column(JSONB)
+    product_labels: Mapped[dict | None] = mapped_column(JSONB, default=None)
     reason: Mapped[str] = mapped_column(Text)
     conditions: Mapped[str | None] = mapped_column(Text)
     owner: Mapped[str | None] = mapped_column(Text)
@@ -118,10 +118,16 @@ class Asset(Base):
         CheckConstraint("sanitisation_level IS NULL OR sanitisation_level IN ('clear', 'purge', 'destroy')",
                         name="ck_assets_sanitisation_level"),
         Index("ix_assets_category_stage", "category", "lifecycle_stage"),
+        Index("ix_assets_company_id_id", "company_id", "id"),
         Index("ix_assets_serial", "serial_number"),
         Index("ix_assets_hostname", "hostname"),
         # How an asset finds its team (app/register/services/teams.py, confirmations.py): 2.12.0, migration 0015.
         Index("ix_assets_owner_group_key", text("lower(btrim(owner_group))")),
+        Index("ix_assets_attributes_gin", "attributes", postgresql_using="gin",
+              postgresql_ops={"attributes": "jsonb_path_ops"}),
+        Index("ix_assets_tags_gin", "tags", postgresql_using="gin"),
+        Index("ix_assets_mac_addresses_gin", "mac_addresses", postgresql_using="gin"),
+        Index("ix_assets_ip_addresses_gin", "ip_addresses", postgresql_using="gin"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -191,15 +197,15 @@ class Asset(Base):
     serial_number: Mapped[str | None] = mapped_column(String(120), default=None)
     hostname: Mapped[str | None] = mapped_column(String(255), default=None)
     entra_device_id: Mapped[str | None] = mapped_column(String(64), index=True, default=None)
-    mac_addresses: Mapped[list | None] = mapped_column(JSON, default=None)
-    ip_addresses: Mapped[list | None] = mapped_column(JSON, default=None)
+    mac_addresses: Mapped[list | None] = mapped_column(JSONB, default=None)
+    ip_addresses: Mapped[list | None] = mapped_column(JSONB, default=None)
     manufacturer: Mapped[str | None] = mapped_column(String(200), default=None)
     model: Mapped[str | None] = mapped_column(String(200), default=None)
     os_name: Mapped[str | None] = mapped_column(String(200), default=None)
     os_version: Mapped[str | None] = mapped_column(String(100), default=None)
 
-    attributes: Mapped[dict | None] = mapped_column(JSON, default=None)  # category-specific extras
-    tags: Mapped[list | None] = mapped_column(JSON, default=None)
+    attributes: Mapped[dict | None] = mapped_column(JSONB, default=None)  # category-specific extras
+    tags: Mapped[list | None] = mapped_column(JSONB, default=None)
     notes: Mapped[str | None] = mapped_column(Text, default=None)
 
     # --- provenance ---
@@ -267,6 +273,11 @@ class EntityLink(Base):
                          "origin", name="uq_entity_links_edge"),
         Index("ix_entity_links_company_source_status", "company_id", "source_type", "source_id", "status"),
         Index("ix_entity_links_company_target_status", "company_id", "target_type", "target_id", "status"),
+        Index("ix_entity_links_company_status_id", "company_id", "status", "id"),
+        Index("ix_entity_links_observed", "company_id",
+              postgresql_where=text("status = 'active' AND origin LIKE 'observed:%'")),
+        Index("ix_entity_links_metadata_gin", "metadata_json", postgresql_using="gin",
+              postgresql_ops={"metadata_json": "jsonb_path_ops"}),
         CheckConstraint(f"source_type IN ({_sql_in(constants.ENTITY_TYPES)})", name="ck_entity_links_source_type"),
         CheckConstraint(f"target_type IN ({_sql_in(constants.ENTITY_TYPES)})", name="ck_entity_links_target_type"),
         CheckConstraint(f"relationship_type IN ({_sql_in(constants.EDGE_RELATIONSHIPS)})",
@@ -287,7 +298,7 @@ class EntityLink(Base):
     relationship_type: Mapped[str] = mapped_column(String(30))
     origin: Mapped[str] = mapped_column(String(60), index=True, default="manual", server_default="manual")
     confidence: Mapped[float] = mapped_column(Float, default=1.0, server_default=text("1.0"))
-    metadata_json: Mapped[dict | None] = mapped_column(JSON, default=None)
+    metadata_json: Mapped[dict | None] = mapped_column(JSONB, default=None)
     first_seen_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow,
                                                     server_default=text("timezone('utc', now())"))
     last_seen_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow,
@@ -572,10 +583,10 @@ class Category(Base):
     key: Mapped[str] = mapped_column(String(30), primary_key=True)
     label: Mapped[str] = mapped_column(String(100))
     tag_prefix: Mapped[str] = mapped_column(String(10), unique=True)
-    subtypes: Mapped[list] = mapped_column(JSON, default=list)
-    hidden_fields: Mapped[list] = mapped_column(JSON, default=list)
-    field_labels: Mapped[dict] = mapped_column(JSON, default=dict)
-    detail_fields: Mapped[list] = mapped_column(JSON, default=list)
+    subtypes: Mapped[list] = mapped_column(JSONB, default=list)
+    hidden_fields: Mapped[list] = mapped_column(JSONB, default=list)
+    field_labels: Mapped[dict] = mapped_column(JSONB, default=dict)
+    detail_fields: Mapped[list] = mapped_column(JSONB, default=list)
     built_in: Mapped[bool] = mapped_column(Boolean, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     rank: Mapped[int] = mapped_column(Integer, default=0)
@@ -601,10 +612,10 @@ class CustomField(Base):
     key: Mapped[str] = mapped_column(String(40), primary_key=True)
     label: Mapped[str] = mapped_column(String(100))
     type: Mapped[str] = mapped_column(String(20))
-    categories: Mapped[list] = mapped_column(JSON, default=list)
+    categories: Mapped[list] = mapped_column(JSONB, default=list)
     required: Mapped[bool] = mapped_column(Boolean, default=False)
     help_text: Mapped[str] = mapped_column(String(300), default="")
-    choices: Mapped[list] = mapped_column(JSON, default=list)
+    choices: Mapped[list] = mapped_column(JSONB, default=list)
     rank: Mapped[int] = mapped_column(Integer, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
@@ -742,6 +753,7 @@ class AssetTag(Base):
         Index("uq_asset_tags_hand", "asset_id", "tag_id", unique=True, postgresql_where=text("rule_id IS NULL")),
         Index("uq_asset_tags_rule", "asset_id", "tag_id", "rule_id", unique=True,
               postgresql_where=text("rule_id IS NOT NULL")),
+        Index("ix_asset_tags_tag_asset", "tag_id", "asset_id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -781,7 +793,7 @@ class LabelPreference(Base):
 
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     preset: Mapped[str] = mapped_column(String(30))
-    fields: Mapped[list] = mapped_column(JSON, default=list)
+    fields: Mapped[list] = mapped_column(JSONB, default=list)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
@@ -867,7 +879,7 @@ class WarrantyLookup(Base):
     checked_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     warranty_start: Mapped[date | None] = mapped_column(Date, default=None)
     warranty_end: Mapped[date | None] = mapped_column(Date, default=None)
-    cover: Mapped[list] = mapped_column(JSON, default=list)   # [{"name", "type", "start", "end"}], at most 20
+    cover: Mapped[list] = mapped_column(JSONB, default=list)   # [{"name", "type", "start", "end"}], at most 20
     applied: Mapped[bool] = mapped_column(Boolean, default=False)  # the dates were written to the asset
     note: Mapped[str] = mapped_column(String(300), default="")
 

@@ -17,7 +17,6 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
-    JSON,
     SmallInteger,
     String,
     Text,
@@ -27,6 +26,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -48,7 +48,7 @@ class Integration(Base):
     name_key: Mapped[str] = mapped_column(String(100), unique=True)  # lower(trim(name))
     company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="RESTRICT"), index=True)
     enabled: Mapped[bool] = mapped_column(Boolean, default=False)
-    settings: Mapped[dict | None] = mapped_column(JSON, default=None)  # non-secret: tenant id, base URL, client id ...
+    settings: Mapped[dict | None] = mapped_column(JSONB, default=None)  # non-secret: tenant id, base URL, client id ...
     secrets_encrypted: Mapped[str | None] = mapped_column(Text, default=None)  # Fernet token of a JSON object
     last_run_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     last_status: Mapped[str | None] = mapped_column(String(20), default=None)  # ok / error / running
@@ -89,6 +89,8 @@ class SourceRecord(Base):
         # "Which tools see each asset" (2.7.0, migration 0010): the seen/not-seen filters are
         # EXISTS lookups on (asset, source, last listed), one index probe per asset.
         Index("ix_source_records_asset_source_synced", "asset_id", "source", "synced_at"),
+        Index("ix_source_records_payload_gin", "payload", postgresql_using="gin",
+              postgresql_ops={"payload": "jsonb_path_ops"}),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -98,7 +100,7 @@ class SourceRecord(Base):
                                                        index=True, default=None)
     external_id: Mapped[str] = mapped_column(String(200))
     asset_id: Mapped[int | None] = mapped_column(ForeignKey("assets.id", ondelete="CASCADE"), index=True, default=None)
-    payload: Mapped[dict | None] = mapped_column(JSON, default=None)  # normalised fields, not secrets
+    payload: Mapped[dict | None] = mapped_column(JSONB, default=None)  # normalised fields, not secrets
     last_seen: Mapped[datetime | None] = mapped_column(DateTime, default=None)  # the tool's own last-activity date
     synced_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)  # when a successful sync last listed it
     # The tool lists it but reports it retired, terminated or inactive (2.7.0, migration 0010;
@@ -182,8 +184,8 @@ class DeviceSoftwarePosture(Base):
     installed_app_count: Mapped[int | None] = mapped_column(Integer, default=None)
     eos_software_count: Mapped[int | None] = mapped_column(Integer, default=None)
     unapproved_software_count: Mapped[int | None] = mapped_column(Integer, default=None)
-    top_risky_software: Mapped[list | None] = mapped_column(JSON, default=None)  # <= 10 {name, version, reason, source}
-    source_links: Mapped[dict | None] = mapped_column(JSON, default=None)  # {tool kind: https link}
+    top_risky_software: Mapped[list | None] = mapped_column(JSONB, default=None)  # <= 10 {name, version, reason, source}
+    source_links: Mapped[dict | None] = mapped_column(JSONB, default=None)  # {tool kind: https link}
     sync_status: Mapped[str] = mapped_column(String(20), default="active", server_default="active")
     last_synced_at: Mapped[datetime] = mapped_column(DateTime)
 
@@ -315,7 +317,7 @@ class CollectorUploadPage(Base):
     page_no: Mapped[int] = mapped_column(Integer)
     kind: Mapped[str] = mapped_column(String(20))  # devices / software
     sha256: Mapped[str] = mapped_column(String(64))
-    items: Mapped[list] = mapped_column(JSON)
+    items: Mapped[list] = mapped_column(JSONB)
 
 
 class ObservedConnection(Base):
@@ -349,7 +351,7 @@ class ObservedConnection(Base):
     origin: Mapped[str] = mapped_column(String(20))
     first_seen: Mapped[date] = mapped_column(Date)
     last_seen: Mapped[date] = mapped_column(Date, index=True)
-    seen_dates: Mapped[list | None] = mapped_column(JSON, default=None)  # ISO dates seen in the last 14 days
+    seen_dates: Mapped[list | None] = mapped_column(JSONB, default=None)  # ISO dates seen in the last 14 days
     days_seen: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     connection_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
@@ -398,7 +400,7 @@ class SoftwareActivity(Base):
     integration_id: Mapped[int | None] = mapped_column(ForeignKey("integrations.id", ondelete="SET NULL"))
     record_id: Mapped[str] = mapped_column(Text)
     delivery: Mapped[str] = mapped_column(Text)
-    metadata_fields: Mapped[dict] = mapped_column(JSON)
+    metadata_fields: Mapped[dict] = mapped_column(JSONB)
     imported_at: Mapped[datetime] = mapped_column(DateTime)
     audit_id: Mapped[int] = mapped_column(ForeignKey("audit_events.id", ondelete="RESTRICT"))
 
@@ -418,6 +420,10 @@ class SoftwareSnapshot(Base):
 class SoftwareObservation(Base):
     __tablename__ = "software_observations"
     __table_args__ = (Index("ix_software_observations_scope", "company_id", "integration_id", "device"),
+                      Index("ix_software_observations_open_title", "company_id", "title", "version",
+                            postgresql_where=text("closed_at IS NULL")),
+                      Index("ix_software_observations_closed_title", "company_id", "title", "version",
+                            postgresql_where=text("closed_at IS NOT NULL")),
                       Index("uq_software_observations_current", "integration_id", "fingerprint", unique=True,
                             postgresql_where=text("closed_at IS NULL")))
 
@@ -452,7 +458,7 @@ class SoftwareMapping(Base):
     actor: Mapped[str] = mapped_column(Text)
     changed_at: Mapped[datetime] = mapped_column(DateTime)
     previous: Mapped[str | None] = mapped_column(Text)
-    detail: Mapped[dict] = mapped_column(JSON)
+    detail: Mapped[dict] = mapped_column(JSONB)
 
 
 class SoftwareDecision(Base):
@@ -494,7 +500,7 @@ class RelationshipFeed(Base):
     last_good_at: Mapped[datetime | None] = mapped_column(DateTime)
     clean_from: Mapped[date | None] = mapped_column(Date)
     changed_at: Mapped[datetime] = mapped_column(DateTime)
-    policy: Mapped[dict] = mapped_column(JSON)
+    policy: Mapped[dict] = mapped_column(JSONB)
 
 
 class RelationshipRun(Base):
@@ -557,10 +563,10 @@ class RelationshipReset(Base):
     actor_id: Mapped[int] = mapped_column(Integer)
     at: Mapped[datetime] = mapped_column(DateTime)
     reason: Mapped[str] = mapped_column(Text)
-    selection: Mapped[dict] = mapped_column(JSON)
+    selection: Mapped[dict] = mapped_column(JSONB)
     revision: Mapped[str] = mapped_column(Text)
-    counts: Mapped[dict] = mapped_column(JSON)
-    changes: Mapped[dict] = mapped_column(JSON)
+    counts: Mapped[dict] = mapped_column(JSONB)
+    changes: Mapped[dict] = mapped_column(JSONB)
     undo_until: Mapped[datetime] = mapped_column(DateTime)
     undone_at: Mapped[datetime | None] = mapped_column(DateTime)
 

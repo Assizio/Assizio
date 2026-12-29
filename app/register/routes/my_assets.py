@@ -54,7 +54,7 @@ def my_assets_page(request: Request, db: Session = Depends(get_db),
                   last="Last confirmed", since="Since", acceptance="Acceptance", role="Your role")
     priority = case((or_(Asset.next_review.is_(None), Asset.next_review <= today_utc()), 0), else_=1)
     context = queue(db, user, request, "my_assets", query, fields, labels, [Asset.asset_tag, Asset.name, Asset.model],
-                    (priority, Asset.next_review, Asset.asset_tag, Asset.id))
+                    (priority, Asset.next_review.asc().nullslast(), Asset.asset_tag, Asset.id))
     ids = [row.id for row in context.pop("rows")]
     controls = context["controls"]
     subset = bool(controls["expr"] or controls["q"] or context["queue_prev"] or context["queue_next"])

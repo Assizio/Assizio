@@ -1,5 +1,5 @@
 {
-  "taken_on": "2026-12-16",
+  "taken_on": "2026-12-29",
   "phases": [
     {
       "number": 1,
@@ -7,7 +7,7 @@
       "items": [
         {
           "title": "Your own register, hosted in the UK",
-          "status": "Next",
+          "status": "Planned",
           "wording": [
             "Each organisation gets its own copy of Assizio with its own database, hosted in the UK and run by us. Your data is kept apart from every other customer's, and there is nothing for you to install or patch."
           ]
@@ -20,7 +20,7 @@
       "items": [
         {
           "title": "Software inventory by computer",
-          "status": "Next",
+          "status": "Planned",
           "wording": [
             "See which applications each inventory tool reports on your computers. Open a product to check its approval, versions and affected devices, then follow the link to its source."
           ]
@@ -53,17 +53,17 @@
       "name": "Working with your team and service desk",
       "items": [
         {
-          "title": "Take direct action from the register",
-          "status": "Next",
-          "wording": [
-            "Act on an investigation without jumping between portals. Isolate a device, disable a leaver account, revoke active sessions or reclaim an unused licence straight from Assizio, with a clear preview, human confirmation and a full audit trail every time."
-          ]
-        },
-        {
           "title": "Freshservice link",
           "status": "Planned",
           "wording": [
             "Contracts already come from Freshservice, read-only, and stay managed there. Later, your assets will be copied into Freshservice so agents can link tickets to them, and decided software requests will show in the register, read-only, without being typed in again."
+          ]
+        },
+        {
+          "title": "Take direct action from the register",
+          "status": "Planned",
+          "wording": [
+            "Act on an investigation without jumping between portals. Isolate a device, disable a leaver account, revoke active sessions or reclaim an unused licence straight from Assizio, with a clear preview, human confirmation and a full audit trail every time."
           ]
         },
         {
@@ -101,7 +101,7 @@
       "items": [
         {
           "title": "Deeper queries across every connected tool",
-          "status": "Next",
+          "status": "Planned",
           "wording": [
             "Build rich, nested queries across assets, people, software, services and any raw field returned by your connected tools. Save a query once and reuse it everywhere, from lists and dashboards to alerts and workflows."
           ]

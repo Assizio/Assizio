@@ -289,6 +289,53 @@ def seen_kinds(sightings: Mapping[str, Sighting]) -> list[str]:
     return [k for k in constants.CONNECTOR_KINDS if k in sightings and sightings[k].seen]
 
 
+def active_kinds_for_assets(db: Session, asset_ids: Iterable[int], now: datetime | None = None) -> dict[int, list[str]]:
+    """Per asset id: connector kinds (in constants.CONNECTOR_KINDS order) that have a single live, same-company
+    device record with both a recent sync (synced_at) AND recent device activity (last_seen) within that tool's
+    window (#127). Used by automatic owner confirmations so a stolen or offline device that a tool merely keeps
+    listing is not confirmed."""
+    ids = sorted({int(i) for i in asset_ids})
+    if not ids:
+        return {}
+    now = now or utcnow()
+    by_company: dict[int, list[int]] = {}
+    for asset_id, company_id in db.query(Asset.id, Asset.company_id).filter(Asset.id.in_(ids)).all():
+        by_company.setdefault(company_id, []).append(asset_id)
+    found: dict[int, set[str]] = {}
+    for company_id, comp_ids in by_company.items():
+        days = periods(db, company_id)
+        kind_clauses = [
+            and_(
+                SourceRecord.source == kind,
+                SourceRecord.synced_at >= cutoff(days[kind], now),
+                SourceRecord.last_seen.is_not(None),
+                SourceRecord.last_seen >= cutoff(days[kind], now),
+            )
+            for kind in constants.CONNECTOR_KINDS
+        ]
+        rows = (
+            db.query(SourceRecord.asset_id, SourceRecord.source)
+            .distinct()
+            .join(Asset, Asset.id == SourceRecord.asset_id)
+            .filter(
+                SourceRecord.asset_id.in_(comp_ids),
+                Asset.company_id == company_id,
+                SourceRecord.retired_in_source.is_(False),
+                same_company(Asset.company_id),
+                device_record(),
+                or_(*kind_clauses),
+            )
+            .all()
+        )
+        for asset_id, kind in rows:
+            if asset_id is not None:
+                found.setdefault(asset_id, set()).add(kind)
+    return {
+        asset_id: [k for k in constants.CONNECTOR_KINDS if k in kinds]
+        for asset_id, kinds in found.items()
+    }
+
+
 @dataclass(frozen=True)
 class ToolRow:
     """One line of the asset page's \"Seen by\" table."""

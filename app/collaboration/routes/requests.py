@@ -93,7 +93,7 @@ def list_requests(
     application_type = (flt.selected("application_type") or ("",))[0]
     query = request_filters.apply(db.query(SoftwareRequest), flt)
     query = register_lists.apply(db, scope, "requests", request.query_params, query)
-    query = query.order_by(SoftwareRequest.decision_date.desc(), SoftwareRequest.id.desc())
+    query = query.order_by(SoftwareRequest.decision_date.desc().nullslast(), SoftwareRequest.id.desc())
 
     total = query.count()
     pages = max(1, ceil(total / PER_PAGE))

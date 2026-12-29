@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Literal
 
-from sqlalchemy import and_, func, select, update
-from sqlalchemy.dialects.postgresql import array
+from sqlalchemy import Integer, and_, any_, func, literal, select, update
+from sqlalchemy.dialects.postgresql import ARRAY, array
 
 from app.connectors.services.software_inventory import digest, import_state
 from app.models import (Asset, Company, Integration, SoftwareDecision, SoftwareMapping, SoftwareObservation,
@@ -39,21 +39,34 @@ class Scope:
 def membership(db, scope: Scope):
     """Filter before counting, projecting or searching. Never infer access from missing limits."""
     obs = SoftwareObservation
-    query = (select(obs, Asset.id)
-             .join(Integration, and_(Integration.id == obs.integration_id, Integration.company_id == obs.company_id))
-             .outerjoin(SourceRecord, and_(SourceRecord.integration_id == obs.integration_id,
-                                           SourceRecord.external_id == obs.device))
-             .outerjoin(Asset, and_(Asset.id == SourceRecord.asset_id, Asset.company_id == obs.company_id)))
+    installed = access.current(db)
+    need_unmatched = (scope.allowed() and scope.unrestricted and scope.reconcile is True
+                      and scope.identity == "person" and installed is None)
+    if need_unmatched:
+        query = (select(obs, Asset.id)
+                 .join(Integration, and_(Integration.id == obs.integration_id, Integration.company_id == obs.company_id))
+                 .outerjoin(SourceRecord, and_(SourceRecord.integration_id == obs.integration_id,
+                                               SourceRecord.external_id == obs.device))
+                 .outerjoin(Asset, and_(Asset.id == SourceRecord.asset_id, Asset.company_id == obs.company_id)))
+    else:
+        query = (select(obs, Asset.id)
+                 .join(Integration, and_(Integration.id == obs.integration_id, Integration.company_id == obs.company_id))
+                 .join(SourceRecord, and_(SourceRecord.integration_id == obs.integration_id,
+                                          SourceRecord.external_id == obs.device))
+                 .join(Asset, and_(Asset.id == SourceRecord.asset_id, Asset.company_id == obs.company_id)))
     if not scope.allowed():
         return query.where(False)
     query = query.where(obs.company_id == scope.company, obs.closed_at.is_(None))
-    installed = access.current(db)
     if installed is not None:
-        query = query.where(access.asset_clause(installed))
+        # Session loader criteria (access.py) already enforce ``installed`` on Asset and SourceRecord.
+        # Only add a second semi-join when ``scope.tags`` narrows beyond ``installed``.
+        if not scope.unrestricted and not installed.issubset(scope.tags):
+            query = query.where(access.asset_clause(scope.tags))
+        return query
     if not scope.unrestricted:
         return query.where(access.asset_clause(scope.tags))
-    if scope.reconcile is not True or scope.identity != "person" or installed is not None:
-        return query.where(Asset.id.is_not(None))
+    if not need_unmatched:
+        return query
     return query.where((Asset.id.is_not(None)) | (SourceRecord.asset_id.is_(None)))
 
 
@@ -106,7 +119,7 @@ def _rules(db, company):
         select(SoftwareMapping).where(SoftwareMapping.company_id == company).order_by(SoftwareMapping.id))}
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Evidence:
     observation: SoftwareObservation
     asset_id: int | None
@@ -137,10 +150,17 @@ def _resolver(db, scope):
     rules = _rules(db, scope.company)
     decisions = {d.product: d.decision for d in db.scalars(select(SoftwareDecision).where(
         SoftwareDecision.company_id == scope.company, SoftwareDecision.needs_review.is_(False)))}
+    cache: dict[tuple, tuple[str, str, str | None]] = {}
 
     def resolve(obs):
+        sig = (obs.integration_id, obs.application_id, obs.publisher, obs.title, obs.edition, obs.platform)
+        hit = cache.get(sig)
+        if hit is not None:
+            return hit
         product, match = _resolve(obs, rules)
-        return product, match, decisions.get(product) if match != "unknown" else None
+        res = (product, match, decisions.get(product) if match != "unknown" else None)
+        cache[sig] = res
+        return res
     return resolve
 
 
@@ -157,12 +177,14 @@ def evidence(db, scope, *, titles=None):
         yield Evidence(obs, asset_id, *resolve(obs))
 
 
-def grouped(db, scope, *, by=(), observed=False, installations=True):
+def grouped(db, scope, *, by=(), observed=False, installations=True, allowed_ids=None):
     """``evidence`` aggregated in SQL over the same membership, in the order each group was first recorded.
 
     ``by`` names further observation columns to group by. Without ``installations`` each group carries one example
     device, which is enough to name a product."""
     if not scope.allowed():
+        return []
+    if allowed_ids is not None and not allowed_ids:
         return []
     obs = SoftwareObservation
     columns = [getattr(obs, name) for name in (*IDENTITY, *by)]
@@ -170,8 +192,10 @@ def grouped(db, scope, *, by=(), observed=False, installations=True):
     if observed:
         values.append(func.array_agg(obs.observed_at))
     # A reconciliation read also has unmatched rows. They never form a product, so leave them out of the arrays.
-    query = (membership(db, scope).where(Asset.id.is_not(None)).with_only_columns(*columns, *values)
-             .group_by(*columns).order_by(func.min(obs.id)))
+    query = membership(db, scope).where(Asset.id.is_not(None))
+    if allowed_ids is not None:
+        query = query.where(Asset.id == any_(literal(sorted(allowed_ids), ARRAY(Integer))))
+    query = query.with_only_columns(*columns, *values).group_by(*columns).order_by(func.min(obs.id))
     resolve = _resolver(db, scope)
     return [Group(row, row[len(columns)], row[len(columns) + 1] if observed else None, *resolve(row))
             for row in db.execute(query)]

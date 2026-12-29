@@ -79,6 +79,43 @@ def test_intune_device_mapping(httpx_mock):
     assert d2.serial_number == "SN-99"
 
 
+def test_intune_pending_enrollment_sentinels_become_none(httpx_mock):
+    """#536: Pending Windows Intune enrolments emit 0001-01-01, 0.0.0.0, all-zero GUID and empty strings."""
+    add_token(httpx_mock)
+    httpx_mock.add_response(
+        method="GET",
+        url=intune.MANAGED_DEVICES_URL,
+        json={
+            "value": [
+                intune_device(
+                    id="md-pending",
+                    deviceName="ross_Windows_12/29/2026_10:37 AM",
+                    serialNumber="",
+                    azureADDeviceId="00000000-0000-0000-0000-000000000000",
+                    operatingSystem="",
+                    osVersion="0.0.0.0",
+                    manufacturer="",
+                    model="",
+                    wiFiMacAddress="",
+                    ethernetMacAddress=None,
+                    lastSyncDateTime="0001-01-01T00:00:00Z",
+                )
+            ]
+        },
+    )
+    (device,) = list(make_intune().fetch_devices())
+    assert device.external_id == "md-pending"
+    assert device.hostname == "ross_Windows_12/29/2026_10:37 AM"
+    assert device.serial_number is None
+    assert device.entra_device_id is None
+    assert device.os_name is None
+    assert device.os_version is None
+    assert device.manufacturer is None
+    assert device.model is None
+    assert device.mac_addresses == []
+    assert device.last_seen is None
+
+
 def test_end_to_end_intune_sync_creates_asset(db, httpx_mock):
     row = Integration(kind="intune", enabled=True, settings={"tenant_id": TENANT, "client_id": CLIENT_ID})
     db.add(row)

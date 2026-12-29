@@ -154,7 +154,7 @@ def _contract_query(db: Session, params: object) -> ORMQuery:
         selectinload(Contract.owner),
         selectinload(Contract.asset_links).selectinload(ContractAsset.asset),
     )
-    return query.order_by(Contract.end_date.asc().nulls_last(), Contract.name.asc(), Contract.id.asc())
+    return query.order_by(Contract.end_date.asc().nullslast(), Contract.name.asc(), Contract.id.asc())
 
 
 def _json_safe(value):

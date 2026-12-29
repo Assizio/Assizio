@@ -68,7 +68,7 @@
     <div{% if spec.multiline %} class="wide"{% endif %}>
       <label for="field-{{ spec.key }}">{{ spec.label }}{% if spec.required %} *{% endif %}</label>
       {% if spec.secret and secrets_mode == 'collector' %}
-      <input type="password" id="field-{{ spec.key }}" data-collector-secret="{{ spec.key }}" autocomplete="new-password" value=""{{ invalid(errors, spec.key) }}>
+      <input type="password" id="field-{{ spec.key }}" data-collector-secret="{{ spec.key }}"{% if spec.preserve_whitespace %} data-preserve-whitespace="1"{% endif %} autocomplete="new-password" value=""{{ invalid(errors, spec.key) }}>
       <div class="secret-state">
         <span class="badge {{ 'ok' if secret_state.get(spec.key) else 'muted' }}">
           {{ 'Set' if secret_state.get(spec.key) else 'Not set' }}

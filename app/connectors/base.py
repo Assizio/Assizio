@@ -168,6 +168,8 @@ class FieldSpec:
     choices: tuple[str, ...] = ()
     multiline: bool = False  # a textarea (2.4.0: a pasted CA certificate)
     max_length: int = 500
+    # #153: True for user-chosen passwords (which may begin or end with spaces); False strips pasted API keys/secrets/URLs.
+    preserve_whitespace: bool = False
 
 
 # "Which tools see each asset" (2.7.0): every connector carries this setting. An asset counts as
@@ -403,9 +405,10 @@ def parse_ts(value: str | int | float | None) -> datetime | None:
     if isinstance(value, (int, float)):
         seconds = value / 1000 if abs(value) > 10**11 else value
         try:
-            return datetime.fromtimestamp(seconds, tz=_UTC).replace(tzinfo=None)
+            dt = datetime.fromtimestamp(seconds, tz=_UTC).replace(tzinfo=None)
         except (OverflowError, OSError, ValueError):
             return None
+        return None if dt.year < 1970 else dt
     if not isinstance(value, str):
         return None
     if value.strip().isascii() and value.strip().isdigit():
@@ -425,6 +428,10 @@ def parse_ts(value: str | int | float | None) -> datetime | None:
         from datetime import timezone
 
         dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+    # Microsoft Graph/Intune (and .NET APIs) emit DateTime.MinValue (0001-01-01T00:00:00Z) for pending/unsynced
+    # devices; pre-epoch sentinels (0001, 1601, 1753, 1900) are not real observation timestamps (#536).
+    if dt.year < 1970:
+        return None
     return dt
 
 

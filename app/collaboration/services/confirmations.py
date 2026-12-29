@@ -7,8 +7,8 @@ Rules (26 and 27 Nov 2026; smaller points are design calls in docs/OWNER-CONFIRM
   default (12 months on a new installation). 1 to 60 months.
 - Confirming sets last_reviewed to today and next_review to today plus that many months, and adds an
   AssetConfirmation row. An asset is due when next_review is empty or today or earlier, and due soon
-  within DUE_SOON_DAYS. A frequency change recalculates next_review from last_reviewed for every
-  asset that has been confirmed (recalculate()).
+  within DUE_SOON_DAYS. A frequency change recalculates next_review in one SQL update only for assets
+  inheriting that frequency whose next_review is blank or still equals the old calculated date (#118).
 - Who may confirm: the person who owns it and every member of the owning team, recorded as kind
   "owner"; an editor or admin who is not an owner, recorded as "editor". Nobody else, and nobody
   for an inactive asset. Deactivated accounts cannot sign in, so cannot confirm.
@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import case, func, or_, text
+from sqlalchemy import Date, case, func, or_, text, update
 from sqlalchemy.orm import Session, selectinload
 
 from app import constants
@@ -54,6 +54,9 @@ STATUS_CONFIRMED = "confirmed"
 STATUS_DUE_SOON = "due_soon"
 STATUS_DUE = "due"
 STATUS_LABELS = {STATUS_CONFIRMED: "Confirmed", STATUS_DUE_SOON: "Due soon", STATUS_DUE: "Due"}
+
+# #127: automatic confirmations skip inactive stages plus assets out for repair or pending disposal.
+AUTO_CONFIRM_SKIP_STAGES = (*constants.INACTIVE_STAGES, "in_repair", "pending_disposal")
 
 
 class ConfirmationError(Exception):
@@ -88,29 +91,38 @@ def parse_months(value: Any, label: str = "Confirm every (months)", allow_blank:
 
 
 def save(db: Session, form: dict[str, Any], actor: str) -> list[str]:
-    """Store the organisation's settings (form keys default_months, sightings_count). Recalculates due dates."""
+    """Store the organisation's settings (form keys default_months, sightings_count). Recalculates due dates
+    only when default_months changes, preserving manually overridden next_review dates (#118)."""
     months, problem = parse_months(form.get("default_months"), "Default frequency (months)", allow_blank=False)
     if problem:
         return [FieldError(problem, "default_months")]
+    assert months is not None
     counts = str(form.get("sightings_count") or "").strip().lower() in {"1", "on", "true", "yes"}
+    old_default = load(db).default_months
     if app_settings.set(db, SETTINGS_KEY, {"default_months": months, "sightings_count": counts}, actor,
                         "Changed the owner confirmation settings"):
-        recalculate(db)
+        if months != old_default:
+            overridden = tuple(k for k, v in category_months(db).items() if v is not None)
+            _recalculate_scope(db, old_months=old_default, new_months=months, actor=actor,
+                               exclude_categories=overridden)
     return []
 
 
 def set_category_months(db: Session, category: Category, value: Any, actor: str) -> list[str]:
-    """Set (or clear, with a blank value) a category's frequency, audited; recalculates due dates."""
+    """Set (or clear, with a blank value) a category's frequency, audited; recalculates affected due dates (#118)."""
     months, problem = parse_months(value)
     if problem:
         return [problem]
     if category.confirm_every_months != months:
         old = category.confirm_every_months
+        default_months = load(db).default_months
+        old_effective = old or default_months
+        new_effective = months or default_months
         category.confirm_every_months = months
         audit.record(db, actor, "update", "category", None, f"Changed how often {category.label} assets are confirmed",
                      {"confirm_every_months": [old, months]})
         db.flush()
-        recalculate(db)
+        _recalculate_scope(db, old_months=old_effective, new_months=new_effective, actor=actor, category=category.key)
     return []
 
 
@@ -130,19 +142,73 @@ def months_for(asset: Asset, by_category: dict[str, int | None], config: Config)
     return asset.confirm_every_months or by_category.get(asset.category) or config.default_months
 
 
-def recalculate(db: Session) -> int:
-    """Move next_review to last_reviewed plus the current frequency for every confirmed asset. Flushes."""
-    config, by_category = load(db), category_months(db)
-    moved = 0
-    for asset in db.query(Asset).filter(Asset.last_reviewed.isnot(None)).all():
-        if asset.last_reviewed is None:
-            continue
-        due = add_months(asset.last_reviewed, months_for(asset, by_category, config))
-        if asset.next_review != due:
-            asset.next_review = due
-            moved += 1
+def _sql_add_months(column: Any, months: int) -> Any:
+    """PostgreSQL date arithmetic matching add_months() (clamps to month-end on short months)."""
+    return func.cast(column + func.make_interval(0, months), Date)
+
+
+def _recalculate_scope(
+    db: Session,
+    *,
+    old_months: int,
+    new_months: int,
+    actor: str | None = None,
+    category: str | None = None,
+    exclude_categories: tuple[str, ...] = (),
+) -> int:
+    """Update next_review in one SQL statement for assets inheriting the changed frequency whose next_review
+    is blank or still matches the previous calculated date (preserving manual overrides, #118)."""
+    if old_months == new_months:
+        return 0
+    old_due = _sql_add_months(Asset.last_reviewed, old_months)
+    new_due = _sql_add_months(Asset.last_reviewed, new_months)
+    stmt = (
+        update(Asset)
+        .where(
+            Asset.last_reviewed.is_not(None),
+            Asset.confirm_every_months.is_(None),
+            or_(Asset.next_review.is_(None), Asset.next_review == old_due),
+        )
+        .values(next_review=new_due)
+        .execution_options(synchronize_session="fetch")
+    )
+    if category is not None:
+        stmt = stmt.where(Asset.category == category)
+    elif exclude_categories:
+        stmt = stmt.where(Asset.category.not_in(exclude_categories))
+    res = db.execute(stmt)
+    moved = int(res.rowcount or 0)
+    if moved and actor:
+        scope_label = f" in {category}" if category else ""
+        audit.record(
+            db,
+            actor,
+            "update",
+            "asset",
+            None,
+            f"Recalculated next review date for {moved} asset{'s' if moved != 1 else ''}{scope_label} "
+            f"({old_months} to {new_months} months)",
+            {"confirm_every_months": [old_months, new_months]},
+        )
     db.flush()
     return moved
+
+
+def recalculate(db: Session) -> int:
+    """Move next_review to last_reviewed plus the current frequency for every confirmed asset in batched SQL. Flushes."""
+    config, by_category = load(db), category_months(db)
+    cat_cases = [(Asset.category == key, months) for key, months in by_category.items() if months is not None]
+    cat_default = case(*cat_cases, else_=config.default_months) if cat_cases else config.default_months
+    effective = func.coalesce(Asset.confirm_every_months, cat_default)
+    new_due = func.cast(Asset.last_reviewed + func.make_interval(0, effective), Date)
+    res = db.execute(
+        update(Asset)
+        .where(Asset.last_reviewed.is_not(None), or_(Asset.next_review.is_(None), Asset.next_review != new_due))
+        .values(next_review=new_due)
+        .execution_options(synchronize_session="fetch")
+    )
+    db.flush()
+    return int(res.rowcount or 0)
 
 
 def status(asset: Asset, today: date | None = None) -> str:
@@ -177,15 +243,18 @@ def user_teams(db: Session, user: User) -> list[Team]:
 
 def owner_role(db: Session, asset: Asset, user: User) -> tuple[str, Team | None] | None:
     """(KIND_OWNER, team or None) when ``user`` owns the asset, (KIND_EDITOR, None) for another editor, else None.
+    Named person owner takes precedence over team owner (#128); team is fallback only when owner_id is None.
     Nobody has a role on another company's asset, whichever team owns it (#1008)."""
     if not user.is_active or not companies.in_reach(db, user, asset.company_id):
         return None
-    if asset.owner_id is not None and asset.owner_id == user.id:
-        return KIND_OWNER, None
-    team = team_of(db, asset)
-    if team is not None and db.query(TeamMember.id).filter(TeamMember.team_id == team.id,
-                                                          TeamMember.user_id == user.id).first():
-        return KIND_OWNER, team
+    if asset.owner_id is not None:
+        if asset.owner_id == user.id:
+            return KIND_OWNER, None
+    else:
+        team = team_of(db, asset)
+        if team is not None and db.query(TeamMember.id).filter(TeamMember.team_id == team.id,
+                                                              TeamMember.user_id == user.id).first():
+            return KIND_OWNER, team
     from app.platform.services.permissions import can
 
     if can(db, user, "assets", "edit"):  # 2.47.0: custom roles too (app/platform/services/permissions.py)
@@ -238,7 +307,8 @@ def my_assets(db: Session, user: User, today: date | None = None, *, ids=None) -
     by_key = {team.name_key: team for team in teams}
     clauses = [Asset.owner_id == user.id]
     if by_key:
-        clauses.append(_group_key().in_(list(by_key)))
+        # #128: named person owner takes precedence over team owner; team matches only when no person is set.
+        clauses.append((Asset.owner_id.is_(None)) & _group_key().in_(list(by_key)))
     assets = (db.query(Asset).filter(Asset.lifecycle_stage.not_in(constants.INACTIVE_STAGES), or_(*clauses))
               .filter(Asset.company_id == user.company_id, Asset.id.in_(ids) if ids is not None else True)
               .order_by(Asset.asset_tag).all())
@@ -287,15 +357,17 @@ def run_automatic(db: Session, actor: str = "owner-confirmations", today: date |
     else:
         by_category = category_months(db)
         due_ids = [i for (i,) in db.query(Asset.id).filter(
-            needs_confirmation_clause(), or_(Asset.next_review.is_(None), Asset.next_review <= today)
+            needs_confirmation_clause(),
+            Asset.lifecycle_stage.not_in(AUTO_CONFIRM_SKIP_STAGES),
+            or_(Asset.next_review.is_(None), Asset.next_review <= today),
         ).order_by(Asset.id).all()]
         count = 0
         for start in range(0, len(due_ids), BATCH):
             batch = due_ids[start:start + BATCH]
-            seen = sightings.for_assets(db, batch, now)
+            active_kinds = sightings.active_kinds_for_assets(db, batch, now)
             assets = {a.id: a for a in db.query(Asset).filter(Asset.id.in_(batch)).all()}
             for asset_id in batch:
-                kinds = sightings.seen_kinds(seen.get(asset_id, {}))
+                kinds = active_kinds.get(asset_id, [])
                 if kinds:
                     _record(db, assets[asset_id], KIND_AUTOMATIC, actor, None, None, kinds[0], today, now, config,
                             by_category)

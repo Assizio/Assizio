@@ -39,7 +39,7 @@ Assizio checks the existing source record first, then the Entra device ID, seria
 
 ## Upcoming paid integrations
 
-These connections require separate software and a signed licence. They are unavailable in the Core 4.1.1 download.
+These connections require separate software and a signed licence. They are unavailable in the Core 4.2.0 download.
 
 ### Intelligence
 

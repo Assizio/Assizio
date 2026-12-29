@@ -10,7 +10,7 @@
 
 Assizio Core is a free, open source register for IT equipment, software and contracts. Find a laptop, see who has it and check when its warranty ends. Start with a spreadsheet or import people from Microsoft Entra ID and devices from Intune.
 
-**Core 4.1.1 is a source-only release.** Docker Compose builds Core on your machine. A signed public Core Docker image is planned for a later release.
+**Core 4.2.1 is a source-only release.** Docker Compose builds Core on your machine. A signed public Core Docker image is planned for a later release.
 
 **Assizio Intelligence and Assizio Identity are coming as paid modules.** Core launches first. For availability and pricing, email `licensing@assizio.com`.
 
@@ -28,7 +28,7 @@ Try the [Harbourside demo](docs/HARBOURSIDE.md) with fictional data. Open a lapt
 You'll need Linux with Docker Engine 28.0.0 or later and the Docker Compose plugin.
 
 ```bash
-git clone --branch v4.1.1 https://github.com/assizio/assizio.git
+git clone --branch v4.2.1 https://github.com/assizio/assizio.git
 cd assizio
 ./install.sh --admin-email admin@example.org --plain-http --demo
 ```
@@ -43,7 +43,7 @@ You'll be in the free Core edition with Harbourside's data loaded. Everything yo
 ## Use it for real
 
 ```bash
-git clone --branch v4.1.1 https://github.com/assizio/assizio.git
+git clone --branch v4.2.1 https://github.com/assizio/assizio.git
 cd assizio
 ./install.sh --admin-email you@yourcompany.com
 ```
@@ -64,7 +64,7 @@ The [deployment guide](docs/DEPLOY.md) covers proxy headers, backups and using y
 ```bash
 cd assizio
 git fetch --tags origin
-git checkout v4.1.1   # use the release you want
+git checkout v4.2.1   # use the release you want
 docker compose up -d --build --wait
 ```
 
@@ -147,7 +147,7 @@ To run the checks, use a disposable PostgreSQL test server with permission to cr
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/pip install --require-hashes --no-deps -r requirements-dev.lock
 export TEST_DATABASE_URL=postgresql://postgres:test@127.0.0.1:5433/postgres
 .venv/bin/ruff check .
 .venv/bin/mypy

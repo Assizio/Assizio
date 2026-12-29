@@ -513,14 +513,18 @@ def apply_asset_form(asset: Asset, form: dict, db: Session, settings: Settings) 
             errors.append(FieldError(problem, "confirm_every_months"))
         else:
             asset.confirm_every_months = months
-    if asset.last_reviewed is not None and asset.next_review == stored_due:
+    if asset.last_reviewed is not None:
         from app.collaboration.services import confirmations
 
         by_category, config = confirmations.category_months(db), confirmations.load(db)
-        before = stored_months or by_category.get(stored_category) or config.default_months
         after = confirmations.months_for(asset, by_category, config)
-        if after != before:
+        if asset.id is None and asset.next_review is None:
+            # #120: a newly added asset with a last review date and blank next review always gets its due date.
             asset.next_review = confirmations.add_months(asset.last_reviewed, after)
+        elif asset.id is not None and asset.next_review == stored_due:
+            before = stored_months or by_category.get(stored_category) or config.default_months
+            if after != before:
+                asset.next_review = confirmations.add_months(asset.last_reviewed, after)
 
     start = len(errors)
     asset.owner_id = _user_fk(form, "owner_id", "Owner", db, errors, current=asset.owner_id)

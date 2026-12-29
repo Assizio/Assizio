@@ -40,7 +40,8 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import Integer, and_, any_, func, literal, or_, select
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Session
 
 from app import constants
@@ -114,6 +115,11 @@ def _by_id(refs: list[tuple[str, int]]) -> dict[int, str]:
     return {i: t for t, i in refs}
 
 
+def _id_in(col, values: Iterable[int]):
+    """Bind an integer id batch as a single PostgreSQL array parameter instead of N individual params."""
+    return col == any_(literal([int(v) for v in values], ARRAY(Integer)))
+
+
 # ------------------------------------------------------------------ evaluators
 def _dpa_missing(db: Session, ids: dict[str, list[int]], today: date) -> list[GovernanceSignal]:
     from app.models import BusinessApplication, Supplier
@@ -121,7 +127,7 @@ def _dpa_missing(db: Session, ids: dict[str, list[int]], today: date) -> list[Go
     out: list[GovernanceSignal] = []
     if ids.get("supplier"):
         rows = db.execute(select(Supplier.id, Supplier.name).where(
-            Supplier.id.in_(ids["supplier"]), Supplier.processes_personal_data.is_(True),
+            _id_in(Supplier.id, ids["supplier"]), Supplier.processes_personal_data.is_(True),
             Supplier.dpa_in_place.is_(False))).all()
         out += [_signal("dpa_missing", "high", ("supplier", sid),
                         f"{name} processes personal data and has no data processing agreement on record.")
@@ -129,7 +135,7 @@ def _dpa_missing(db: Session, ids: dict[str, list[int]], today: date) -> list[Go
     if ids.get("business_app"):
         rows = db.execute(select(BusinessApplication.id, Supplier.name)
                           .join(Supplier, Supplier.id == BusinessApplication.supplier_id)
-                          .where(BusinessApplication.id.in_(ids["business_app"]),
+                          .where(_id_in(BusinessApplication.id, ids["business_app"]),
                                  BusinessApplication.processes_pii.is_(True), Supplier.dpa_in_place.is_(False))).all()
         out += [_signal("dpa_missing", "high", ("business_app", aid),
                         f"Processes personal data through {name}, which has no data processing agreement on record.")
@@ -147,7 +153,7 @@ def _critical_vulns(db: Session, ids: dict[str, list[int]], today: date) -> list
     kind = _by_id(refs)
     rows = db.execute(select(DeviceSecurity.asset_id, DeviceSecurity.source, DeviceSecurity.critical,
                              DeviceSecurity.high)
-                      .where(DeviceSecurity.asset_id.in_(list(kind)), DeviceSecurity.critical > 0)).all()
+                      .where(_id_in(DeviceSecurity.asset_id, kind), DeviceSecurity.critical > 0)).all()
     totals: dict[int, list] = defaultdict(lambda: [0, 0, set()])
     for asset_id, source, critical, high in rows:
         totals[asset_id][0] += critical or 0
@@ -168,18 +174,49 @@ def _eos_software(db: Session, ids: dict[str, list[int]], today: date) -> list[G
 
     if not ids.get("asset"):
         return []
-    posture = select(func.max(DeviceSoftwarePosture.eos_software_count)).where(
-        DeviceSoftwarePosture.asset_id == Asset.id, DeviceSoftwarePosture.company_id == Asset.company_id
-    ).scalar_subquery()
-    security = select(func.max(DeviceSecurity.eos)).where(DeviceSecurity.asset_id == Asset.id).scalar_subquery()
-    link = (select(func.concat(DeviceSoftwarePosture.source_system, " ", DeviceSoftwarePosture.external_url))
-            .where(DeviceSoftwarePosture.asset_id == Asset.id, DeviceSoftwarePosture.company_id == Asset.company_id,
-                   DeviceSoftwarePosture.eos_software_count > 0,
-                   DeviceSoftwarePosture.external_url.like("https://%"))
-            .order_by(DeviceSoftwarePosture.id).limit(1).scalar_subquery())
+    asset_ids = ids["asset"]
+    posture_sq = (
+        select(
+            DeviceSoftwarePosture.asset_id.label("asset_id"),
+            DeviceSoftwarePosture.company_id.label("company_id"),
+            func.max(DeviceSoftwarePosture.eos_software_count).label("eos"),
+        )
+        .where(_id_in(DeviceSoftwarePosture.asset_id, asset_ids))
+        .group_by(DeviceSoftwarePosture.asset_id, DeviceSoftwarePosture.company_id)
+        .subquery()
+    )
+    security_sq = (
+        select(
+            DeviceSecurity.asset_id.label("asset_id"),
+            func.max(DeviceSecurity.eos).label("eos"),
+        )
+        .where(_id_in(DeviceSecurity.asset_id, asset_ids))
+        .group_by(DeviceSecurity.asset_id)
+        .subquery()
+    )
+    link_sq = (
+        select(
+            DeviceSoftwarePosture.asset_id.label("asset_id"),
+            DeviceSoftwarePosture.company_id.label("company_id"),
+            func.concat(DeviceSoftwarePosture.source_system, " ", DeviceSoftwarePosture.external_url).label("source_url"),
+        )
+        .distinct(DeviceSoftwarePosture.asset_id, DeviceSoftwarePosture.company_id)
+        .where(
+            _id_in(DeviceSoftwarePosture.asset_id, asset_ids),
+            DeviceSoftwarePosture.eos_software_count > 0,
+            DeviceSoftwarePosture.external_url.like("https://%"),
+        )
+        .order_by(DeviceSoftwarePosture.asset_id, DeviceSoftwarePosture.company_id, DeviceSoftwarePosture.id)
+        .subquery()
+    )
     support_ended = and_(Asset.support_end.isnot(None), Asset.support_end < today)
-    rows = db.execute(select(Asset.id, posture, security, support_ended, link).where(
-        Asset.id.in_(ids["asset"]), or_(posture > 0, security > 0, support_ended))).all()
+    rows = db.execute(
+        select(Asset.id, posture_sq.c.eos, security_sq.c.eos, support_ended, link_sq.c.source_url)
+        .outerjoin(posture_sq, and_(posture_sq.c.asset_id == Asset.id, posture_sq.c.company_id == Asset.company_id))
+        .outerjoin(security_sq, security_sq.c.asset_id == Asset.id)
+        .outerjoin(link_sq, and_(link_sq.c.asset_id == Asset.id, link_sq.c.company_id == Asset.company_id))
+        .where(_id_in(Asset.id, asset_ids), or_(posture_sq.c.eos > 0, security_sq.c.eos > 0, support_ended))
+    ).all()
     out = []
     for asset_id, posture_eos, security_eos, ended, source_url in sorted(rows):
         eos = max(posture_eos or 0, security_eos or 0)
@@ -219,7 +256,7 @@ def _coverage_gap(db: Session, ids: dict[str, list[int]], today: date) -> list[G
     days = sightings.periods(db)
     seen = {k: sightings.seen_clause(k, sightings.cutoff(days[k])) for k in inventory + security}
     rows = db.execute(select(Asset.id).where(
-        Asset.id.in_([i for _, i in refs]), Asset.lifecycle_stage.not_in(constants.INACTIVE_STAGES),
+        _id_in(Asset.id, [i for _, i in refs]), Asset.lifecycle_stage.not_in(constants.INACTIVE_STAGES),
         or_(*(seen[k] for k in inventory)), *(~seen[k] for k in security))).scalars().all()
     tools = ", ".join(sightings.TOOL_LABELS.get(k, k) for k in security)
     return [_signal("coverage_gap", "medium", ("asset", asset_id), f"Not seen by any security tool ({tools}).",
@@ -234,7 +271,7 @@ def _owner_unconfirmed(db: Session, ids: dict[str, list[int]], today: date) -> l
     out = []
     if ids.get("asset"):
         rows = db.execute(select(Asset.id, Asset.next_review).where(
-            Asset.id.in_(ids["asset"]), needs_confirmation_clause(),
+            _id_in(Asset.id, ids["asset"]), needs_confirmation_clause(),
             or_(Asset.next_review.is_(None), Asset.next_review <= today))).all()
         out += [_signal("owner_unconfirmed", "medium", ("asset", aid),
                         "The owner has never confirmed it." if due is None else f"Owner confirmation was due on {due:%d %b %Y}.")
@@ -242,7 +279,7 @@ def _owner_unconfirmed(db: Session, ids: dict[str, list[int]], today: date) -> l
     if ids.get("business_app"):
         cutoff = add_months(today, -APP_CONFIRM_MONTHS)
         rows = db.execute(select(BusinessApplication.id, BusinessApplication.last_owner_confirmed_at).where(
-            BusinessApplication.id.in_(ids["business_app"]),
+            _id_in(BusinessApplication.id, ids["business_app"]),
             or_(BusinessApplication.owner_id.isnot(None), BusinessApplication.owner_team_id.isnot(None)),
             or_(BusinessApplication.last_owner_confirmed_at.is_(None),
                 func.date(BusinessApplication.last_owner_confirmed_at) < cutoff))).all()
@@ -259,12 +296,12 @@ def _unclassified(db: Session, ids: dict[str, list[int]], today: date) -> list[G
     out = []
     if ids.get("asset"):
         rows = db.execute(select(Asset.id).where(
-            Asset.id.in_(ids["asset"]), Asset.lifecycle_stage.not_in(constants.INACTIVE_STAGES),
+            _id_in(Asset.id, ids["asset"]), Asset.lifecycle_stage.not_in(constants.INACTIVE_STAGES),
             func.coalesce(func.btrim(Asset.classification), "") == "")).scalars().all()
         out += [_signal("unclassified", "low", ("asset", aid), "No information classification.") for aid in rows]
     if ids.get("business_app"):
         rows = db.execute(select(BusinessApplication.id).where(
-            BusinessApplication.id.in_(ids["business_app"]),
+            _id_in(BusinessApplication.id, ids["business_app"]),
             func.coalesce(func.btrim(BusinessApplication.data_classification), "") == "")).scalars().all()
         out += [_signal("unclassified", "low", ("business_app", aid), "No data classification.") for aid in rows]
     return out
@@ -277,7 +314,7 @@ def _expiring_contract(db: Session, ids: dict[str, list[int]], today: date) -> l
         return []
     rows = db.execute(select(Contract.id, Contract.end_date, Contract.annual_cost, Contract.currency,
                              Contract.external_url, Contract.source_system).where(
-        Contract.id.in_(ids["contract"]), Contract.end_date.isnot(None),
+        _id_in(Contract.id, ids["contract"]), Contract.end_date.isnot(None),
         Contract.end_date >= today, Contract.end_date <= today + timedelta(days=CONTRACT_WINDOW_DAYS),
         Contract.status.not_in(CLOSED_CONTRACT_STATUSES))).all()
     out = []
@@ -297,7 +334,7 @@ def _expiring_cert(db: Session, ids: dict[str, list[int]], today: date) -> list[
     if not ids.get("certificate"):
         return []
     rows = db.execute(select(Asset.id, Asset.end_of_life).where(
-        Asset.id.in_(ids["certificate"]), Asset.category == CERTIFICATE_CATEGORY, Asset.end_of_life.isnot(None),
+        _id_in(Asset.id, ids["certificate"]), Asset.category == CERTIFICATE_CATEGORY, Asset.end_of_life.isnot(None),
         Asset.end_of_life <= today + timedelta(days=CERT_WINDOW_DAYS),
         Asset.lifecycle_stage.not_in(constants.INACTIVE_STAGES))).all()
     out = []
@@ -319,7 +356,7 @@ def _inactive_leaver(db: Session, ids: dict[str, list[int]], today: date) -> lis
     if not ids.get("person"):
         return []
     rows = db.execute(select(User.id, User.is_active, User.entra_account_state).where(
-        User.id.in_(ids["person"]), leaver_clause())).all()
+        _id_in(User.id, ids["person"]), leaver_clause())).all()
     reasons = {"disabled": "Their Entra account is switched off.", "not_found": "Their Entra account no longer exists."}
     return [_signal("inactive_leaver", "high", ("person", uid),
                     reasons.get(state or "", "Deactivated in the register.") if active else "Deactivated in the register.",

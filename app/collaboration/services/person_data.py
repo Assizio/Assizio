@@ -113,8 +113,8 @@ def _link_where(i: Ident):
 
 
 def _freshservice_where(i: Ident):
-    reviews = func.json_array_elements(FreshserviceReference.detail["reviews"]).table_valued("value")
-    reviewer = func.json_extract_path_text(reviews.c.value, "reviewer")
+    reviews = func.jsonb_array_elements(FreshserviceReference.detail["reviews"]).table_valued("value")
+    reviewer = func.jsonb_extract_path_text(reviews.c.value, "reviewer")
     named = select(1).select_from(reviews).where(i.name_match(reviewer)).exists()
     return or_(and_(FreshserviceReference.kind == "request", named),
                i.json_contains_email(FreshserviceReference.detail))

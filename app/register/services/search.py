@@ -21,8 +21,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlencode
 
-from sqlalchemy import ColumnClause, ColumnElement, Text, and_, case, cast, func, literal, literal_column, or_, select
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import ColumnClause, ColumnElement, Text, and_, case, func, literal, literal_column, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import Asset, Contract, LicenceProduct, Location, SoftwareRequest, Supplier, Team, User
@@ -66,9 +65,9 @@ _FULL_FIELDS = {"asset": search_scope.ASSET_FIELDS, "person": search_scope.PERSO
 def _part(name: str, prefix: str = "") -> str:
     """The SQL text of one field inside the indexed text (unqualified, as in the index; ``prefix`` qualifies it)."""
     if name in _JSON_LISTS:
-        return f"coalesce(jsonb_path_query_array({prefix}{name}::jsonb, '$[*]')::text, '')"
+        return f"coalesce(jsonb_path_query_array({prefix}{name}, '$[*]')::text, '')"
     if name in ("details", "custom"):
-        return f"coalesce(jsonb_path_query_array({prefix}attributes::jsonb -> '{name}', '$.*')::text, '')"
+        return f"coalesce(jsonb_path_query_array({prefix}attributes -> '{name}', '$.*')::text, '')"
     return f"coalesce({prefix}{name}, '')"
 
 
@@ -129,7 +128,7 @@ def _visible(kind: str, names: tuple[str, ...], custom_keys: list[str]):
     parts: list[ColumnElement[Any]] = []
     for name in names:
         if name == "custom":
-            attrs = cast(model.attributes, JSONB)
+            attrs = model.attributes
             parts += [func.coalesce(attrs["custom"][key].astext, "") for key in custom_keys]
         elif name in _JSON_LISTS or name == "details":
             parts.append(literal_column(_part(name, f"{TABLES[kind]}.")))

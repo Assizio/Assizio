@@ -98,6 +98,13 @@ def test_parse_ts_accepts_unix_seconds_and_milliseconds():
     assert parse_ts(True) is None and parse_ts("\u00b2") is None and parse_ts(10**30) is None
 
 
+def test_parse_ts_rejects_pre_epoch_sentinels():
+    """#536: Intune/.NET DateTime.MinValue (0001-01-01T00:00:00Z) and other pre-1970 sentinels become None."""
+    for sentinel in ("0001-01-01T00:00:00Z", "0001-01-01T00:00:00+00:00", "1601-01-01T00:00:00Z", "1900-01-01T00:00:00Z", -86400):
+        assert parse_ts(sentinel) is None
+    assert parse_ts("1970-01-01T00:00:00Z") == datetime(1970, 1, 1, 0, 0)
+
+
 # ------------------------------------------------ low: import and deactivated owners
 def _import(client, csv_text: str):
     return client.post("/import/assets", data={"csrf_token": client.csrf_token},

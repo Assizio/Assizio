@@ -21,15 +21,19 @@ def additional_products(db, scope):
     return {r.product for r in saas_store.load(db, linked).evidence(db, linked) if r.product and r.asset_id}
 
 
-def reviewed_apps(db, scope, products) -> dict[str, set[int]]:
+def reviewed_apps(db, scope, products, *, visible_products=None) -> dict[str, set[int]]:
     if not scope.allowed() or not products:
         return {}
-    linked = replace(scope, reconcile=False)
-    visible = {item.product for item in catalogue.grouped(db, linked, installations=False)}
-    selected = set(products) & (visible | additional_products(db, linked))
-    if not selected:
+    links = entity_registry.product_applications(db, scope.company, set(products))
+    if not links:
         return {}
-    return entity_registry.product_applications(db, scope.company, selected)
+    if visible_products is not None:
+        selected = set(links) & set(visible_products)
+    else:
+        linked = replace(scope, reconcile=False)
+        visible = {item.product for item in catalogue.grouped(db, linked, installations=False)}
+        selected = set(links) & (visible | additional_products(db, linked))
+    return {product: apps for product, apps in links.items() if product in selected}
 
 
 def change(db, scope, product, actor, form):

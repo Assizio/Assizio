@@ -1,5 +1,57 @@
 [
   {
+    "version": "4.2.1",
+    "date": "2026-12-29",
+    "summary": "A maintenance release that fixes a switched-off Harbourside demo account and refreshes the roadmap.",
+    "admin": [
+      "No new setting or permission is needed when upgrading from 4.2.0."
+    ],
+    "changed": [
+      "Updated the built-in roadmap snapshot."
+    ],
+    "fixed": [
+      "The switched-off person in the Harbourside demo is now linked to their demo directory account so their account status and alerts appear as expected."
+    ],
+    "core": {
+      "summary": "A maintenance release that fixes a switched-off Harbourside demo account and refreshes the roadmap.",
+      "admin": [
+        "No new setting or permission is needed when upgrading from 4.2.0."
+      ],
+      "changed": [
+        "Updated the built-in roadmap snapshot."
+      ],
+      "fixed": [
+        "The switched-off person in the Harbourside demo is now linked to their demo directory account so their account status appears as expected."
+      ]
+    }
+  },
+  {
+    "version": "4.2.0",
+    "date": "2026-12-29",
+    "summary": "Faster search, filtering and large-estate pages, stronger server security, and fixes across owner confirmations, imports, sorting, leavers and Tenable syncs.",
+    "admin": [
+      "The upgrade adds database indexes for custom fields, tags, addresses and connector records. No new setting or permission is needed."
+    ],
+    "changed": [
+      "Custom fields, tags, addresses and connector details are stored in a faster searchable format for quicker filtering across large registers."
+    ],
+    "fixed": [
+      "Owner confirmations, people imports, date sorting, leaver checks and Tenable syncs handle edge cases cleanly."
+    ],
+    "core": {
+      "summary": "Faster search and filtering, stronger server security, and fixes across owner confirmations, people imports and date sorting.",
+      "admin": [
+        "The upgrade adds database indexes for custom fields, tags, addresses and connector records. No new setting or permission is needed."
+      ],
+      "changed": [
+        "Custom fields, tags, addresses and connector details are stored in a faster searchable format for quicker filtering across large registers."
+      ],
+      "fixed": [
+        "Owner confirmations, people imports and date sorting handle edge cases cleanly."
+      ]
+    }
+  },
+  {
     "version": "4.1.1",
     "date": "2026-12-27",
     "summary": "A maintenance release that corrects the version label on self-hosted installations and matches links, Help and release notes to your edition.",

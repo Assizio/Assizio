@@ -16,6 +16,7 @@ Background jobs open their own sessions and never carry a limit.
 from __future__ import annotations
 
 from contextlib import contextmanager
+from functools import lru_cache
 from typing import Iterator
 
 from sqlalchemy import and_, event, or_, select
@@ -149,10 +150,18 @@ def visible_among(db: Session, limit: frozenset[int], asset_ids) -> set[int]:
                                                                       _ASSET_TAGS.c.tag_id.in_(sorted(limit)))))
 
 
+_REF_COLUMNS_CACHE: tuple[int, dict[type, list[str]]] | None = None
+
+
 def asset_reference_columns() -> dict[type, list[str]]:
     """Every mapped class with a foreign key to assets.id, and the attribute names of those columns."""
+    global _REF_COLUMNS_CACHE
+    mappers = list(Base.registry.mappers)
+    count = len(mappers)
+    if _REF_COLUMNS_CACHE is not None and _REF_COLUMNS_CACHE[0] == count:
+        return _REF_COLUMNS_CACHE[1]
     found: dict[type, list[str]] = {}
-    for mapper in Base.registry.mappers:
+    for mapper in mappers:
         cls = mapper.class_
         if cls is Asset:
             continue
@@ -160,10 +169,12 @@ def asset_reference_columns() -> dict[type, list[str]]:
             for column in prop.columns:
                 if any(fk.column.table.name == "assets" and fk.column.name == "id" for fk in column.foreign_keys):
                     found.setdefault(cls, []).append(prop.key)
+    _REF_COLUMNS_CACHE = (count, found)
     return found
 
 
-def _criteria(tag_ids) -> list:
+@lru_cache(maxsize=256)
+def _cached_criteria(tag_ids: frozenset[int], mapper_count: int) -> tuple:  # noqa: ARG001
     ids = visible_ids(tag_ids)
     options = [with_loader_criteria(Asset, Asset.id.in_(ids), include_aliases=True, track_closure_variables=False)]
     for cls, keys in asset_reference_columns().items():
@@ -174,7 +185,11 @@ def _criteria(tag_ids) -> list:
             clauses.append(or_(attribute.is_(None), attribute.in_(ids)) if nullable else attribute.in_(ids))
         options.append(with_loader_criteria(cls, and_(*clauses), include_aliases=True,
                                             track_closure_variables=False))
-    return options
+    return tuple(options)
+
+
+def _criteria(tag_ids) -> tuple:
+    return _cached_criteria(frozenset(tag_ids), len(Base.registry.mappers))
 
 
 @event.listens_for(Session, "do_orm_execute")

@@ -363,10 +363,12 @@ def visible_query(db, user, kind=None, unread_only=False):
     for key, record in records.KINDS.items():
         col = getattr(Notification, record.column)
         if user.role == "staff" and key == "asset":
+            from sqlalchemy import and_
+
             names = select(Team.name_key).join(TeamMember).where(TeamMember.user_id == user.id)
             permitted = select(Asset.id).where(Asset.company_id == user.company_id, or_(
                 Asset.owner_id == user.id, Asset.assigned_user_id == user.id, Asset.custodian_id == user.id,
-                func.lower(func.btrim(Asset.owner_group)).in_(names)))
+                and_(Asset.owner_id.is_(None), func.lower(func.btrim(Asset.owner_group)).in_(names))))
         elif not permissions.can(db, user, record.area):
             q = q.filter(col.is_(None))
             continue

@@ -20,11 +20,11 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
-    JSON,
     String,
     Text,
     UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import false
 
@@ -161,7 +161,7 @@ class DirectoryApp(Base):
     display_name: Mapped[str] = mapped_column(String(300), default="")
     publisher: Mapped[str] = mapped_column(String(200), default="")
     account_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
-    owner_object_ids: Mapped[list] = mapped_column(JSON, default=list)
+    owner_object_ids: Mapped[list] = mapped_column(JSONB, default=list)
     assigned_users: Mapped[int] = mapped_column(Integer, default=0)
     assigned_groups: Mapped[int] = mapped_column(Integer, default=0)
     assigned_apps: Mapped[int] = mapped_column(Integer, default=0)
@@ -233,7 +233,7 @@ class SharePointSite(Base):
     web_url: Mapped[str] = mapped_column(String(1000), default="")
     group_id: Mapped[str | None] = mapped_column(String(36), default=None)
     group_name: Mapped[str] = mapped_column(String(300), default="")
-    owner_object_ids: Mapped[list] = mapped_column(JSON, default=list)
+    owner_object_ids: Mapped[list] = mapped_column(JSONB, default=list)
     owners_known: Mapped[bool] = mapped_column(Boolean, default=False)
     created_in_source: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     modified_in_source: Mapped[datetime | None] = mapped_column(DateTime, default=None)
@@ -289,9 +289,9 @@ class Mailbox(Base):
     send_receive_quota_bytes: Mapped[int | None] = mapped_column(BigInteger, default=None)
     has_archive: Mapped[bool | None] = mapped_column(Boolean, default=None)
     usage_on: Mapped[date | None] = mapped_column(Date, default=None)  # the usage report's refresh date
-    full_access: Mapped[list] = mapped_column(JSON, default=list)
-    send_as: Mapped[list] = mapped_column(JSON, default=list)
-    send_on_behalf: Mapped[list] = mapped_column(JSON, default=list)
+    full_access: Mapped[list] = mapped_column(JSONB, default=list)
+    send_as: Mapped[list] = mapped_column(JSONB, default=list)
+    send_on_behalf: Mapped[list] = mapped_column(JSONB, default=list)
     permissions_read_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     send_on_behalf_read_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     first_seen_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
@@ -316,4 +316,4 @@ class ExchangeWorkerJob(Base):
     claimed_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     message: Mapped[str] = mapped_column(String(500), default="")
-    counts: Mapped[dict] = mapped_column(JSON, default=dict)
+    counts: Mapped[dict] = mapped_column(JSONB, default=dict)

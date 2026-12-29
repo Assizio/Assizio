@@ -361,7 +361,7 @@ def contract_list(
         db.query(Contract).options(joinedload(Contract.supplier), joinedload(Contract.owner)), flt, today)
 
     query = register_lists.apply(db, scope, "contracts", request.query_params, query)
-    query = query.order_by(Contract.end_date.asc().nulls_last(), Contract.name.asc(), Contract.id.asc())
+    query = query.order_by(Contract.end_date.asc().nullslast(), Contract.name.asc(), Contract.id.asc())
 
     total = query.count()
     try:

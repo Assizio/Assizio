@@ -6,6 +6,7 @@ FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     DATA_DIR=/data \
+    XDG_CACHE_HOME=/tmp/.cache \
     SESSION_HTTPS_ONLY=true
 # DATABASE_URL (PostgreSQL) has no default: compose.yaml builds it, or pass your own (docs/DEPLOY.md).
 

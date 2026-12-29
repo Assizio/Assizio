@@ -111,8 +111,9 @@ def for_scope(db: Session, scope: Scope, *, kinds: Iterable[str] | None = None, 
                       SourceRecord.integration_id.is_not(None)))
     installed = access.current(db)
     if installed is not None:
-        records = records.where(access.asset_clause(installed))
-    if not scope.unrestricted:
+        if not scope.unrestricted and not installed.issubset(scope.tags):
+            records = records.where(access.asset_clause(scope.tags))
+    elif not scope.unrestricted:
         records = records.where(access.asset_clause(scope.tags))
     if asset_id is not None:
         records = records.where(Asset.id == asset_id)

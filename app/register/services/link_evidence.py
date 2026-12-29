@@ -28,7 +28,8 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import date, datetime
 
-from sqlalchemy import and_, func, or_, select, tuple_
+from sqlalchemy import Integer, and_, any_, func, literal, or_, select, tuple_
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Session
 
 from app import constants
@@ -288,10 +289,13 @@ def contacts(db, scope, company, roots, today, origin=None):
     if not roots or not scope.allows("asset") or ledger() is None:
         return []
     from app.connectors.models import RelationshipFact as Fact
+    if db.scalar(select(Fact.evidence_id).where(Fact.company_id == company, Fact.reset_id.is_(None)).limit(1)) is None:
+        return []
+    root_arr = literal(sorted(int(r) for r in roots), ARRAY(Integer))
     visible = select(Asset.id).where(Asset.company_id == company, scope.asset_clause())
     query = select(Fact.client_id, Fact.server_id).where(
         Fact.company_id == company, Fact.reset_id.is_(None),
-        or_(Fact.server_id.in_(roots), Fact.client_id.in_(roots)),
+        or_(Fact.server_id == any_(root_arr), Fact.client_id == any_(root_arr)),
         Fact.client_id.in_(visible), Fact.server_id.in_(visible)).distinct()
     pairs = {(a, b) for a, b in db.execute(query)}
     if not pairs:

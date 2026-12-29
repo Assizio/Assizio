@@ -29,7 +29,7 @@ from sqlalchemy import (
     inspect,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
@@ -222,7 +222,7 @@ class CustomRole(Base):
     name: Mapped[str] = mapped_column(String(100))
     name_key: Mapped[str] = mapped_column(String(100), unique=True)  # lower(trim(name))
     # {"areas": {"assets": "view" | "edit", ...}, "actions": ["run_connectors", ...]}; read through permissions.clean
-    permissions: Mapped[dict | None] = mapped_column(JSON, default=None)
+    permissions: Mapped[dict | None] = mapped_column(JSONB, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
@@ -308,7 +308,7 @@ class AppSetting(Base):
     __tablename__ = "app_settings"
 
     key: Mapped[str] = mapped_column(String(100), primary_key=True)
-    value: Mapped[dict | list | str | int | float | bool | None] = mapped_column(JSON, nullable=True, default=None)
+    value: Mapped[dict | list | str | int | float | bool | None] = mapped_column(JSONB, nullable=True, default=None)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
     updated_by: Mapped[str | None] = mapped_column(String(254), default=None)
 
@@ -385,7 +385,7 @@ class TelemetryError(Base):
     action: Mapped[str] = mapped_column(String(80))
     version: Mapped[str] = mapped_column(String(20))
     error_type: Mapped[str] = mapped_column(String(100))
-    stack: Mapped[list | None] = mapped_column(JSON, default=None)
+    stack: Mapped[list | None] = mapped_column(JSONB, default=None)
 
 
 class TelemetryDaily(Base):
@@ -418,7 +418,7 @@ class TelemetryWarning(Base):
     rule: Mapped[str] = mapped_column(String(80))
     week: Mapped[str] = mapped_column(String(10))  # ISO year and week, such as 2026-W49
     raised_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
-    numbers: Mapped[dict | None] = mapped_column(JSON, default=None)
+    numbers: Mapped[dict | None] = mapped_column(JSONB, default=None)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
 
 
@@ -457,7 +457,7 @@ class Job(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     kind: Mapped[str] = mapped_column(String(40), index=True)
-    payload: Mapped[dict | None] = mapped_column(JSON, default=None)
+    payload: Mapped[dict | None] = mapped_column(JSONB, default=None)
     actor: Mapped[str] = mapped_column(String(254), default="")
     state: Mapped[str] = mapped_column(String(12), default="queued")
     attempts: Mapped[int] = mapped_column(Integer, default=0)
@@ -725,7 +725,7 @@ class AccessDecision(Base):
     reason: Mapped[str] = mapped_column(String(500))
     reviewed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     next_review: Mapped[date] = mapped_column(Date)
-    permissions: Mapped[list[str]] = mapped_column(JSON)
+    permissions: Mapped[list[str]] = mapped_column(JSONB)
 
 
 class ApiToken(Base):
@@ -744,7 +744,7 @@ class ApiToken(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
-    scopes: Mapped[list] = mapped_column(JSON, default=lambda: list(DEFAULT_SCOPES), server_default=text("""'["read"]'::json"""))  # 2.23.0, migration 0024
+    scopes: Mapped[list] = mapped_column(JSONB, default=lambda: list(DEFAULT_SCOPES), server_default=text("""'["read"]'::jsonb"""))  # 2.23.0, migration 0024; #158 JSONB
     # 3.13.0 (#540, migration 0066)
     expires_at: Mapped[datetime] = mapped_column(DateTime, default=_default_expiry)
     expiry_recorded_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)  # the "expire" audit row is written once

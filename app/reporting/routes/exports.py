@@ -310,7 +310,7 @@ def export_contracts_csv(
                       "supplier": item.supplier.name if item.supplier else item.raw_vendor_name}
             return [values[k] for k in keys]
         items = query.options(selectinload(Contract.owner), selectinload(Contract.supplier)).order_by(
-            Contract.end_date.asc().nulls_last(), Contract.name, Contract.id)
+            Contract.end_date.asc().nullslast(), Contract.name, Contract.id)
         return Response(content=csvio.to_csv([labels[k] for k in keys], [row(c) for c in items.yield_per(200)]),
                         media_type="text/csv", headers={"Content-Disposition": "attachment; filename=contracts.csv"})
     contracts = (
