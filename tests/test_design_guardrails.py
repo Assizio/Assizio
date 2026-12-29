@@ -21,6 +21,8 @@ ROOT = Path(__file__).resolve().parent.parent
 TEMPLATES = TemplateTree()
 CSS = (ROOT / "app" / "static" / "css" / "app.css").read_text()
 CSS_AFTER_TOKENS = CSS[CSS.index("/* ---------- Base ----------"):]
+EE_CSS_FILES = sorted((ROOT / "ee").rglob("static/css/*.css")) if (ROOT / "ee").is_dir() else []
+EE_CSS = "\n".join(p.read_text(encoding="utf-8") for p in EE_CSS_FILES)
 
 # The widths section 7 allows in @media (and nothing else).
 ALLOWED_MEDIA_WIDTHS = {
@@ -126,7 +128,7 @@ def test_pages_open_with_the_page_head_or_a_record_header():
 
 def test_media_queries_use_only_the_breakpoints():
     widths = set()
-    for query in re.findall(r"@media([^{]*)\{", CSS):
+    for query in re.findall(r"@media([^{]*)\{", CSS + "\n" + EE_CSS):
         widths.update(w.strip() for w in re.findall(r"\(((?:max|min)-width:[^)]*)\)", query))
     unknown = sorted(widths - ALLOWED_MEDIA_WIDTHS)
     assert not unknown, (f"Breakpoints outside DESIGN.md section 7: {unknown}. Use one of {sorted(ALLOWED_MEDIA_WIDTHS)} "
@@ -134,24 +136,24 @@ def test_media_queries_use_only_the_breakpoints():
 
 
 def test_colours_come_from_the_tokens():
-    assert not re.search(r"\brgba?\(", CSS), "rgb() in app.css: use a colour token (DESIGN.md section 14, rule 4)"
-    oklch = len(re.findall(r"oklch\(", CSS_AFTER_TOKENS))
+    assert not re.search(r"\brgba?\(", CSS + "\n" + EE_CSS), "rgb() in CSS: use a colour token (DESIGN.md section 14, rule 4)"
+    oklch = len(re.findall(r"oklch\(", CSS_AFTER_TOKENS + "\n" + EE_CSS))
     assert oklch <= MAX_OKLCH_OUTSIDE_TOKENS, (
         f"{oklch} oklch() colours outside the token block (at most {MAX_OKLCH_OUTSIDE_TOKENS}): use a token")
-    without_urls = re.sub(r"url\([^)]*\)", "", CSS)
+    without_urls = re.sub(r"url\([^)]*\)", "", CSS + "\n" + EE_CSS)
     hexes = re.findall(r"#[0-9a-fA-F]{3,8}\b", without_urls)
-    assert len(hexes) <= MAX_HEX_COLOURS, f"{len(hexes)} hex colours in app.css (at most {MAX_HEX_COLOURS}): use a token"
+    assert len(hexes) <= MAX_HEX_COLOURS, f"{len(hexes)} hex colours in CSS (at most {MAX_HEX_COLOURS}): use a token"
 
 
 def test_type_sizes_come_from_the_scale():
-    px_sizes = css_checks.pixel_sizes(CSS)
+    px_sizes = css_checks.pixel_sizes(CSS + "\n" + EE_CSS)
     assert len(px_sizes) <= MAX_PX_FONT_SIZES, (
         f"{len(px_sizes)} type sizes in px (at most {MAX_PX_FONT_SIZES}): use --t-xs to --t-3xl")
 
 
 def test_type_sizes_in_rem_or_a_calculation_are_on_the_scale_too():
     """#760: a size off the scale used to pass when it was written in rem, em or calc() instead of px."""
-    found = Counter(css_checks.off_scale_sizes(CSS))
+    found = Counter(css_checks.off_scale_sizes(CSS + "\n" + EE_CSS))
     added = sorted((found - Counter(OFF_SCALE_SIZES)).elements())
     assert not added, f"Type sizes off the scale (DESIGN.md section 4): {added}. Use --t-xs to --t-3xl"
     removed = sorted((Counter(OFF_SCALE_SIZES) - found).elements())
@@ -199,7 +201,7 @@ def test_only_page_and_record_titles_reduce_to_one_and_a_half_rem_on_a_narrow_sc
 
 def test_every_css_variable_has_a_value_or_a_fallback():
     """#751: a property that uses a variable nothing sets is dropped without a word."""
-    missing = css_checks.unresolved_variables(CSS, RUNTIME_VARIABLES)
+    missing = css_checks.unresolved_variables(CSS + "\n" + EE_CSS, RUNTIME_VARIABLES)
     assert not missing, f"CSS variables with no value and no fallback: {missing}"
 
 

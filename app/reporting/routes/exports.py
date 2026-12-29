@@ -7,6 +7,7 @@ import anyio.to_thread
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 from starlette.datastructures import UploadFile
+from sqlalchemy import false
 from sqlalchemy.orm import Query, Session, selectinload
 
 from app.models import Asset, Company, Contract, ContractAsset, Location, Supplier, User, today_utc, utcnow
@@ -217,10 +218,35 @@ def export_assets_csv(
     if flt.problem:
         raise HTTPException(400, f"Filter paused. {flt.problem}")
     flt = coverage_dates.for_list(request, flt, user, scope)
+    sq_ids: list[int] | None = None
+    raw_sq = (params.get("saved_query_id") or "").strip()
+    if raw_sq:
+        from app.platform import extensions
+
+        match_fn = extensions.load().capability("query.matching_asset_ids")
+        if not callable(match_fn):
+            raise HTTPException(400, "saved_query_id requires Assizio Intelligence.")
+        try:
+            sq_row, sq_ids = match_fn(db, user, raw_sq)
+        except ValueError as exc:
+            raise HTTPException(getattr(exc, "status", 403), str(exc)) from None
+        if sq_row is None or sq_ids is None:
+            raise HTTPException(404, "Saved query not found.")
+
+    def _apply_sq(q):
+        if sq_ids is None:
+            return q
+        if not sq_ids:
+            return q.filter(false())
+        from sqlalchemy import Integer, any_, bindparam
+        from sqlalchemy.dialects.postgresql import ARRAY
+
+        return q.filter(Asset.id == any_(bindparam("sq_ids", sorted(sq_ids), type_=ARRAY(Integer))))
+
     if params.get("evidence") == "coverage":
         if not flt.tools:
             raise HTTPException(400, "Choose a tool filter for the coverage download.")
-        assets = (asset_filters.asset_query(db, flt, today)
+        assets = (_apply_sq(asset_filters.asset_query(db, flt, today))
                   .with_entities(Asset.id, Asset.asset_tag, Asset.name).yield_per(500))
         return Response(content=coverage_dates.evidence_csv(db, flt, assets), media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": 'attachment; filename="coverage-evidence.csv"'})
@@ -230,7 +256,7 @@ def export_assets_csv(
         columns, _, selected = asset_columns.configuration(db, scope, params.get("area"),
                                                             params)
         labels = {c.key: c.label for c in columns}
-        query = asset_filters.asset_query(db, flt, today)
+        query = _apply_sq(asset_filters.asset_query(db, flt, today))
         filename = f"assizio-evidence-{today.isoformat()}.csv" if params.get("evidence") == "pack" else "visible-assets.csv"
         return Response(content=csvio.to_csv([labels[k] for k in selected],
                                               asset_columns.export_rows(db, query, selected, flt.tools)),
@@ -244,6 +270,7 @@ def export_assets_csv(
         selectinload(Asset.location),
         selectinload(Asset.supplier),
     )
+    query = _apply_sq(query)
     fields = custom_export_columns(db)
     company_names = {company.id: company.name for company in db.query(Company)}
     rows = [row + [company_names.get(asset.company_id)]

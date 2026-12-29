@@ -39,6 +39,14 @@
     {% endif %}
   {% endcall %}
 
+{% if active_saved_query %}
+<div class="notice" role="status">
+  Filtered by saved query: <strong>{{ active_saved_query.name }}</strong>
+  {% if active_saved_query.summary %} &middot; {{ active_saved_query.summary }}{% endif %}
+  {% if entitled("intelligence") %}&middot; <a href="/reports/query?saved_id={{ active_saved_query.id }}">Edit in Query builder</a>{% endif %}
+  &middot; <a href="/assets">Clear</a>
+</div>
+{% endif %}
 {# The area's own page (Licences, Microsoft 365, SharePoint sites) for those who may open it (app/platform/services/nav.py). #}
 {% set area_pages = {"software": ("/licences", "Licences", "licences")} %}
 {% if entitled("identity") %}{% set _ = area_pages.update({"identities": ("/directory", "Microsoft 365", "apps"), "data": ("/sharepoint", "SharePoint sites", "sites")}) %}{% endif %}

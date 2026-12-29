@@ -110,6 +110,8 @@ FEATURES: dict[str, str] = {
     "admin/backups": "backups",
     "admin/telemetry": "telemetry_notice",
     "reports": "reports",
+    "reports/query": "query_builder",
+    "api/v1/queries": "query_builder",
     "reports/builder": "report_builder",
     "reports/trends": "trends",
     "reports/coverage": "coverage_report",

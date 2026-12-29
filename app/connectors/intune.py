@@ -251,6 +251,15 @@ def _map_device(row: dict) -> DiscoveredDevice:
         "owner_type": row.get("managedDeviceOwnerType"),
         "enrolled": row.get("enrolledDateTime"),
     }
+    for out_key, src_key in (
+        ("join_type", "joinType"),
+        ("jailbroken", "jailBroken"),
+        ("enrollment_type", "deviceEnrollmentType"),
+        ("sku_family", "skuFamily"),
+    ):
+        val = row.get(src_key)
+        if val not in (None, ""):
+            extra[out_key] = val
     if os_name and os_name.lower() in MOBILE_OS:
         extra["form"] = "mobile"
 

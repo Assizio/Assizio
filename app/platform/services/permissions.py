@@ -118,6 +118,7 @@ _RULES: list[tuple[frozenset[str] | None, str, tuple]] = [
     (None, r"/admin/(coverage-alerts|email-alerts)(/.*)?", _action("manage_alerts")),
     (None, r"/admin/tags(/.*)?", _action("manage_tags")),
     (None, r"/reports(/.*)?", _action("see_reports")),
+    (frozenset({"POST"}), r"/api/v1/queries/run", _action("see_reports")),
     # 2.48.0: everyone with a dashboard arranges their own Home; its tiles keep to what the role may see.
     (None, r"/dashboard(/.*)?", SIGNED_IN),
     (None, r"/integrations/(vcenter|configmgr|azure)/missing", _action("see_reports")),

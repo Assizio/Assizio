@@ -54,7 +54,7 @@ STAFF_ROUTES = {
     ("GET", "/search"), ("GET", "/search/all"),
 }
 # No sign-in needed, or sign-out (tests/test_route_security.py keeps those lists).
-from tests.test_route_security import (API_WRITE, AUTH_EXEMPT, COLLECTOR_API, _app_routes, _concrete,  # noqa: E402
+from tests.test_route_security import (API_QUERY_READ, API_WRITE, AUTH_EXEMPT, COLLECTOR_API, _app_routes, _concrete,  # noqa: E402
                                        _dependency_calls)
 
 
@@ -157,8 +157,8 @@ def test_staff_get_403_on_every_other_page(app, db):
             continue
         path = _concrete(route.path)
         r = c.get(path) if method == "GET" else c.post(path, data={"csrf_token": c.csrf_token})
-        # 2.23.0: the API routes that make changes refuse every session cookie with 401, staff included.
-        expected = 401 if key in API_WRITE else 403
+        # 2.23.0 / 4.4.0: Bearer-only API routes refuse every session cookie with 401, staff included.
+        expected = 401 if key in API_WRITE | API_QUERY_READ else 403
         if r.status_code != expected:
             opened.append(f"{method} {route.path} -> {r.status_code}")
     assert opened == []

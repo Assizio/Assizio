@@ -178,6 +178,40 @@ def api_user(request: Request) -> User:
     return user
 
 
+def api_query_reader(request: Request) -> User:
+    """Dependency for read-only POST query endpoints under /api/v1 (Wave 4, #631).
+
+    Takes a Bearer API token with ``read`` permission only — refuses session cookies with 401 so a
+    cross-site browser page cannot trigger it without a CSRF token (same boundary as ``api_writer``).
+    Enforces the token owner's active status, role/custom-role, and tag access limit on every call.
+    """
+    header = request.headers.get("authorization", "")
+    scheme, _, token = header.partition(" ")
+    if not header or scheme.lower() != "bearer":
+        _refused(request, "no bearer token on API query endpoint", None)
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "API query execution requires a Bearer API token")
+    found = _bearer_user(request, token.strip())
+    if found is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or missing API token")
+    row, user = found
+    if not row.allows("read"):
+        _refused(request, "query token not allowed to read", None, row.id)
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This token is not allowed to read")
+    if user.role == "custom":
+        if not custom_role_allows(request, user, minimum="viewer"):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Insufficient role")
+    elif user.role not in ROLES or ROLES.index(user.role) < 1:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Insufficient role")
+    access.install(request.state.db, user)
+    request.state.api_token = row
+    request.state.user = user
+    return user
+
+
+api_query_reader.minimum_role = "viewer"  # type: ignore[attr-defined]
+api_query_reader.unlimited_only = False  # type: ignore[attr-defined]
+
+
 def api_writer(scope: str):
     """Dependency factory for the API routes that make changes (2.23.0, FINAL).
 

@@ -40,6 +40,9 @@ CSRF_EXEMPT = {("POST", "/auth/entra/callback")}
 # (deps.api_writer), so another site cannot make a signed-in browser call them; a CSRF token has no role.
 API_WRITE = {("POST", "/api/v1/assets"), ("PATCH", "/api/v1/assets/{asset_id}"),
              ("POST", "/api/v1/assets/{asset_id}/retire"), ("POST", "/api/v1/requests")}
+# Wave 4 (#631): read-only POST query execution takes a Bearer API token with read scope only (deps.api_query_reader)
+# and refuses session cookies with 401, so a CSRF token has no role.
+API_QUERY_READ = {("POST", "/api/v1/queries/run")}
 CSRF_EXEMPT |= API_WRITE
 # 2.55.0: the on-site collector's API takes a bearer collector token only (collector_api.collector_auth) and refuses
 # API tokens and session cookies; its registration takes a one-time code instead of any credential.
@@ -124,7 +127,7 @@ def _expected_csrf_exempt(app) -> set[tuple[str, str]]:
     exempt = {("POST", "/auth/entra/callback")} | API_WRITE
     if app.state.extensions.has("ee.intelligence"):
         exempt |= COLLECTOR_REGISTER | {(m, p) for m, p in COLLECTOR_API if m != "GET"}
-        exempt |= AI_BEARER | {("DELETE", "/mcp")}
+        exempt |= AI_BEARER | {("DELETE", "/mcp")} | API_QUERY_READ
     if app.state.extensions.has("ee.identity"):
         exempt |= WORKER
     return exempt
@@ -151,7 +154,7 @@ def _collector_auth(route) -> bool:
 
 
 def test_every_non_public_route_has_an_auth_dependency(app):
-    auth = {security.current_user, deps.api_user}
+    auth = {security.current_user, deps.api_user, deps.api_query_reader}
     if collector_api is not None:
         auth.add(collector_api.collector_auth)
     missing = [f"{m} {r.path}" for m, r in _app_routes(app)
@@ -164,7 +167,9 @@ def test_api_routes_read_with_api_auth_and_only_listed_routes_write(app):
     api = [(m, r) for m, r in _app_routes(app) if r.path.startswith("/api/")
            and not r.path.startswith("/api/v1/collector/")]
     assert api
-    writes = {(m, r.path): _api_writer_scope(r) for m, r in api if m != "GET" and (m, r.path) not in WORKER}
+    query_reads = API_QUERY_READ if app.state.extensions.has("ee.intelligence") else set()
+    writes = {(m, r.path): _api_writer_scope(r) for m, r in api
+              if m != "GET" and (m, r.path) not in WORKER and (m, r.path) not in query_reads}
     assert set(writes) == API_WRITE
     assert writes == {("POST", "/api/v1/assets"): "assets:create", ("PATCH", "/api/v1/assets/{asset_id}"): "assets:update",
                       ("POST", "/api/v1/assets/{asset_id}/retire"): "assets:retire",
@@ -172,6 +177,8 @@ def test_api_routes_read_with_api_auth_and_only_listed_routes_write(app):
     for method, route in api:
         if method == "GET":
             assert deps.api_user in _dependency_calls(route.dependant), route.path
+        elif (method, route.path) in query_reads:
+            assert deps.api_query_reader in _dependency_calls(route.dependant), route.path
 
 
 def test_collector_routes_are_exactly_the_listed_ones_and_take_the_collector_token(app):

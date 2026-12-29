@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.responses import Response
 from starlette.datastructures import QueryParams
-from sqlalchemy import or_
+from sqlalchemy import false, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -462,6 +462,33 @@ def asset_list(
     flt = coverage_dates.for_list(request, flt, user, scope)
     comparison = coverage_dates.list_context(db, flt, request) if flt.tools else None
     query = asset_filters.apply(db.query(Asset), flt, db, today_utc())
+    active_saved_query: dict[str, Any] | None = None
+    raw_sq = (request.query_params.get("saved_query_id") or "").strip()
+    if raw_sq:
+        from sqlalchemy import Integer, any_, bindparam
+        from sqlalchemy.dialects.postgresql import ARRAY
+        from app.platform import extensions
+
+        match_fn = extensions.load().capability("query.matching_asset_ids")
+        if not callable(match_fn):
+            return render(
+                request, "asset_filter_paused.html", nav="assets",
+                problem="Saved intelligence queries require Assizio Intelligence.",
+            )
+        try:
+            sq_row, sq_ids = match_fn(db, user, raw_sq)
+        except ValueError as exc:
+            return render(request, "asset_filter_paused.html", nav="assets", problem=str(exc))
+        if sq_row is None or sq_ids is None:
+            return render(
+                request, "asset_filter_paused.html", nav="assets",
+                problem="That saved query is not available for this asset list.",
+            )
+        query = query.filter(
+            Asset.id == any_(bindparam("sq_ids", sorted(sq_ids), type_=ARRAY(Integer)))
+            if sq_ids else false()
+        )
+        active_saved_query = {"id": sq_row.id, "name": sq_row.name, "summary": sq_row.summary}
     # #272: an area page is this list with the area's categories (/assets/area/<key> redirects here); ``area`` only
     # names the page and marks the sidebar, it never filters (docs/PEOPLE-AREAS-SPEC.md call 10).
     columns, defaults, selected = asset_columns.configuration(db, scope, area, request.query_params)
@@ -491,7 +518,7 @@ def asset_list(
     handback = [(k, str(v)) for k, v in (("alert", alert["alert_param"]), ("coverage", alert["coverage_param"])) if v]
     clock = [("comparison_at", coverage_dates.stamp(flt.tools.compared_at))] if comparison else []
     display = [("columns", ",".join(selected))] if "columns" in request.query_params else []
-    context_pairs = display + [("area", area)] * bool(area)
+    context_pairs = display + [("area", area)] * bool(area) + ([("saved_query_id", str(active_saved_query["id"]))] if active_saved_query else [])
     handback += clock + context_pairs
     pairs = flt.query_pairs() + [(k, v) for k, v in (("sort", sort), ("dir", dir)) if v] + clock + context_pairs
     active = QueryParams(pairs)
@@ -537,8 +564,10 @@ def asset_list(
         pairs = flt.query_pairs() + [(k, v) for k, v in (("sort", sort or ""), ("dir", dir or "")) if v]
         return "/assets?" + urlencode(pairs + clock + context_pairs + [("page", str(target))])
 
-    has_query = bool(flt.query_pairs() or controls.get("expr"))
+    has_query = bool(flt.query_pairs() or controls.get("expr") or active_saved_query)
     evidence_pairs = list(flt.query_pairs())
+    if active_saved_query:
+        evidence_pairs.append(("saved_query_id", str(active_saved_query["id"])))
     if controls.get("expr"):
         import json as _json
         evidence_pairs.append(("expr", _json.dumps(controls["expr"], separators=(",", ":"))))
@@ -591,6 +620,7 @@ def asset_list(
                                                      if v and (k != "sort" or v in SORT_FIELDS)
                                                      and (k != "dir" or v in ("asc", "desc"))]),
         use_query=use_query,
+        active_saved_query=active_saved_query,
         **alert,
         **view,
     )

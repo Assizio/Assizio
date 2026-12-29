@@ -43,7 +43,7 @@ Modern IT and security teams don't suffer from a shortage of tools — they suff
 - **Self-hosted & privacy-first.** Runs on your own server in minutes via Docker Compose with a read-only container filesystem and zero outbound telemetry by default.
 
 > [!NOTE]
-> **Assizio Core 4.3.0** is free, open source under **Apache 2.0**, and builds locally from source via Docker Compose (a signed public Core Docker image is planned for a later release). Commercial modules — **Assizio Intelligence** and **Assizio Identity** — are delivered separately. For availability and pricing, email `licensing@assizio.com`.
+> **Assizio Core 4.4.0** is free, open source under **Apache 2.0**, and builds locally from source via Docker Compose (a signed public Core Docker image is planned for a later release). Commercial modules — **Assizio Intelligence** and **Assizio Identity** — are delivered separately. For availability and pricing, email `licensing@assizio.com`.
 
 ---
 
@@ -157,7 +157,7 @@ Bring human accounts, enterprise apps, AI agents, service accounts, and privileg
 You'll need Linux with **Docker Engine 28.0.0 or later** and the Docker Compose plugin.
 
 ```bash
-git clone --branch v4.3.0 https://github.com/assizio/assizio.git
+git clone --branch v4.4.0 https://github.com/assizio/assizio.git
 cd assizio
 ./install.sh --admin-email admin@example.org --plain-http --demo
 ```
@@ -172,7 +172,7 @@ You'll land in **Assizio Core** pre-loaded with the fictional [Harbourside demo]
 ### Use it for real
 
 ```bash
-git clone --branch v4.3.0 https://github.com/assizio/assizio.git
+git clone --branch v4.4.0 https://github.com/assizio/assizio.git
 cd assizio
 ./install.sh --admin-email you@yourcompany.com
 ```
@@ -193,7 +193,7 @@ The [Deployment Guide](docs/DEPLOY.md) covers proxy headers, backups, and bringi
 ```bash
 cd assizio
 git fetch --tags origin
-git checkout v4.3.0   # use the release you want
+git checkout v4.4.0   # use the release you want
 docker compose up -d --build --wait
 ```
 

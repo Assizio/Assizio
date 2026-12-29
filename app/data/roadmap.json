@@ -100,13 +100,6 @@
       "name": "Answers and insight",
       "items": [
         {
-          "title": "Deeper queries across every connected tool",
-          "status": "Planned",
-          "wording": [
-            "Build rich, nested queries across assets, people, software, services and any raw field returned by your connected tools. Save a query once and reuse it everywhere, from lists and dashboards to alerts and workflows."
-          ]
-        },
-        {
           "title": "Security exposures and findings control",
           "status": "Planned",
           "wording": [

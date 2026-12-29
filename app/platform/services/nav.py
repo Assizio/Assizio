@@ -316,6 +316,8 @@ def _custom_sees(grants, href: str) -> bool:
         return grants.can("people", "view")
     if href == _EXPLORER_HREF:
         return grants.can("assets", "view") or grants.can("people", "view")
+    if href == "/reports/query":
+        return any(grants.can(area, "view") for area in ("assets", "people", "contracts", "suppliers"))
     if href in ("/reports/builder", "/reports/trends"):
         return any(grants.can(area, "view") for area in permissions.AREAS)
     return True

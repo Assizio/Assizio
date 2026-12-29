@@ -94,6 +94,7 @@ COMMERCIAL_PATHS: dict[str, tuple[str, ...]] = {
     "/reports/iso27001.csv": (INTELLIGENCE,),
     "/reports/leavers": (IDENTITY,),
     "/reports/leavers.csv": (IDENTITY,),
+    "/reports/query": (INTELLIGENCE,),
     "/reports/service-gaps": (INTELLIGENCE,),
     "/reports/software": (INTELLIGENCE,),
     "/reports/software.csv": (INTELLIGENCE,),
@@ -390,9 +391,12 @@ def job_allowed(state: EntitlementState, kind: str, *, write: bool = True) -> bo
     return _requirement_allowed(state, job_requirement(kind), write=write)
 
 
+_READ_ONLY_POST_PATHS = frozenset({"/reports/query/run", "/api/v1/queries/run"})
+
+
 def _wants_json(path: str) -> bool:
     return path.startswith(("/api/", "/reports/api/", "/.well-known/")) or path in (
-        "/mcp", "/oauth/token", "/oauth/revoke"
+        "/mcp", "/oauth/token", "/oauth/revoke", "/reports/query/run", "/reports/query/fields",
     )
 
 
@@ -409,7 +413,10 @@ def require(module: str, *, write: bool = False):
 
     def _guard(request: Request) -> None:
         state = current(request)
-        is_write = write or request.method.upper() not in ("GET", "HEAD", "OPTIONS")
+        is_write = write or (
+            request.method.upper() not in ("GET", "HEAD", "OPTIONS")
+            and request.url.path not in _READ_ONLY_POST_PATHS
+        )
         if is_write:
             if state.can_write(module):
                 return
@@ -440,7 +447,10 @@ def require_any(*mods: str, write: bool = False):
 
     def _guard(request: Request) -> None:
         state = current(request)
-        is_write = write or request.method.upper() not in ("GET", "HEAD", "OPTIONS")
+        is_write = write or (
+            request.method.upper() not in ("GET", "HEAD", "OPTIONS")
+            and request.url.path not in _READ_ONLY_POST_PATHS
+        )
         allowed = state.can_write_any(*mods) if is_write else state.can_read_any(*mods)
         if allowed:
             return

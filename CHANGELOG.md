@@ -2,6 +2,19 @@
 
 All notable changes to **Assizio Core** are documented here under **New**, **Changed**, **Fixed**, **Security**, and **Removed**.
 
+## 4.4.0 (29 December 2026)
+
+Upgrade from 4.3.0 at 0005. No new schema migration, setting, or permission is required in Assizio Core.
+
+### Changed
+
+- Enriched Microsoft Intune device sync payloads with directory join type, jailbroken status, enrollment type, and SKU family posture fields, with bounded payload sizes during reconciliation.
+- Extended design-system guardrail checks across optional extension stylesheets and updated the built-in roadmap snapshot.
+
+### Fixed
+
+- Fixed icon alignment, spacing, and typography inside inline tooltip badges on directory and posture tables.
+
 ## 4.3.0 (29 December 2026)
 
 Upgrade from 4.2.1 at 0005 (or from 4.1.1 at 0003). No new schema migration, setting, or permission is required.

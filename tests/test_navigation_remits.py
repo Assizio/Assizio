@@ -34,7 +34,7 @@ TASKS = {
                    "/integrations/vcenter/missing", "/integrations/configmgr/missing", "/integrations/azure/missing"},
         "policy": {"/reports/confirmations", "/suggestions", "/software/evidence/review"},
     },
-    "intelligence": {"report": {"/reports/builder", "/reports/trends", "/export/register", "/audit"}},
+    "intelligence": {"report": {"/reports/query", "/reports/builder", "/reports/trends", "/export/register", "/audit"}},
     "requests": {"record-list": {"/requests"}},
     "help": {
         "report": {"/help", "/whats-new", "/roadmap"},  # informational pages only

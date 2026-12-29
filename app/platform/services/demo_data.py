@@ -1270,6 +1270,13 @@ class _Loader:
             report_templates.ensure(db)
         else:
             days = 0
+        query_seed_fn = ext.capability("query.seed_demo")
+        if callable(query_seed_fn):
+            cid = self._company_id()
+            if cid is not None:
+                q_counts = query_seed_fn(db, cid)
+                self.summary.counts["query_catalog_fields"] = q_counts.get("catalog_fields", 0)
+                self.summary.counts["saved_queries"] = q_counts.get("saved_queries", 0)
         self.summary.counts["trend_days"] = days
         app_settings.set(db, SETTING, {"loaded_at": utcnow().isoformat(), "company": demo_org.COMPANY,
                                        "tenant_id": demo_org.TENANT_ID}, self.actor)

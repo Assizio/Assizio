@@ -1,5 +1,33 @@
 [
   {
+    "version": "4.4.0",
+    "date": "2026-12-29",
+    "summary": "A new dual-mode Query Builder with Simple guided checks and Advanced query text plus pinned test cases, deep connector payload filtering, and cleaner Microsoft 365 risk badges.",
+    "admin": [
+      "Upgrading from 4.3.0 adds database tables for connector field catalogues and saved queries. No new setting or permission is needed."
+    ],
+    "changed": [
+      "Added a dual-mode Query Builder under Reports with Simple guided three-step checks (showing match reasons and excluded assets) alongside an Advanced query text editor, searchable field tree and pinned asset test cases.",
+      "Saved queries now work consistently across the asset list, CSV downloads, Custom Reports, the REST API and connected AI assistants.",
+      "Connector syncs now index additional posture fields from Intune, Microsoft Defender and Tenable so they can be searched and filtered directly."
+    ],
+    "fixed": [
+      "Fixed icon spacing and font sizing inside Risk and drivers badges on the Microsoft 365 directory page."
+    ],
+    "core": {
+      "summary": "Richer Microsoft Intune posture fields during device sync and cleaner tooltip badge spacing across tables.",
+      "admin": [
+        "No new setting or permission is needed when upgrading from 4.3.0."
+      ],
+      "changed": [
+        "Microsoft Intune device syncs now capture directory join type, enrollment type, jailbroken status and device family details within bounded payload limits."
+      ],
+      "fixed": [
+        "Fixed icon alignment, spacing and text sizing inside inline tooltip badges."
+      ]
+    }
+  },
+  {
     "version": "4.3.0",
     "date": "2026-12-29",
     "summary": "A new Editions and add-ons overview, admin relinking for rehired people on Leavers, and improved Microsoft Defender and Configuration Manager sync reliability.",

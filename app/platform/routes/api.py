@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from sqlalchemy import false
 from sqlalchemy.orm import Query as ORMQuery, Session, selectinload
 
 from app.models import Asset, Contract, ContractAsset, User
@@ -203,6 +204,27 @@ def assets_list(
     query = asset_filters.asset_query(db, flt).options(
         # The rows render owner, location and supplier: load them in fixed queries, not per row.
         selectinload(Asset.owner), selectinload(Asset.location), selectinload(Asset.supplier))
+    raw_sq = (request.query_params.get("saved_query_id") or "").strip()
+    if raw_sq:
+        from app.platform import extensions
+
+        match_fn = extensions.load().capability("query.matching_asset_ids")
+        if not callable(match_fn):
+            raise HTTPException(status_code=400, detail="saved_query_id requires Assizio Intelligence.")
+        try:
+            sq_row, sq_ids = match_fn(db, user, raw_sq)
+        except ValueError as exc:
+            status_code = getattr(exc, "status", 403)
+            raise HTTPException(status_code=status_code, detail=str(exc)) from None
+        if sq_row is None or sq_ids is None:
+            raise HTTPException(status_code=404, detail="Saved query not found.")
+        if sq_ids:
+            from sqlalchemy import Integer, any_, bindparam
+            from sqlalchemy.dialects.postgresql import ARRAY
+
+            query = query.filter(Asset.id == any_(bindparam("sq_ids", sorted(sq_ids), type_=ARRAY(Integer))))
+        else:
+            query = query.filter(false())
     page_number, limit_value = bounds(page, limit)
     total = query.count()
     items = query.offset((page_number - 1) * limit_value).limit(limit_value).all()

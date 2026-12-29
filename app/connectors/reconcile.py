@@ -434,9 +434,10 @@ def _upsert_record(db: Session, dev: DiscoveredDevice, asset_id: int | None,
     if matched_on and asset_id is not None:
         record.matched_on = matched_on
     checkpoint = (record.payload or {}).get("inventory_scan")
-    record.payload = _json_safe(asdict(dev))
+    payload = _json_safe(asdict(dev))
     if checkpoint:
-        record.payload["inventory_scan"] = checkpoint
+        payload["inventory_scan"] = checkpoint
+    record.payload = _bound_payload(payload)
     record.last_seen = dev.last_seen
     record.synced_at = utcnow()
     record.retired_in_source = bool(dev.retired_in_source)  # 2.7.0: never counts as "seen" (app/connectors/services/sightings.py)
@@ -449,6 +450,47 @@ def _upsert_record(db: Session, dev: DiscoveredDevice, asset_id: int | None,
 # the slow vendor calls still run side by side; released when the sync's transaction ends.
 from app.platform.services.lock_ids import RECONCILE_LOCK_ID  # noqa: E402,F401  (registry, #411)
 MAX_EXTERNAL_ID = 200  # SourceRecord.external_id
+MAX_PAYLOAD_BYTES = 32_768  # cap SourceRecord.payload JSON size so oversized vendor extras never bloat JSONB
+
+
+def _bound_payload(payload: dict) -> dict:
+    """Strictly bound serialized ``SourceRecord.payload`` to ``MAX_PAYLOAD_BYTES``."""
+    import json
+
+    def _size(obj: dict) -> int:
+        return len(json.dumps(obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+
+    if _size(payload) <= MAX_PAYLOAD_BYTES:
+        return payload
+
+    def _trim_val(v):
+        if isinstance(v, str) and len(v) > 256:
+            return v[:256]
+        if isinstance(v, list):
+            return [_trim_val(item) for item in v[:50]]
+        if isinstance(v, dict):
+            return {k: _trim_val(val) for k, val in list(v.items())[:100]}
+        return v
+
+    out = dict(payload)
+    for list_key in ("ip_addresses", "mac_addresses"):
+        if isinstance(out.get(list_key), list) and len(out[list_key]) > MAX_LIST_ITEMS:
+            out[list_key] = out[list_key][:MAX_LIST_ITEMS]
+    if isinstance(out.get("extra"), dict):
+        trimmed = {k: _trim_val(v) for k, v in out["extra"].items()}
+        out["extra"] = trimmed
+        if _size(out) > MAX_PAYLOAD_BYTES:
+            # Iteratively drop the largest extra keys until within budget
+            sized_keys = sorted(
+                trimmed.keys(),
+                key=lambda k: len(json.dumps(trimmed[k], separators=(",", ":"), ensure_ascii=False).encode("utf-8")),
+                reverse=True,
+            )
+            for k in sized_keys:
+                trimmed.pop(k, None)
+                if _size(out) <= MAX_PAYLOAD_BYTES:
+                    break
+    return out
 
 
 # --------------------------------------------------------------------- sync
@@ -823,6 +865,7 @@ def execute_sync(db: Session, integration: Integration, connector: Connector, ac
         if finished is not None and source_presence.listing_read(finished):
             _retire_missing_after(db, finished)
             _link_rules_after(db, finished)
+            _query_catalog_after(db, finished)
             # #268 (call 20, Task X4): once per such sync, after its retire step, so a sent asset the sync retired
             # is confirmed at once rather than shown as "still listed" first.
             try:
@@ -855,6 +898,25 @@ def _link_rules_after(db: Session, run: IntegrationRun) -> None:
     except Exception:  # noqa: BLE001 - the sync is already recorded ok; this hook must not undo that
         db.rollback()
         log.exception("Auto-link rules after the %s sync failed", kind)
+
+
+def _query_catalog_after(db: Session, run: IntegrationRun) -> None:
+    """Refresh discovered ``AdapterFieldSchema`` paths post-commit outside ``RECONCILE_LOCK_ID`` (#631)."""
+    from app.platform import extensions
+
+    refresh = extensions.load().capability("query.refresh_catalog")
+    if not callable(refresh):
+        return
+    integration = db.get(Integration, run.integration_id)
+    if integration is None:
+        return
+    kind, company_id = integration.kind, integration.company_id
+    try:
+        refresh(db, kind, company_id)
+        db.commit()
+    except Exception:  # noqa: BLE001 - the sync is already recorded ok; catalog refresh never fails a sync
+        db.rollback()
+        log.exception("Adapter field catalog refresh after the %s sync failed", kind)
 
 
 def _retire_missing_after(db: Session, run: IntegrationRun) -> None:
