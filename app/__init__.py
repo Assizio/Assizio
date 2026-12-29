@@ -1,3 +1,3 @@
 """Assizio: an ISO 27001 asset register."""
 
-__version__ = "4.2.1"
+__version__ = "4.3.0"

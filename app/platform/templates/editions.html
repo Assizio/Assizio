@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% from "_macros.html" import icon %}
+{% block title %}Editions and add-ons &middot; {{ branding.product_name }}{% endblock %}
+{% block crumb_tail %}{% if not in_settings %}<li class="path__step path__step--last"><span aria-current="page">Editions and add-ons</span></li>{% endif %}{% endblock %}
+{% block content %}
+{% call page_head("Editions and add-ons", purpose="Assizio Core is your free, open-source IT asset register. Optional commercial modules add deeper estate intelligence and identity governance on top of the same register.") %}
+{% if unentitled %}<a class="btn secondary" href="{{ licensing_mailto }}">Enquire about add-ons</a>{% endif %}
+{% endcall %}
+
+<section class="ed-status" aria-label="Current edition summary">
+  <div class="card ed-status__card ed-status__card--active">
+    <div class="ed-status__top">
+      <div>
+        <p class="ed-status__kicker">Running now</p>
+        <h2 class="ed-status__name">Assizio Core</h2>
+      </div>
+      <span class="badge ok">Active</span>
+    </div>
+    <p class="ed-status__desc">Apache 2.0 open-source register for hardware, software, contracts, lifecycle, ISO 27002 Annex A 5.9, and Core Microsoft 365 imports.</p>
+  </div>
+
+  {% for mod in modules %}
+  {% set badge_label, badge_tone = statuses[mod.key] %}
+  <div class="card ed-status__card">
+    <div class="ed-status__top">
+      <div>
+        <p class="ed-status__kicker">Optional module</p>
+        <h2 class="ed-status__name">{{ mod.name }}</h2>
+      </div>
+      <span class="badge {{ badge_tone }}">{{ badge_label }}</span>
+    </div>
+    <p class="ed-status__desc">{{ mod.subtitle }}.</p>
+  </div>
+  {% endfor %}
+</section>
+
+<div class="ed-stack">
+  {% for mod in modules %}
+  {% set badge_label, badge_tone = statuses[mod.key] %}
+  {% set learn_url = website_urls.get(mod.key) %}
+  <article class="card ed-showcase ed-showcase--{{ mod.accent_tone }}" aria-labelledby="ed-mod-{{ mod.key }}">
+    <div class="ed-showcase__copy">
+      <div class="ed-showcase__meta">
+        <span class="badge {{ 'ok' if badge_tone == 'ok' else 'info' }}">{{ mod.name }}</span>
+        <span class="ed-showcase__sub">{{ mod.subtitle }}</span>
+      </div>
+      <h2 id="ed-mod-{{ mod.key }}" class="ed-showcase__title">{{ mod.headline }}</h2>
+      <p class="ed-showcase__lede">{{ mod.summary }}</p>
+      <ul class="ed-points">
+        {% for lead, text in mod.highlights %}
+        <li class="ed-points__item">
+          <span class="ed-points__mark" aria-hidden="true">{{ icon("ok") }}</span>
+          <span><strong>{{ lead }}:</strong> {{ text }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      <details class="ed-details">
+        <summary>{{ mod.included_summary }}</summary>
+        <p>{{ mod.included_details }}</p>
+      </details>
+      {% if learn_url %}
+      <p class="ed-showcase__link"><a class="btn secondary small" href="{{ learn_url }}" rel="noopener noreferrer">Learn more</a></p>
+      {% endif %}
+    </div>
+
+    <figure class="ed-showcase__media">
+      <div class="ed-shot-frame">
+        <img class="ed-shot ed-shot--light" src="{{ static_url(mod.preview_light) }}" alt="{{ mod.preview_alt }}" loading="lazy">
+        <img class="ed-shot ed-shot--dark" src="{{ static_url(mod.preview_dark) }}" alt="{{ mod.preview_alt }}" loading="lazy">
+      </div>
+      <figcaption class="ed-shot-cap">Preview &middot; {{ mod.preview_label }} (Harbourside demo data)</figcaption>
+    </figure>
+  </article>
+  {% endfor %}
+</div>
+
+{% if unentitled %}
+<section class="card ed-cta" aria-labelledby="ed-cta-title">
+  <div class="ed-cta__text">
+    {% if unentitled | length == 1 %}
+    <h2 id="ed-cta-title">Interested in adding {{ unentitled[0].name }}?</h2>
+    {% else %}
+    <h2 id="ed-cta-title">Ready to explore Assizio Intelligence or Assizio Identity?</h2>
+    {% endif %}
+    <p>Commercial modules ship as separate signed packages layered directly on Assizio Core. Your existing database, records, and history stay in place when you upgrade.</p>
+  </div>
+  <a class="btn" href="{{ licensing_mailto }}">{{ licensing_email }}</a>
+</section>
+{% endif %}
+{% endblock %}

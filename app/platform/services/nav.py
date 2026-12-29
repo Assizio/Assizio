@@ -217,8 +217,12 @@ GROUPS: tuple[Group, ...] = (
         )),
         Item("Service desk", "/admin/service-desk", ("service_desk",), kind="configuration",
              category="Register set-up"),  # #266
-        # 3.10.0 (#520): which optional modules are on (app/platform/services/modules.py).
-        Item("Modules and modes", "/admin/modules", ("modules",), kind="configuration", category="Register set-up"),
+        # 3.10.0 (#520): which optional modules are on (app/platform/services/modules.py); #1050 adds Editions tab.
+        Item("Modules and modes", "/admin/modules", ("modules", "editions"), kind="configuration",
+             category="Register set-up", tabs=(
+            ("Modules and modes", "/admin/modules", "modules"),
+            ("Editions and add-ons", "/editions", "editions"),
+        )),
         Item("Branding", "/admin/branding", ("branding",), kind="configuration", category="Appearance"),
         Item("Home dashboard", "/admin/dashboard", ("admin_dashboard",), kind="configuration",
              category="Appearance"),  # 2.48.0: the organisation's default

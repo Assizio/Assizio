@@ -1,5 +1,33 @@
 [
   {
+    "version": "4.3.0",
+    "date": "2026-12-29",
+    "summary": "A new Editions and add-ons overview, admin relinking for rehired people on Leavers, and improved Microsoft Defender and Configuration Manager sync reliability.",
+    "admin": [
+      "No new setting or permission is needed when upgrading from 4.2.1."
+    ],
+    "changed": [
+      "Added an Editions and add-ons page under Settings and Help, alongside a summary of unenabled add-on connectors on the Connectors page.",
+      "Configuration Manager device and application imports now request a fixed sort order while paging.",
+      "Release notes now group every change clearly under New, Changed, Fixed, Security and Removed headings."
+    ],
+    "fixed": [
+      "Administrators can now relink a rehired person on Leavers directly to their active Microsoft account instead of leaving them listed under their previous disabled account.",
+      "Defender for Business imports fall back automatically to per-machine software inventory when bulk export endpoints return empty lists."
+    ],
+    "core": {
+      "summary": "A new Editions and add-ons overview in Assizio Core and clearer structured release notes.",
+      "admin": [
+        "No new setting or permission is needed when upgrading from 4.2.1."
+      ],
+      "changed": [
+        "Added an Editions and add-ons page under Settings and Help, alongside a summary of optional add-on connectors on the Connectors page.",
+        "Release notes now group every change clearly under New, Changed, Fixed, Security and Removed headings."
+      ],
+      "fixed": []
+    }
+  },
+  {
     "version": "4.2.1",
     "date": "2026-12-29",
     "summary": "A maintenance release that fixes a switched-off Harbourside demo account and refreshes the roadmap.",

@@ -1,26 +1,63 @@
-# Assizio Core changelog
+# Assizio Core Changelog
+
+All notable changes to **Assizio Core** are documented here under **New**, **Changed**, **Fixed**, **Security**, and **Removed**.
+
+## 4.3.0 (29 December 2026)
+
+Upgrade from 4.2.1 at 0005 (or from 4.1.1 at 0003). No new schema migration, setting, or permission is required.
+
+### New
+
+- Added an **Editions and add-ons** overview page (`/editions`, linked from Settings and Help for non-Staff roles) and a calm summary of optional Intelligence and Identity connectors at the bottom of **Settings → Connectors**.
+
+### Changed
+
+- Overhauled the public README with a visual product tour (all 6 light and dark Harbourside screenshots), an Asset Intelligence architecture diagram, and clearer Core vs Intelligence vs Identity positioning.
+- Standardised all `4.x` public release notes under canonical **New**, **Changed**, **Fixed**, **Security**, and **Removed** sections.
+- Aligned PostgreSQL 18 support and PostgreSQL 17 logical-upgrade guidance in `docs/DEPLOY.md` and updated `docs/CONNECTORS.md` with live Microsoft 365 Business Premium connector verification notes.
 
 ## 4.2.1 (29 December 2026)
 
-Upgrade from 4.1.1 at 0003 (Core migrates to 0005). Includes everything from 4.2.0 plus a Harbourside demo fix.
+Upgrade from 4.2.0 at 0005 (or from 4.1.1 at 0003). No new schema migration, setting, or permission is required.
 
-- Flexible asset, source record, and register columns now use PostgreSQL `JSONB` with GIN indexes for faster search and filtering.
-- Hardened the default Compose setup with a read-only root filesystem and bounded `/tmp` tmpfs, and added a hash-verified `requirements-dev.lock` for development and test dependencies.
-- Fixed owner confirmation rules (requiring recent connector activity for automatic confirmations, person-over-team precedence, preserving manual review dates on frequency changes, and computing blank next-review dates), CSV people import savepoints, linked-only Entra leaver states, consistent secret trimming, blank-date sorting, and the Harbourside demo leaver link.
+### Fixed
+
+- Linked the fictional Harbourside demo leaver to their demo Microsoft Entra identity so `demo-data load` records their disabled account state under the linked-only leaver rule.
+- Refreshed the built-in roadmap snapshot.
 
 ## 4.2.0 (29 December 2026)
 
-- Flexible asset, source record, and register columns now use PostgreSQL `JSONB` with GIN indexes for faster search and filtering.
-- Hardened the default Compose setup with a read-only root filesystem and bounded `/tmp` tmpfs, and added a hash-verified `requirements-dev.lock` for development and test dependencies.
-- Fixed owner confirmation rules (requiring recent connector activity for automatic confirmations, person-over-team precedence, preserving manual review dates on frequency changes, and computing blank next-review dates), CSV people import savepoints, consistent secret trimming, and blank-date sorting.
+Upgrade from 4.1.1 at 0003 (Core migrates to 0005).
+
+### Changed
+
+- Converted flexible asset, source record, and register JSON columns to PostgreSQL `JSONB` with GIN indexes for faster search and filtering.
+
+### Fixed
+
+- Automatic owner confirmations now require both a recent connector sync and recent device activity (`last_seen`) on the same live source record, and skip `in_repair`, `pending_disposal`, and inactive lifecycle stages.
+- Named person owners consistently take precedence over team owners across confirmations, *My items*, search scope, and notifications.
+- Changing an owner confirmation frequency recalculates `next_review` in a single batched update only for inheriting assets whose date still matches the previous calculated date (preserving manual overrides).
+- Newly created assets with `last_reviewed` set and a blank `next_review` always calculate `next_review`.
+- CSV people imports wrap user and team creation in savepoints and reject cross-company email collisions; Entra leaver states apply strictly to linked Entra identities.
+- Surrounding whitespace is stripped from pasted API keys, tokens, client secrets, and URLs while preserving exact characters on user-chosen passwords.
+- Nullable and date list sorts place blank values last in both ascending and descending directions.
+
+### Security
+
+- Hardened the default Docker Compose setup (`app` and `worker`) with a read-only root filesystem, bounded `noexec,nosuid,nodev` `/tmp` tmpfs, and `XDG_CACHE_HOME=/tmp/.cache`.
+- Added a hash-verified `requirements-dev.lock` for development and test dependencies.
 
 ## 4.1.1 (27 December 2026)
 
-Core is available as source under Apache 2.0. Build it locally with Docker Engine 28.0.0 or later and the Docker Compose plugin. A signed public Core Docker image is planned for a later release.
+Core is available as source under Apache 2.0. Build it locally with Docker Engine 28.0.0 or later and the Docker Compose plugin. A signed public Core Docker image is planned for a later release. Intelligence and Identity are coming separately (`licensing@assizio.com`).
 
-- Explore the register with the fictional Harbourside company, or import your own people from Microsoft Entra ID and devices from Intune.
-- Manage tags, carry out basic Access Reviews and check the tamper-evident audit log in Core.
-- Docker Compose labels locally built images with the release version.
-- Pressing Escape dismisses label details and keeps them closed while the pointer stays over the label.
+### New
 
-Intelligence and Identity are coming separately. For paid module enquiries, email `licensing@assizio.com`.
+- Explore Assizio Core immediately with the fictional Harbourside demo company, or import your own people from Microsoft Entra ID and devices from Microsoft Intune.
+- Manage tags, run basic Access Reviews, and verify the tamper-evident hash-chained audit log out of the box in Core.
+
+### Fixed
+
+- Docker Compose labels locally built images with the running release version.
+- Pressing Escape dismisses hover label details and keeps them closed while the pointer remains over the label.

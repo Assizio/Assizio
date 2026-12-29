@@ -53,7 +53,7 @@ TASKS = {
                           "/admin/observed-connections", "/admin/software-sources", "/mailboxes/settings"},
     },
     "Register set-up": {
-        "configuration": {"/admin/categories", "/admin/fields", "/admin/service-desk", "/admin/modules"},
+        "configuration": {"/admin/categories", "/admin/fields", "/admin/service-desk", "/admin/modules", "/editions"},
         "record-list": {"/locations"},
         "policy": {"/admin/classification", "/admin/tags", "/admin/owner-confirmation", "/admin/checkout"},
     },
@@ -86,6 +86,7 @@ TABS = {
     },
     "/admin/categories": {"categories": "/admin/categories", "fields": "/admin/fields"},
     "/admin/owner-confirmation": {"owner_confirmation": "/admin/owner-confirmation", "checkout_admin": "/admin/checkout"},
+    "/admin/modules": {"modules": "/admin/modules", "editions": "/editions"},
     "/admin/backups": {"backups": "/admin/backups", "telemetry_notice": "/admin/telemetry"},
 }
 

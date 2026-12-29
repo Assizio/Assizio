@@ -229,5 +229,41 @@ canonical_example: {{ logo_tile(card) }}
   {% endif %}
 </section>
 {% endif %}
+{% if addon_groups %}
+<section class="conn-section conn-addons" aria-labelledby="conn-addons-title">
+  <div class="conn-section__head">
+    <div>
+      <h2 id="conn-addons-title">{{ addon_heading }}</h2>
+      <p class="conn-addons__sub">{{ addon_sub }}</p>
+    </div>
+    <a class="btn secondary small" href="/editions">Compare editions</a>
+  </div>
+  <div class="conn-addons__grid">
+    {% for group in addon_groups %}
+    <div class="card conn-addons__group conn-addons__group--{{ group.accent_tone }}">
+      <header class="conn-addons__head">
+        <span class="badge info">{{ group.module_name }}</span>
+        <span class="aside">{{ group.count_label }}</span>
+      </header>
+      <ul class="conn-addons__list">
+        {% for item in group.items %}
+        <li class="conn-addons__item">
+          <span class="conn-addons__icon" aria-hidden="true">{{ icon(item.icon) }}</span>
+          <div class="conn-addons__body">
+            <h3>{{ item.name }}</h3>
+            <p class="conn__brings">{{ item.brings }}</p>
+            <details class="conn-addons__more">
+              <summary>Details</summary>
+              <p>{{ item.details }}</p>
+            </details>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
 <p class="conn-marks">Microsoft, Azure, Defender and Intune are trademarks of the Microsoft group of companies. Tenable, VMware, vCenter, Flexera and Snow are trademarks of their owners. The register works with these products and is not made or endorsed by their owners.</p>
 {% endblock %}

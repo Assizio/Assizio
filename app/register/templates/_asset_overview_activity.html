@@ -209,7 +209,7 @@
   {% set refused = s.counts.unapproved_software_count or 0 %}
   <p>
     {% if s.counts.installed_app_count is not none %}<span class="badge muted">{{ s.counts.installed_app_count }} installed</span>{% endif %}
-    <span class="badge {{ 'warn' if eos > 0 else 'ok' }}">EOS: {{ eos }}</span>
+    {% if s.counts.eos_software_count is not none %}<span class="badge {{ 'warn' if eos > 0 else 'ok' }}">EOS: {{ eos }}</span>{% endif %}
     {% if s.counts.unapproved_software_count is not none %}<span class="badge {{ 'warn' if refused > 0 else 'ok' }}">Unapproved: {{ refused }}</span>{% endif %}
     {% if s.stale %}<span class="badge warn">Stale</span>{% endif %}
   </p>

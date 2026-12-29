@@ -65,6 +65,8 @@ _RULES: list[tuple[frozenset[str] | None, str, tuple]] = [
     (None, r"/people/\{person_id\}/(erase|export)", BUILT_IN),
     # #270: linking a directory account to a person changes what leavers and licences read, so Admins only.
     (None, r"/people/\{person_id\}/directory(/.*)?", BUILT_IN),
+    # #116: relinking a rehired leaver updates SignInAccount SSO identity, so built-in Admins only.
+    (None, r"/reports/leavers/\{person_id\}/relink", BUILT_IN),
     # A4 (docs/NOTES-NOTIFY-SPEC.md): comments, follows and mentions check the record in services/records; the
     # notification centre is everyone's own; the organisation defaults and the service desk list are Admins'.
     (None, r"/records/\{kind\}/\{record_id\}/(comments|follow|unfollow|mentions|notes)", SIGNED_IN),
@@ -74,6 +76,7 @@ _RULES: list[tuple[frozenset[str] | None, str, tuple]] = [
     # confirming checks again that their role allows the tool (assistant_tools.confirm_preview). Never Staff.
     (None, r"/ai/changes/\{preview_id\}(/(confirm|reject))?", SIGNED_IN),
     (None, r"/account/notifications", SIGNED_IN),
+    (frozenset(READ_METHODS), r"/editions", SIGNED_IN),
     (frozenset({"POST"}), r"/list-views", SIGNED_IN),
     (None, r"/admin/notifications", BUILT_IN),
     (None, r"/admin/service-desk(/.*)?", BUILT_IN),

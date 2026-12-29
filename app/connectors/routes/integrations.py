@@ -387,11 +387,16 @@ def integrations_list(request: Request, db: Session = Depends(get_db),
     # Another connection of a kind that is already set up, and each kind still to set up, from the header's menu.
     add_more = [card for card in cards if card["available"] and card["configured"]]
     add_new = [card for card in cards if card["available"] and not card["configured"]]
+    from app.platform.services import editions_catalog
+
     show_collectors = entitled_state.can_read(entitlements.INTELLIGENCE)
+    addon_groups = editions_catalog.unentitled_connector_groups(entitled_state)
+    addon_heading, addon_sub = editions_catalog.addon_section_copy(addon_groups)
     return render(request, "integrations.html", nav="integrations", cards=cards, filter_links=filter_links,
                   add_more=add_more, add_new=add_new,
                   show_company="company" in listing["labels"], **listing,
-                  collectors=_collector_rows(db, selected) if show_collectors else [])
+                  collectors=_collector_rows(db, selected) if show_collectors else [],
+                  addon_groups=addon_groups, addon_heading=addon_heading, addon_sub=addon_sub)
 
 
 SYNC_PAGE = "/connections/sync"

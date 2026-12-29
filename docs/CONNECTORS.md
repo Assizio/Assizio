@@ -2,9 +2,9 @@
 
 Start with [Intune](#microsoft-intune) for devices or [Microsoft Entra ID](#people-from-microsoft-entra-id) for people. Sign in to Assizio as an administrator.
 
-**Verified against a real tenant or server** — None yet. Live validation is still outstanding. Check a small sample of imported records against the source before relying on the results.
+**Verified against a real tenant or server** — Verified read-only against a live Microsoft 365 Business Premium tenant: Microsoft Intune (managed devices and discovered apps), Microsoft Entra ID people import (including leaver sign-in disable/re-enable deltas), Microsoft 365 licences, Microsoft 365 directory (without `AuditLog.Read.All` / Entra ID P1+), SharePoint, Exchange Online (Graph usage report and mailbox type fallback; Exchange Admin API delegation certificate path not yet live-verified), Microsoft Defender for Endpoint / Defender for Business (devices, Entra ID correlation onto Intune assets, per-machine software inventory fallback, weakness counts, top risky software, and portal deep links; bulk export EOS counts and optional Advanced Hunting require Defender for Endpoint P2), and Azure Resource Graph query execution (verified against a tenant with zero subscriptions; populated subscriptions and managed-identity RBAC links not yet live-verified). Check a small sample of imported records against the source before relying on the results.
 
-**Synthetically tested** — Tests use simulated responses for Intune, Entra people, Microsoft 365 licences and Lenovo warranties. The paid integrations below also use simulated data. Tests for Azure, vCenter, Configuration Manager and Snow have also used local test servers.
+**Synthetically tested** — Lenovo warranties, Tenable Vulnerability Management, Freshservice contracts, Darktrace NETWORK, VMware vCenter, Microsoft Configuration Manager, Snow License Manager and file-based SaaS sources remain synthetically tested. Tests for Azure, vCenter, Configuration Manager and Snow have also used local test servers.
 
 ## Microsoft Intune
 
@@ -39,7 +39,7 @@ Assizio checks the existing source record first, then the Entra device ID, seria
 
 ## Upcoming paid integrations
 
-These connections require separate software and a signed licence. They are unavailable in the Core 4.2.0 download.
+These connections require separate software and a signed licence. They are unavailable in the Core 4.3.0 download.
 
 ### Intelligence
 
@@ -74,7 +74,9 @@ Use the People import app. Add only the application permissions needed for the s
 
 ## Microsoft Defender for Endpoint
 
-Leave **Observe server connections** off if you only need devices and software. If you enable it, check that your subscription includes advanced hunting. Check the daily observation result separately from the device sync.
+On Microsoft Defender for Business (Microsoft 365 Business Premium), Microsoft's bulk software assessment export endpoints return empty lists even after devices are onboarded. When both bulk export endpoints return no rows, Assizio automatically falls back to the per-machine software inventory API (`GET /api/machines/{id}/software`, using the same `Software.Read.All` permission) for up to 500 onboarded devices. This populates installed software counts, weakness totals and top risky software, but does not return software version strings or end-of-support (EOS) status, so the EOS badge is omitted on those devices.
+
+Leave **Observe server connections** off if you only need devices and software. If you enable it, check that your subscription includes Defender for Endpoint P2 advanced hunting (`ThreatHunting.Read.All`); on Business Premium, advanced hunting returns `403` and is skipped without failing the device sync. Check the daily observation result separately from the device sync.
 
 ## Azure resource coverage
 

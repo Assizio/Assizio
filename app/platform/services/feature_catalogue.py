@@ -62,6 +62,7 @@ FEATURES: dict[str, str] = {
     "feature-requests": "feature_requests",
     "whats-new": "whats_new",
     "roadmap": "roadmap",
+    "editions": "settings",
     "help": "help",
     "login": "sign_in",
     "logout": "sign_in",

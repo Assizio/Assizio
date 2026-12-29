@@ -17,7 +17,7 @@ body:
     id: version
     attributes:
       label: Version
-      description: It's in the footer of every page, for example 4.2.1.
+      description: It's in the footer of every page, for example 4.3.0.
     validations:
       required: true
   - type: input
