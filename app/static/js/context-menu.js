@@ -193,6 +193,7 @@
   function buildSingleRowItems(container, row, form) {
     var label = (row.getAttribute("data-ctx-label") || "Record").trim();
     var href = safeActionUrl(row.getAttribute("data-ctx-href") || "", location.origin);
+    var assetHref = safeActionUrl(row.getAttribute("data-ctx-asset-href") || "", location.origin);
     var quick = row.getAttribute("data-ctx-quick") === "1";
     var copyVal = (row.getAttribute("data-ctx-copy") || "").trim();
     var copyLabel = (row.getAttribute("data-ctx-copy-label") || "tag").trim();
@@ -217,6 +218,12 @@
       });
       addItem(container, "Copy link", function () {
         copyText(new URL(href, location.origin).href, "Link");
+      });
+      addedPrimary = true;
+    }
+    if (assetHref) {
+      addItem(container, "Open asset record", function () {
+        window.location.href = assetHref;
       });
       addedPrimary = true;
     }

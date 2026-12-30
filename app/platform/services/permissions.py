@@ -175,6 +175,8 @@ _RULES: list[tuple[frozenset[str] | None, str, tuple]] = [
     (frozenset(READ_METHODS), r"/identities(/.*)?", _area("apps", "view")),
     (frozenset(READ_METHODS), r"/explore/identity/.*", _area("apps", "view")),
     (frozenset({"POST"}), r"/identities/\{identity_id\}/owner", _area("apps", "edit")),
+    (frozenset({"POST"}), r"/identities/\{identity_id\}/owner-suggestion/ask", _area("apps", "edit")),
+    (frozenset({"POST"}), r"/my-assets/nhi-ownership/\{suggestion_id\}", SIGNED_IN),
     (frozenset(READ_METHODS), r"/mailboxes(/.*)?", _area("apps", "view")),  # #271: as the Microsoft 365 page
 ]
 _COMPILED = [(methods, re.compile(pattern + r"\Z"), rule) for methods, pattern, rule in _RULES]

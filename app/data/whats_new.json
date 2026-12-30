@@ -1,5 +1,35 @@
 [
   {
+    "version": "4.9.0",
+    "date": "2026-12-30",
+    "summary": "Tabbed My items Action Hub, Non-Human Identity ownership attribution with employee confirmation, unified person offboarding review, and cleaner two-line directory rows with lead-driver risk badges.",
+    "admin": [
+      "Upgrading from 4.8.0 adds a table for non-human identity ownership suggestions in Assizio Identity. No new connector permission or environment setting is required."
+    ],
+    "changed": [
+      "Upgraded My items into a tabbed Action Hub (All, Needs action, My assets and loans, and Recent activity) so staff can confirm assets, acknowledge deliveries, and respond to ownership requests from one workspace.",
+      "Added deterministic ownership suggestions for non-human identities with one-click Ask to confirm ownership requests, employee accept or decline cards in My items, and a unified person or team owner selector.",
+      "Added a dedicated person offboarding review page under Leavers combining active assets, loans, owned non-human identities with inline handover, licences, mailboxes, directory roles, and an optional connected-AI summary.",
+      "Refined the Directory list into uniform two-line rows showing quiet origin and warning badges before publisher, linking directly to identity profiles with linked assets in the row menu and lead-driver risk badges."
+    ],
+    "fixed": [
+      "Added a Governance Signal for active non-human identities still owned by disabled or missing Entra accounts and fixed database downgrade handling for extension migration tables."
+    ],
+    "core": {
+      "summary": "Tabbed My items Action Hub bringing pending confirmations, deliveries, loans, and recent activity into one clear workspace.",
+      "admin": [
+        "No new setting, migration, or permission is required when upgrading Assizio Core from 4.8.0."
+      ],
+      "changed": [
+        "Upgraded My items into a tabbed Action Hub with All, Needs action, My assets and loans, and Recent activity tabs, plus a clean hook for optional modules to surface action cards.",
+        "Added an Open asset record option to the shared row context menu."
+      ],
+      "fixed": [
+        "Fixed database downgrade handling for optional module version tables and hardened My items action path checks and activity scoping."
+      ]
+    }
+  },
+  {
     "version": "4.8.0",
     "date": "2026-12-30",
     "summary": "First-class Non-Human Identity domain: App Registrations, secret and certificate expiry tracking, Service Principal sign-ins, PIM eligible roles, role-assignable security groups, provenance classification, and Explorer and Governance Signal integration.",

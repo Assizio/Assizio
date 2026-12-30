@@ -96,9 +96,28 @@ def _seed(app, db, make_asset, make_contract):
     supplier = Supplier(name=MARKER, contact_email="ann.marker@example.org", notes=MARKER)
     contract = make_contract(name=MARKER, reference=MARKER)
     db.add_all([person, supplier])
+    db.flush()
+    ids = {"asset_id": asset.id, "person_id": person.id, "user_id": person.id, "supplier_id": supplier.id,
+           "contract_id": contract.id}
+    from app.platform import extensions
+
+    if extensions.load().has("ee.identity"):
+        from ee.identity.models import Identity
+
+        ident = Identity(
+            company_id=asset.company_id,
+            provider="entra",
+            identity_kind="app_registration",
+            external_id="telemetry-seed-ext-1",
+            app_id="00000000-0000-0000-0000-000000007781",
+            display_name=MARKER,
+            provenance_tier="internal",
+        )
+        db.add(ident)
+        db.flush()
+        ids["identity_id"] = ident.id
     db.commit()
-    return {"asset_id": asset.id, "person_id": person.id, "user_id": person.id, "supplier_id": supplier.id,
-            "contract_id": contract.id}
+    return ids
 
 
 def _path(route_path: str, ids: dict) -> str:

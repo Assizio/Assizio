@@ -205,8 +205,30 @@ def downgrade(engine: Engine, revision: str) -> None:
 
     Prefer restoring the pre-upgrade backup (docs/DEPLOY.md, "Rolling back"): a downgrade
     drops the columns and tables a release added, and the data in them with it.
+
+    When taking a database all the way back to ``"base"``, registered extension histories
+    that have already been applied are downgraded (and their version tables dropped) first
+    so extension-owned triggers/FKs on Core functions or tables never block Core's ``base``
+    downgrade.
     """
-    _run_guarded(engine, lambda conn: command.downgrade(_config(conn), revision))
+    def action(conn) -> None:
+        if revision == "base":
+            from app.platform import extensions
+
+            existing = set(inspect(conn).get_table_names())
+            for spec in reversed(extensions.load().migrations()):
+                if spec.version_table not in existing or not spec.migrations_dir.is_dir():
+                    continue
+                if package_head(spec.migrations_dir) is None:
+                    continue
+                if not spec.version_table.isidentifier():
+                    raise MigrationError(f"Invalid extension version table name: {spec.version_table!r}")
+                command.downgrade(_package_config(conn, spec.migrations_dir, spec.version_table), "base")
+                quoted = conn.dialect.identifier_preparer.quote(spec.version_table)
+                conn.execute(text(f"DROP TABLE IF EXISTS {quoted}"))
+        command.downgrade(_config(conn), revision)
+
+    _run_guarded(engine, action)
 
 
 def _include(obj, name, type_, reflected, compare_to) -> bool:

@@ -47,22 +47,65 @@ canonical_example: {{ asset_shown(asset) }}
 <p class="help my-teams">Your teams: {{ teams | map(attribute="name") | join(", ") }}.</p>
 {% endif %}
 
+<nav class="tabs sw-tabs id-tabs my-hub-tabs" aria-label="My items views">
+  {% for key, label in hub_tabs %}
+  <a href="/my-assets{% if key != 'all' %}?tab={{ key }}{% endif %}"{% if active_tab == key %} class="active" aria-current="page"{% endif %}>
+    {{ label }}{% if key == 'actions' and actions_count %} <span class="sw-count">{{ actions_count }}</span>{% elif key == 'assets' and assets_count %} <span class="sw-count">{{ assets_count }}</span>{% endif %}
+  </a>
+  {% endfor %}
+</nav>
+
 <div class="my-items">
-{{ list_controls(controls) }}
-{% if subset %}<p class="help">Filters apply to your items. Deliveries awaiting receipt are always shown separately. Confirm each item individually in a filtered or paged list.</p>{% endif %}
-{% set has_any = rows or in_name or to_accept or held or deliveries %}
-{% set quiet = todo | length == 1 and todo[0].tone == "ok" %}
-{% if not has_any and subset %}
+{% if active_tab == "recent" %}
+<section class="card my-hub-card" id="recent-activity">
+  <div class="my-hub-card__head">
+    <h2>Recent activity</h2>
+    <span class="quiet">Your latest confirmations, receipts and responses</span>
+  </div>
+  {% if recent_items %}
+  <div class="my-hub-list">
+    {% for entry in recent_items %}
+    <div class="my-hub-row">
+      <div class="my-hub-row__body">
+        <div class="my-hub-row__title">
+          {% if entry.href %}<a href="{{ entry.href }}">{{ entry.summary }}</a>{% else %}<strong>{{ entry.summary }}</strong>{% endif %}
+          <span class="badge muted">{{ entry.kind_label }}</span>
+        </div>
+        <span class="my-hub-row__sub">{{ entry.at | datetime }}</span>
+      </div>
+      <div class="my-hub-row__actions">
+        <span class="badge {{ entry.outcome_tone }}">{{ entry.outcome_label }}</span>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="help">No recent confirmations, deliveries or responses recorded yet.</p>
+  {% endif %}
+</section>
+{% else %}
+{% if active_tab in ("all", "assets") %}{{ list_controls(controls) }}{% elif subset %}<p class="help">A saved filter or page is active. <a href="{{ controls.queue_clear if controls else '/my-assets?all=1&tab=actions' }}">Clear filter</a></p>{% endif %}
+{% if subset and active_tab in ("all", "assets") %}<p class="help">Filters apply to your items. Deliveries awaiting receipt are always shown separately. Confirm each item individually in a filtered or paged list.</p>{% endif %}
+{% set has_any_assets = rows or in_name or to_accept or held %}
+{% set has_any = has_any_assets or deliveries or action_queues %}
+{% set quiet = todo | length == 1 and todo[0].tone == "ok" and not deliveries %}
+{% if active_tab == "actions" and not actions_count %}
+{{ empty_state("Nothing needs you now", "You have no pending requests, deliveries, devices to accept or due confirmations.", art="crystal") }}
+{% elif active_tab == "assets" and not has_any_assets and subset %}
+{{ no_matches("items", controls.q if controls else "", controls.queue_clear if controls else "/my-assets?all=1&tab=assets") }}
+{% elif active_tab == "assets" and not has_any_assets %}
+{{ empty_state("Nothing in your name yet", "You do not own any active assets. When an asset names you, or a team you are in, as its owner, it appears here.", art="register") }}
+{% elif not has_any and subset %}
 {{ no_matches("items", controls.q if controls else "", request.url.path) }}
 {% elif not has_any %}
 {{ empty_state("Nothing in your name yet", "You do not own any active assets. When an asset names you, or a team you are in, as its owner, it appears here.", art="register") }}
-{% elif deliveries %}
+{% elif deliveries and active_tab in ("all", "actions") %}
 <p class="help">Confirm receipt only when the asset has arrived.</p>
-{% elif quiet and subset %}
+{% elif quiet and subset and active_tab in ("all", "actions") %}
 <p class="help">No items on this page need confirmation or acceptance.</p>
-{% elif quiet %}
+{% elif quiet and active_tab == "all" %}
 {{ empty_state("Nothing needs you now", "No asset is due for confirmation, and no device is waiting for you to accept it.", art="crystal") }}
-{% else %}
+{% elif not quiet and active_tab in ("all", "actions") %}
 {%- set tones = todo | map(attribute="tone") | list %}
 {%- set worst = "bad" if "bad" in tones else ("warn" if "warn" in tones else "info") %}
 <div class="verdict verdict--{{ worst }} my-todo">
@@ -71,7 +114,44 @@ canonical_example: {{ asset_shown(asset) }}
 </div>
 {% endif %}
 
-{% if deliveries or deliveries_page > 1 %}
+{% if active_tab in ("all", "actions") and action_queues %}
+{% for queue in action_queues %}
+<section class="card my-hub-card" id="queue-{{ queue.key }}">
+  <div class="my-hub-card__head">
+    <h2>{{ queue.title }}</h2>
+    {% if queue.badge_text %}<span class="badge {{ queue.badge_tone }}">{{ queue.badge_text }}</span>{% endif %}
+  </div>
+  {% if queue.purpose %}<p class="section-purpose">{{ queue.purpose }}</p>{% endif %}
+  <div class="my-hub-list">
+    {% for item in queue.items %}
+    <div class="my-hub-row">
+      <div class="my-hub-row__body">
+        <div class="my-hub-row__title">
+          {% if item.href %}<a href="{{ item.href }}">{{ item.title }}</a>{% else %}<strong>{{ item.title }}</strong>{% endif %}
+          {% if item.kind_badge %}<span class="badge muted">{{ item.kind_badge }}</span>{% endif %}
+        </div>
+        {% if item.subtitle %}<span class="my-hub-row__sub">{{ item.subtitle }}</span>{% endif %}
+        {% if item.meta_line %}<span class="my-hub-row__sub">{{ item.meta_line }}</span>{% endif %}
+      </div>
+      {% if item.buttons %}
+      <div class="my-hub-row__actions">
+        {% for btn in item.buttons %}
+        <form method="post" action="{{ btn.action_url }}"{% if btn.confirm_text %} data-confirm="{{ btn.confirm_text }}"{% endif %}>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          {% for fk, fv in btn.fields %}<input type="hidden" name="{{ fk }}" value="{{ fv }}">{% endfor %}
+          <button type="submit" class="btn small{% if btn.style == 'secondary' %} secondary{% endif %}" aria-label="{{ btn.aria_label }}">{{ btn.label }}</button>
+        </form>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endfor %}
+{% endif %}
+
+{% if active_tab in ("all", "actions") and (deliveries or deliveries_page > 1) %}
 <section class="card" id="deliveries">
   <h2>On the way to you</h2>
   {% for move in deliveries %}
@@ -82,12 +162,12 @@ canonical_example: {{ asset_shown(asset) }}
     <button class="btn secondary" type="submit" aria-label="Confirm receipt of {{ move.asset.asset_tag }}">Confirm receipt</button>
   </form>
   {% endfor %}
-  {% if deliveries_page > 1 %}<a href="/my-assets?deliveries={{ deliveries_page - 1 }}#deliveries">Previous deliveries</a>{% endif %}
-  {% if more %}<a href="/my-assets?deliveries={{ deliveries_page + 1 }}#deliveries">Next deliveries</a>{% endif %}
+  {% if deliveries_page > 1 %}<a href="/my-assets?{% if active_tab != 'all' %}tab={{ active_tab }}&amp;{% endif %}deliveries={{ deliveries_page - 1 }}#deliveries">Previous deliveries</a>{% endif %}
+  {% if more %}<a href="/my-assets?{% if active_tab != 'all' %}tab={{ active_tab }}&amp;{% endif %}deliveries={{ deliveries_page + 1 }}#deliveries">Next deliveries</a>{% endif %}
 </section>
 {% endif %}
 
-{% if to_accept %}
+{% if active_tab in ("all", "actions") and to_accept %}
 <section class="items-section">
   <h2>Devices to accept</h2>
   <p class="section-purpose">{% if terms %}Read the terms, then tick the box on each device you have received.{% else %}Tick the box on each device you have received.{% endif %}</p>
@@ -137,7 +217,32 @@ canonical_example: {{ asset_shown(asset) }}
 </section>
 {% endif %}
 
-{% if rows %}
+{% if active_tab == "actions" and due_rows %}
+<section class="card my-hub-card" id="due-confirmations">
+  <div class="my-hub-card__head">
+    <h2>Assets due for confirmation</h2>
+    <span class="badge warn">{{ due_rows | length }} due</span>
+  </div>
+  <div class="my-hub-list">
+    {% for row in due_rows %}
+    <div class="my-hub-row">
+      <div class="my-hub-row__body">
+        <div class="my-hub-row__title">{{ asset_shown(row.asset) }} <span class="badge warn">{{ status_labels[row.status] }}</span></div>
+        <span class="my-hub-row__sub">Owned by {% if row.team %}{{ row.team.name }}{% else %}Yourself{% endif %} &middot; Next due {{ (row.asset.next_review | date) or "Now" }}</span>
+      </div>
+      <div class="my-hub-row__actions">
+        <form method="post" action="/assets/{{ row.asset.id }}/review?next=/my-assets">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit" class="btn small" aria-label="Confirm {{ row.asset.asset_tag }} {{ row.asset.name }}">Confirm</button>
+        </form>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if active_tab in ("all", "assets") and rows %}
 <section class="items-section">
   <h2>Assets you own</h2>
   <p class="section-purpose">Due soon means within {{ due_soon_days }} days. Your organisation sets how often each asset is confirmed.</p>
@@ -197,14 +302,14 @@ canonical_example: {{ asset_shown(asset) }}
     </table>
   </div>
 </section>
-{% elif has_any and not subset %}
+{% elif active_tab in ("all", "assets") and has_any and not subset %}
 <section class="items-section">
   <h2>Assets you own</h2>
   <p class="section-purpose">You do not own any active assets. When an asset names you, or a team you are in, as its owner, it appears here.</p>
 </section>
 {% endif %}
 
-{% if held %}
+{% if active_tab in ("all", "assets") and held %}
 <section class="items-section">
   <h2>Devices checked out to you</h2>
   <p class="section-purpose">Devices handed to you, with the date of each handover.</p>
@@ -243,7 +348,7 @@ canonical_example: {{ asset_shown(asset) }}
 </section>
 {% endif %}
 
-{% if in_name %}
+{% if active_tab in ("all", "assets") and in_name %}
 <section class="items-section">
   <h2>Devices in your name</h2>
   <p class="section-purpose">Devices that name you as their assigned user or custodian.</p>
@@ -277,6 +382,7 @@ canonical_example: {{ asset_shown(asset) }}
   </div>
 </section>
 {% endif %}
+{% endif %}
 </div>
-{% include "_queue_pager.html" %}
+{% if active_tab in ("all", "assets") or (active_tab == "actions" and (queue_prev or queue_next)) %}{% include "_queue_pager.html" %}{% endif %}
 {% endblock %}

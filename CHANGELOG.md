@@ -2,6 +2,28 @@
 
 All notable changes to **Assizio Core** are documented here under **New**, **Changed**, **Fixed**, **Security**, and **Removed**.
 
+## 4.9.0 (30 December 2026)
+
+Upgrade from 4.8.0 at 0007. No new Core schema migration, setting, or permission is required.
+
+### New
+
+- Evolved **My items** (`/my-assets`) into a tabbed Action Hub with **All**, **Needs action**, **My assets & loans**, and **Recent activity** views, surfacing pending owner confirmations, in-transit deliveries, active loans, recent confirmation and delivery history, and optional extension action queues in one place without JavaScript.
+
+### Changed
+
+- Added an `Extension.my_items_providers` hook so optional extension modules can contribute action cards to **My items** with server-side relative URL sanitisation, CSRF protection, and read-only licence safeguards while keeping Assizio Core strictly isolated.
+- Added an **Open asset record** context-menu action helper (`data-ctx-asset-href`) in the shared list context menu script.
+
+### Fixed
+
+- Fixed database schema downgrade (`app/migrate.py`) to cleanly downgrade and drop extension version tables before downgrading the Core schema to base.
+- Registered the `identities` feature area and `owner` action verb in the anonymous telemetry feature catalogue so extension route telemetry validates cleanly.
+
+### Security
+
+- Hardened **My items** relative action paths against control characters and protocol-relative redirects, scoped **Recent activity** strictly to the signed-in user's own confirmations, received deliveries, and asset access scope, and enforced read-only licence stripping on extension action buttons.
+
 ## 4.8.0 (30 December 2026)
 
 Upgrade from 4.7.0 at 0006. Core schema advances to `0007` (an additive constraint update on `entity_links`); no new setting or permission is required in Assizio Core.

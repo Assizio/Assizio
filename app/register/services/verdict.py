@@ -161,9 +161,12 @@ def team_verdict(members: int, assets: int) -> list[Sentence]:
     return [QUIET]
 
 
-def my_items_verdict(waiting: int, due: int, due_soon: int) -> list[Sentence]:
+def my_items_verdict(waiting: int, due: int, due_soon: int, *, pending_actions: int = 0) -> list[Sentence]:
     """The sentences at the top of My items: what the signed-in person has to do, most urgent first."""
     out: list[Sentence] = []
+    if pending_actions:
+        out.append(Sentence("1 request waits for your response." if pending_actions == 1
+                            else f"{pending_actions} requests wait for your response.", "warn"))
     if waiting:
         out.append(Sentence("1 device waits for you to accept it." if waiting == 1
                             else f"{waiting} devices wait for you to accept them.", "warn"))

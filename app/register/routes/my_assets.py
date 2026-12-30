@@ -21,8 +21,8 @@ from sqlalchemy.orm import Session
 
 from app.models import User
 from app.security import require_csrf
-from app.collaboration.services import checkouts, confirmations
-from app.platform.services import portal
+from app.collaboration.services import checkouts, confirmations, my_items_hub
+from app.platform.services import entitlements as ent_service, permissions, portal
 from app.register.services import moves, verdict
 from app.templating import render
 from app.deps import get_db, user_dep
@@ -33,8 +33,11 @@ router = APIRouter()
 @router.get("/my-assets")
 def my_assets_page(request: Request, db: Session = Depends(get_db),
                    user: User = Depends(user_dep("staff"))) -> Response:
-    """The signed-in person's active assets, owned personally or through a team, due first."""
+    """The signed-in person's unified action hub and active assets (DDR-038, #637)."""
     from app.platform.services import modules
+
+    raw_tab = (request.query_params.get("tab") or "all").strip().lower()
+    active_tab = raw_tab if raw_tab in my_items_hub.VALID_TABS else "all"
 
     raw_page = request.query_params.get("deliveries", "1")
     page = max(1, int(raw_page)) if raw_page.isascii() and raw_page.isdigit() and len(raw_page) < 8 else 1
@@ -54,7 +57,8 @@ def my_assets_page(request: Request, db: Session = Depends(get_db),
                   last="Last confirmed", since="Since", acceptance="Acceptance", role="Your role")
     priority = case((or_(Asset.next_review.is_(None), Asset.next_review <= today_utc()), 0), else_=1)
     context = queue(db, user, request, "my_assets", query, fields, labels, [Asset.asset_tag, Asset.name, Asset.model],
-                    (priority, Asset.next_review.asc().nullslast(), Asset.asset_tag, Asset.id))
+                    (priority, Asset.next_review.asc().nullslast(), Asset.asset_tag, Asset.id),
+                    include=("tab",))
     ids = [row.id for row in context.pop("rows")]
     controls = context["controls"]
     subset = bool(controls["expr"] or controls["q"] or context["queue_prev"] or context["queue_next"])
@@ -68,19 +72,42 @@ def my_assets_page(request: Request, db: Session = Depends(get_db),
     shown = [r.asset for r in rows] + [i.asset for i in in_name] + [c.asset for c in to_accept] + [c.asset for c in held]
     due = sum(1 for r in rows if r.status == confirmations.STATUS_DUE)
     due_soon = sum(1 for r in rows if r.status == confirmations.STATUS_DUE_SOON)
+    due_rows = [r for r in rows if r.status != confirmations.STATUS_CONFIRMED]
+
+    entitlements = ent_service.current(request)
+    action_queues = my_items_hub.collect_extension_queues(db, user, entitlements)
+    ext_pending_count = sum(len(q.items) for q in action_queues)
+    deliveries_shown = deliveries[:25]
+    actions_count = ext_pending_count + len(deliveries_shown) + len(to_accept) + len(due_rows)
+    assets_count = int(context.get("queue_total") or len({a.id for a in shown}))
+
+    can_view_assets = permissions.can(db, user, "assets")
+    recent_items = (
+        my_items_hub.recent_activity(db, user, entitlements, can_view_assets=can_view_assets)
+        if active_tab == "recent"
+        else []
+    )
+
     return render(
-        request, "my_assets.html", nav="my_assets", rows=rows, subset=subset, **context,
+        request, "my_assets.html", nav="my_assets", rows=rows, due_rows=due_rows, subset=subset, **context,
         teams=confirmations.user_teams(db, user),
-        due_count=0 if subset else sum(1 for r in rows if r.status != confirmations.STATUS_CONFIRMED),
+        due_count=0 if subset else len(due_rows),
         status_labels=confirmations.STATUS_LABELS, due_soon_days=confirmations.DUE_SOON_DAYS,
         # Laptop check-out (2.10.0): devices checked out to this person, and those waiting for acceptance.
-        to_accept=to_accept, held=held, deliveries=deliveries[:25], deliveries_page=page, more=len(deliveries) > 25,
+        to_accept=to_accept, held=held, deliveries=deliveries_shown, deliveries_page=page, more=len(deliveries) > 25,
         terms=checkouts.current_terms(db),
         # 2.20.0: the portal.
         in_name=in_name, is_staff=user.role == "staff", summary_fields=portal.STAFF_FIELDS,
         summaries=portal.summaries(db, shown),
-        # 2.30.0: what the person has to do, as the record pages' verdict line (no extra query).
-        todo=verdict.my_items_verdict(len(to_accept), due, due_soon),
+        # 2.30.0 + 4.9.0 (#637, DDR-038): unified action hub tabs, extension queues & recent activity.
+        todo=verdict.my_items_verdict(len(to_accept), due, due_soon, pending_actions=ext_pending_count),
+        active_tab=active_tab,
+        hub_tabs=my_items_hub.MY_ITEMS_TABS,
+        action_queues=action_queues,
+        ext_pending_count=ext_pending_count,
+        actions_count=actions_count,
+        assets_count=assets_count,
+        recent_items=recent_items,
     )
 
 

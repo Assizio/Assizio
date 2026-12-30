@@ -128,6 +128,7 @@ class Extension:
     search_providers: tuple[ProviderSpec, ...] = ()
     signal_providers: tuple[ProviderSpec, ...] = ()
     suggestion_providers: tuple[ProviderSpec, ...] = ()
+    my_items_providers: tuple[ProviderSpec, ...] = ()
     startup_hooks: tuple[ProviderSpec, ...] = ()
     capabilities: tuple[tuple[str, Any], ...] = ()
     secret_forget_hooks: tuple[tuple[str, Callable[[Any, str], None]], ...] = ()
@@ -271,6 +272,9 @@ class ExtensionRegistry:
 
     def suggestion_providers(self) -> list[ProviderSpec]:
         return [p for ext in self._extensions for p in ext.suggestion_providers]
+
+    def my_items_providers(self) -> list[ProviderSpec]:
+        return [p for ext in self._extensions for p in ext.my_items_providers]
 
     def startup_hooks(self) -> list[ProviderSpec]:
         return [p for ext in self._extensions for p in ext.startup_hooks]

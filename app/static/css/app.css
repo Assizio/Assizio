@@ -5251,8 +5251,78 @@ tr:hover .ctx-trigger, tr:focus-within .ctx-trigger, .sugg-row:hover .ctx-trigge
   overflow-wrap: anywhere;
   word-break: break-all;
 }
-.nhi-profile-link {
+.nhi-origin.is-bad {
+  color: var(--crit);
+  font-weight: 600;
+}
+.nhi-origin.is-warn {
+  color: var(--warn);
+  font-weight: 600;
+}
+/* ==== DDR-038 (issue 637): Unified My items Action Hub ==== */
+.my-hub-tabs {
+  margin-bottom: var(--s4);
+}
+.my-hub-card {
+  margin-bottom: var(--s4);
+}
+.my-hub-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s3);
+  margin-bottom: var(--s2);
+}
+.my-hub-card__head h2 {
+  margin: 0;
+}
+.my-hub-list {
+  display: grid;
+}
+.my-hub-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: var(--s3) 0;
+  border-top: 1px solid var(--line);
+}
+.my-hub-row:first-child {
+  border-top: 0;
+  padding-top: var(--s1);
+}
+.my-hub-row:last-child {
+  padding-bottom: 0;
+}
+.my-hub-row__body {
+  min-width: 0;
+  flex: 1 1 260px;
+}
+.my-hub-row__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  font-size: var(--t-sm);
+}
+.my-hub-row__sub {
+  display: block;
+  margin-top: 2px;
   font-size: var(--t-xs);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.my-hub-row__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  flex-shrink: 0;
+}
+.my-hub-row__actions form {
+  margin: 0;
 }
 .nhi-meta-dl {
   margin: 0;
@@ -5314,23 +5384,6 @@ tr:hover .ctx-trigger, tr:focus-within .ctx-trigger, .sugg-row:hover .ctx-trigge
   border-radius: var(--r-md);
   background: var(--surface-2);
   font-size: var(--t-sm);
-}
-.nhi-sub-links {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s2);
-  margin-top: 3px;
-  white-space: normal;
-  overflow: visible;
-}
-.nhi-sub-links a {
-  white-space: nowrap;
-}
-table.list td.c-title > div:has(.nhi-sub-links) {
-  white-space: normal;
-  overflow: visible;
-  text-overflow: clip;
 }
 @media (max-width: 760px) {
   .nhi-cred-table {

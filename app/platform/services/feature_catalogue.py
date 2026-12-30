@@ -32,6 +32,7 @@ FEATURES: dict[str, str] = {
     "requests": "software_requests",
     "licences": "licences",
     "directory": "microsoft_365",
+    "identities": "identities",
     "sharepoint": "sharepoint",
     "mailboxes": "mailboxes",  # #271
     "records": "discussion",  # A4: comments, follows and mentions on a record
@@ -152,7 +153,7 @@ VERBS = frozenset({
     "new", "edit", "delete", "export", "import", "sync", "test", "run", "preview", "confirm", "csv", "pack", "reset",
     "lock", "unlock", "send", "reply", "status", "enable", "disable", "move", "accept", "retire", "return", "checkout",
     "download", "link", "unlink", "start", "callback", "code", "enrol", "recovery", "invite", "rename", "share",
-    "duplicate", "runs", "review", "exclude", "include", "remove", "add", "support", "consent",
+    "duplicate", "runs", "review", "exclude", "include", "remove", "add", "support", "consent", "owner",
 })
 
 
