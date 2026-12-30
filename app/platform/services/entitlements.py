@@ -78,6 +78,7 @@ COMMERCIAL_PATHS: dict[str, tuple[str, ...]] = {
     "/directory": (IDENTITY,),
     "/explore": (INTELLIGENCE,),
     "/freshservice": (INTELLIGENCE,),
+    "/identities": (IDENTITY,),
     "/integrations/azure/missing": (INTELLIGENCE,),
     "/integrations/collectors": (INTELLIGENCE,),
     "/integrations/configmgr/missing": (INTELLIGENCE,),

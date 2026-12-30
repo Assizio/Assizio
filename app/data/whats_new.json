@@ -1,5 +1,36 @@
 [
   {
+    "version": "4.8.0",
+    "date": "2026-12-30",
+    "summary": "First-class Non-Human Identity domain: App Registrations, secret and certificate expiry tracking, Service Principal sign-ins, PIM eligible roles, role-assignable security groups, provenance classification, and Explorer and Governance Signal integration.",
+    "admin": [
+      "Upgrading from 4.7.0 adds tables for first-class non-human identities, non-secret credential metadata, and effective permissions.",
+      "Optional Microsoft Graph permissions unlock deeper telemetry: Application.Read.All (already used for Enterprise Apps) reads App Registrations and credential expiry; AuditLog.Read.All with Entra ID P1 or P2 reads Service Principal sign-ins; RoleEligibilitySchedule.Read.Directory with Entra ID P2 reads PIM eligible roles; GroupMember.Read.All expands role-assignable security groups. Missing scopes degrade cleanly without failing directory imports."
+    ],
+    "changed": [
+      "Evolved Microsoft 365 into a unified Identities and Non-Human Identities workspace with App registrations, Credentials (including a 4-card Credential Expiry Horizon), and Privileged and PIM tabs, a Shadow OAuth posture card, provenance badges, and a Collection coverage notice.",
+      "Added dedicated identity profile pages with a 1-hop blast-radius relationship strip, credential lifespan meters (metadata and hints only, with zero secrets stored), effective, PIM, and group-inherited privilege ledger, owner assignment, and Open in Explorer.",
+      "Added first-class Identity traversal and omnibox search in the Relationship Explorer plus three Governance Signals (expiring credentials, dormant privileged non-human identities, and Shadow OAuth)."
+    ],
+    "fixed": [
+      "Enforced strict secret redaction across connector reads and register writes so raw client secrets, private keys, and tokens are never stored.",
+      "Aligned custom-role route coverage for in-transit move cancellation."
+    ],
+    "core": {
+      "summary": "Extended relationship-graph link constraints and shared Microsoft Entra connector helpers to support optional extension modules cleanly while keeping Assizio Core isolated.",
+      "admin": [
+        "No new setting or permission is required when upgrading Assizio Core from 4.7.0."
+      ],
+      "changed": [
+        "Widened relationship-graph link constraints to accept optional extension records and instantiates and authenticates-as relationships while keeping Core free of optional module tables.",
+        "Added dynamic startup registration hooks for optional governance signals and entity types."
+      ],
+      "fixed": [
+        "Hardened Microsoft Entra directory listing helpers with strict credential-secret stripping and graceful partial-read degradation."
+      ]
+    }
+  },
+  {
     "version": "4.7.0",
     "date": "2026-12-30",
     "summary": "Security and operational hardening release: in-transit move recovery, stricter SSO and audit-chain checks, preserved hand-set asset owners, SQL-backed Microsoft 365 KPI facets, collector and fleet recovery improvements, and accessibility fixes.",

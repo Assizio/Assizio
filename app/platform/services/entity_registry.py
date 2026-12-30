@@ -72,11 +72,13 @@ class EntityDef:
     explorer_meta: ExplorerMeta
     plural: str = ""
     scope_kind: str = "asset"
+    scope_area: str = ""  # optional permission area (e.g. "apps") checked via SearchScope.allows_area()
     tenant_column: str | None = "company_id"
     scope: Callable[[], Any] | None = None  # a SQL criterion narrowing ``model`` to this entity type
     company_sql: Callable[[], Any] | None = None  # the company as SQL, for a type whose tenant column is not one
     search_adapter: Callable[..., Any] | None = None
     risk_hydrator: Callable[..., Any] | None = None
+    entitlement: str = ""  # optional commercial module key required to read this type
 
     def company_column(self) -> Any:
         """The company a row belongs to, as a column or SQL expression; None for a type every company shares."""
@@ -173,11 +175,14 @@ def set_hooks(key: str, *, search_adapter: Callable[..., Any] | None = None,
 
 
 def explorer_meta_payload() -> dict[str, dict]:
-    """``entity_types_meta`` for the Explorer API: every type, in registry order, as the front end draws it."""
+    """``entity_types_meta`` for the Explorer API: every readable type, in registry order, as the front end draws it."""
+    from app.platform.services import entitlements
+
     return {key: {"label": e.label, "plural": e.plural, "icon": e.explorer_meta.icon,
                   "color_token": e.explorer_meta.color_token, "flow_layer_rank": e.explorer_meta.flow_layer_rank,
                   "tenant_scoped": e.tenant_column is not None}
-            for key, e in REGISTRY.items()}
+            for key, e in REGISTRY.items()
+            if not e.entitlement or entitlements.active_can_read(e.entitlement)}
 
 
 assert tuple(REGISTRY) == constants.ENTITY_TYPES, "the registry must declare every entity type, in order"
@@ -192,9 +197,11 @@ def register_entity_type(entry: EntityDef) -> EntityDef:
 
 
 def sync_extension_entity_types() -> None:
-    """Ensure any entity types declared by loaded extensions are present in ``REGISTRY``."""
+    """Synchronize ``REGISTRY`` with entity types declared by currently loaded extensions."""
     from app.platform import extensions
 
+    for key in [k for k in REGISTRY if k not in constants.ENTITY_TYPES]:
+        REGISTRY.pop(key, None)
     for entry in extensions.load().entity_types():
         register_entity_type(entry)
 

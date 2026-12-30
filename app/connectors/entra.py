@@ -388,14 +388,30 @@ DIRECTORY_PARTS = {  # part -> (what it reads, the permission it needs)
     "agents": ("AI agents", "AgentIdentity.Read.All"),
     # 3.6.0 (#422, docs/IDENTITY-SPEC.md call 1): optional, and also needs an Entra ID P1 or P2 licence.
     "signins": ("last sign-in times", "AuditLog.Read.All"),
+    # 4.8.0 (#965): first-class NHI ingestion (App Registrations, SP sign-in activity, PIM eligible roles, role groups).
+    "app_registrations": ("app registrations", "Application.Read.All"),
+    "sp_signins": ("service principal sign-ins", "AuditLog.Read.All"),
+    "pim_roles": ("PIM eligible roles", "RoleEligibilitySchedule.Read.Directory"),
+    "role_groups": ("role-assignable groups", "GroupMember.Read.All"),
 }
 SP_PATH = "/v1.0/servicePrincipals"
+APPLICATIONS_PATH = "/v1.0/applications"
+SP_SIGNINS_PATH = "/beta/reports/servicePrincipalSignInActivities"
+PIM_ELIGIBILITY_PATH = "/v1.0/roleManagement/directory/roleEligibilitySchedules"
 AGENTS_PATH = "/v1.0/servicePrincipals/microsoft.graph.agentIdentity"
 ROLE_ASSIGNMENTS_PATH = "/v1.0/roleManagement/directory/roleAssignments"
 ROLE_DEFINITIONS_PATH = "/v1.0/roleManagement/directory/roleDefinitions"
 GRANTS_PATH = "/v1.0/oauth2PermissionGrants"
 ENTERPRISE_TAG = "WindowsAzureActiveDirectoryIntegratedApp"
-APP_SELECT = "id,appId,displayName,accountEnabled,publisherName,servicePrincipalType,appOwnerOrganizationId"
+ROLE_GROUPS_FILTER = "isAssignableToRole eq true"
+APP_SELECT = (
+    "id,appId,displayName,accountEnabled,publisherName,servicePrincipalType,"
+    "appOwnerOrganizationId,verifiedPublisher,signInAudience,passwordCredentials,keyCredentials"
+)
+APPLICATIONS_SELECT = (
+    "id,appId,displayName,signInAudience,verifiedPublisher,passwordCredentials,"
+    "keyCredentials,web,spa,publicClient"
+)
 DIRECTORY_USERS_SELECT = "id,displayName,mail,userPrincipalName,userType,accountEnabled,createdDateTime"
 # Last sign-in (3.6.0, #422). Microsoft Learn, "List users" and "signInActivity resource type" (8 Dec 2026):
 # signInActivity must be $selected, needs AuditLog.Read.All and Entra ID P1 or P2, caps $top at 500 and is not
@@ -404,11 +420,33 @@ DIRECTORY_USERS_SELECT = "id,displayName,mail,userPrincipalName,userType,account
 SIGN_INS_SELECT = "id,signInActivity"
 SIGN_IN_FIELDS = ("lastSignInDateTime", "lastNonInteractiveSignInDateTime", "lastSuccessfulSignInDateTime")
 UNLICENSED_MARK = "NonPremium"
+UNLICENSED_MARKS = ("nonpremium", "aadpremiumlicenserequired", "premiumlicense", "licenserequired", "notlicensed")
 MAX_APPS = 2_000
+MAX_APPLICATIONS = 2_000
+MAX_SP_SIGNINS = 5_000
+MAX_PIM_SCHEDULES = 10_000
+MAX_ROLE_GROUPS = 500
+MAX_ROLE_GROUP_MEMBERS = 2_000
 MAX_AGENTS = 2_000
 MAX_ROLE_ASSIGNMENTS = 20_000
 MAX_GRANTS = 50_000
 MAX_PER_APP = 5_000  # owners, permissions held or assignments of one app
+_CREDENTIAL_SAFE_FIELDS = (
+    "keyId", "displayName", "hint", "startDateTime", "endDateTime",
+    "usage", "type", "customKeyIdentifier",
+)
+
+
+def _strip_credential_secrets(rows: object) -> list[dict]:
+    """Strip any secret material (``secretText``, ``key``, ``privateKey``) from Graph credential arrays."""
+    if not isinstance(rows, list):
+        return []
+    cleaned: list[dict] = []
+    for item in rows[:100]:
+        if not isinstance(item, dict):
+            continue
+        cleaned.append({k: item[k] for k in _CREDENTIAL_SAFE_FIELDS if k in item})
+    return cleaned
 
 
 class PartError(ConnectorError):
@@ -435,6 +473,13 @@ class DirectoryRead:
     # when the part failed; ``unlicensed`` is True when Microsoft said the tenant has no P1 or P2 licence.
     signins: dict[str, dict] = field(default_factory=dict)
     unlicensed: bool = False
+    # 4.8.0 (#965): App Registrations, SP sign-ins, PIM eligible roles, role-assignable security groups.
+    app_registrations: list[dict] = field(default_factory=list)
+    sp_signins: dict[str, dict] = field(default_factory=dict)
+    pim_roles: list[dict] = field(default_factory=list)
+    role_groups: dict[str, dict] = field(default_factory=dict)
+    sp_signins_unlicensed: bool = False
+    pim_unlicensed: bool = False
 
 
 def _rows(http: HttpClient, headers: Mapping, url: str, path: str | tuple[str, ...], step: str, max_rows: int,
@@ -453,7 +498,10 @@ def _rows(http: HttpClient, headers: Mapping, url: str, path: str | tuple[str, .
         if resp.status_code >= 400:
             code = graph_error(resp)
             raise PartError(f"{step}: HTTP {resp.status_code}{' ' + code if code else ''}.", resp.status_code)
-        body = json_body(resp, step)
+        try:
+            body = json_body(resp, step)
+        except ConnectorError as exc:
+            raise PartError(str(exc)) from None
         value = body.get("value") if isinstance(body, dict) else None
         if not isinstance(value, list):
             raise PartError(f"{step}: the answer has no list.")
@@ -488,7 +536,10 @@ def _one(http: HttpClient, headers: Mapping, url: str, step: str) -> dict:
     if resp.status_code >= 400:
         code = graph_error(resp)
         raise PartError(f"{step}: HTTP {resp.status_code}{' ' + code if code else ''}.", resp.status_code)
-    body = json_body(resp, step)
+    try:
+        body = json_body(resp, step)
+    except ConnectorError as exc:
+        raise PartError(str(exc)) from None
     return body if isinstance(body, dict) else {}
 
 
@@ -534,10 +585,14 @@ def list_directory(http: HttpClient, tenant_id: str, client_id: str, client_secr
                                                        "$select": APP_SELECT, "$top": "100"}),
                       SP_PATH, "Enterprise apps", MAX_APPS)
         resources: dict[str, dict] = {}
+        valid_apps: list[dict] = []
         for app in found:
+            app["passwordCredentials"] = _strip_credential_secrets(app.get("passwordCredentials"))
+            app["keyCredentials"] = _strip_credential_secrets(app.get("keyCredentials"))
             oid = object_id(app.get("id"))
             if not oid:
                 continue
+            valid_apps.append(app)
             base = f"{SP_PATH}/{oid}"
             app["owners"] = _ids(_rows(http, headers, _url(base + "/owners", **{"$select": "id"}), base + "/owners",
                                        "App owners", MAX_PER_APP))
@@ -557,7 +612,7 @@ def list_directory(http: HttpClient, tenant_id: str, client_id: str, client_secr
                     roles_of = {str(r.get("id")): str(r.get("value") or "")[:120]
                                 for r in (sp.get("appRoles") or []) if isinstance(r, dict) and r.get("id")}
                     resources[rid] = {"name": str(sp.get("displayName") or "")[:200], "roles": roles_of}
-        read.apps, read.resource_roles = found, resources
+        read.apps, read.resource_roles = valid_apps, resources
 
     def grants() -> None:
         read.grants = _rows(http, headers, _url(GRANTS_PATH), GRANTS_PATH, "Delegated permissions", MAX_GRANTS)
@@ -590,8 +645,159 @@ def list_directory(http: HttpClient, tenant_id: str, client_id: str, client_secr
                           if isinstance(activity, dict) else {})
         read.signins = times
 
-    for name, run in (("accounts", accounts), ("roles", roles), ("apps", apps), ("grants", grants),
-                      ("agents", agents), ("signins", signins)):
+    def app_registrations() -> None:
+        found = _rows(
+            http, headers,
+            _url(APPLICATIONS_PATH, **{"$select": APPLICATIONS_SELECT, "$top": "100"}),
+            APPLICATIONS_PATH, "App registrations", MAX_APPLICATIONS,
+        )
+        fic_refused = False
+        valid_app_regs: list[dict] = []
+        for app_reg in found:
+            app_reg["passwordCredentials"] = _strip_credential_secrets(app_reg.get("passwordCredentials"))
+            app_reg["keyCredentials"] = _strip_credential_secrets(app_reg.get("keyCredentials"))
+            oid = object_id(app_reg.get("id"))
+            if not oid:
+                continue
+            valid_app_regs.append(app_reg)
+            owners_path = f"{APPLICATIONS_PATH}/{oid}/owners"
+            try:
+                app_reg["owners"] = _ids(
+                    _rows(http, headers, _url(owners_path, **{"$select": "id"}), owners_path,
+                          "App registration owners", MAX_PER_APP)
+                )
+            except PartError as exc:
+                if exc.status == 404:
+                    app_reg["owners"] = []
+                else:
+                    raise
+            if fic_refused:
+                app_reg["federated_credentials"] = None
+                continue
+            fic_path = f"{APPLICATIONS_PATH}/{oid}/federatedIdentityCredentials"
+            try:
+                fics = _rows(
+                    http, headers,
+                    _url(fic_path, **{"$select": "id,name,issuer,subject,audiences"}),
+                    fic_path, "Federated credentials", 200,
+                )
+                app_reg["federated_credentials"] = [
+                    {
+                        "id": str(f.get("id") or "")[:200],
+                        "name": str(f.get("name") or "")[:300],
+                        "issuer": str(f.get("issuer") or "")[:300],
+                        "subject": str(f.get("subject") or "")[:300],
+                    }
+                    for f in fics if isinstance(f, dict)
+                ]
+            except PartError as exc:
+                if exc.status == 403:
+                    fic_refused = True
+                    app_reg["federated_credentials"] = None
+                elif exc.status == 404:
+                    app_reg["federated_credentials"] = []
+                else:
+                    raise
+        read.app_registrations = valid_app_regs
+
+    def sp_signins() -> None:
+        try:
+            found = _rows(
+                http, headers,
+                _url(SP_SIGNINS_PATH, **{"$top": "999"}),
+                SP_SIGNINS_PATH, "Service principal sign-ins", MAX_SP_SIGNINS,
+            )
+        except PartError as exc:
+            low = str(exc).lower()
+            if any(mark in low for mark in UNLICENSED_MARKS):
+                read.sp_signins_unlicensed = True
+            raise
+        by_app: dict[str, dict] = {}
+        for row in found:
+            aid = guid(row.get("appId"))
+            if not aid:
+                continue
+            times: dict[str, str] = {}
+            for key in (
+                "lastSignInActivity",
+                "delegatedClientSignInActivity",
+                "delegatedResourceSignInActivity",
+                "applicationAuthenticationClientSignInActivity",
+                "applicationAuthenticationResourceSignInActivity",
+            ):
+                block = row.get(key)
+                if isinstance(block, dict) and isinstance(block.get("lastSignInDateTime"), str):
+                    times[key] = block["lastSignInDateTime"]
+            by_app[aid] = times
+        read.sp_signins = by_app
+
+    def pim_roles() -> None:
+        try:
+            found = _rows(
+                http, headers,
+                _url(PIM_ELIGIBILITY_PATH, **{"$top": "100"}),
+                PIM_ELIGIBILITY_PATH, "PIM eligible roles", MAX_PIM_SCHEDULES,
+            )
+        except PartError as exc:
+            low = str(exc).lower()
+            if any(mark in low for mark in UNLICENSED_MARKS):
+                read.pim_unlicensed = True
+            raise
+        if found and not read.role_definitions:
+            try:
+                definitions = _rows(
+                    http, headers, _url(ROLE_DEFINITIONS_PATH, **{"$select": "id,displayName"}),
+                    ROLE_DEFINITIONS_PATH, "Role definitions", 5_000,
+                )
+                read.role_definitions = {
+                    str(row.get("id")): str(row.get("displayName") or "")[:200]
+                    for row in definitions if row.get("id")
+                }
+            except PartError:
+                pass
+        read.pim_roles = found
+
+    def role_groups() -> None:
+        groups = _rows(
+            http, headers,
+            _url(GROUPS_PATH, **{"$filter": ROLE_GROUPS_FILTER, "$select": "id,displayName", "$top": "100"}),
+            GROUPS_PATH, "Role-assignable groups", MAX_ROLE_GROUPS,
+        )
+        out: dict[str, dict] = {}
+        for grp in groups:
+            gid = object_id(grp.get("id"))
+            if not gid or gid in out:
+                continue
+            members_path = f"{GROUPS_PATH}/{gid}/members"
+            try:
+                member_rows = _rows(
+                    http, headers,
+                    _url(members_path, **{"$select": "id", "$top": "999"}),
+                    members_path, "Role group members", MAX_ROLE_GROUP_MEMBERS,
+                )
+            except PartError as exc:
+                if exc.status == 404:
+                    member_rows = []
+                else:
+                    raise
+            out[gid] = {
+                "name": str(grp.get("displayName") or "")[:300],
+                "members": _ids(member_rows),
+            }
+        read.role_groups = out
+
+    for name, run in (
+        ("accounts", accounts),
+        ("roles", roles),
+        ("apps", apps),
+        ("grants", grants),
+        ("agents", agents),
+        ("signins", signins),
+        ("app_registrations", app_registrations),
+        ("sp_signins", sp_signins),
+        ("pim_roles", pim_roles),
+        ("role_groups", role_groups),
+    ):
         part(name, run)
     return read
 

@@ -40,16 +40,28 @@ ENTITY_AREAS: dict[str, str] = {
     "team": "people",
     "contract": "contracts",
     "supplier": "suppliers",
+    "identity": "apps",
 }
 
 
 def type_visible(scope: SearchScope, entity_type: str) -> bool:
-    """The reader may see records of this type: a register reader whose scope allows its kind."""
-    return scope.level == LEVEL_REGISTER and scope.allows(entity_registry.get(entity_type).scope_kind)
+    """The reader may see records of this type: a register reader whose scope and entitlement allow its kind."""
+    from app.platform.services import entitlements
+
+    if not entity_registry.is_entity_type(entity_type):
+        return False
+    entry = entity_registry.get(entity_type)
+    if entry.entitlement and not entitlements.active_can_read(entry.entitlement):
+        return False
+    if scope.level != LEVEL_REGISTER:
+        return False
+    if entry.scope_area:
+        return scope.allows_area(entry.scope_area)
+    return scope.allows(entry.scope_kind)
 
 
 def visible_types(scope: SearchScope) -> tuple[str, ...]:
-    return tuple(t for t in constants.ENTITY_TYPES if type_visible(scope, t))
+    return tuple(t for t in entity_registry.REGISTRY if type_visible(scope, t))
 
 
 @dataclass

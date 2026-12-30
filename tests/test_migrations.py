@@ -11,7 +11,7 @@ from sqlalchemy import inspect, text
 from app import migrate
 from app.db import Base
 
-HEAD = "0006"  # 0006_setup_mode_and_evidence_states: Setup mode, first-sync anchor, three-valued evidence (#697, #115)
+HEAD = "0007"  # 0007_entity_links_identity_support: extension-contributed identity nodes & NHI edge types (#965)
 
 
 def test_fresh_database_reaches_head_with_no_drift(empty_engine):

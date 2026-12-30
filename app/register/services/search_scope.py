@@ -96,6 +96,8 @@ class SearchScope:
     tag_limit: frozenset[int] | None = None
     # 2.47.0: for a custom role, the kinds its areas let it view (KIND_AREAS); None for a built-in role.
     custom_kinds: frozenset[str] | None = None
+    # 4.8.0 (#965): for a custom role, every permission area it may view (permissions.AREAS); None for built-in roles.
+    custom_areas: frozenset[str] | None = None
     # #403: a custom role with edit on suppliers sees the same supplier details an Editor does.
     supplier_edit: bool = False
     company_id: int | None = None
@@ -125,6 +127,20 @@ class SearchScope:
     def allows(self, kind: str) -> bool:
         _check(kind)
         return kind in self.kinds()
+
+    def allows_area(self, area: str) -> bool:
+        """May this register reader view records belonging to permission ``area`` (e.g. ``apps``)?"""
+        if self.level != LEVEL_REGISTER or self.tag_limit == frozenset():
+            return False
+        if self.custom_areas is not None:
+            return area in self.custom_areas
+        if self.custom_kinds is not None:
+            return any(KIND_AREAS.get(k) == area for k in self.custom_kinds)
+        from app.platform.services import permissions
+
+        if area in permissions.EDITOR_VIEW_AREAS:
+            return self.role in EDITOR_ROLES
+        return self.role in REGISTER_ROLES
 
     def asset_clause(self):
         """SQL every asset query passes through: the reader's company, and the limit by tag (2.44.0, #82) for a limited
@@ -198,10 +214,12 @@ def scope_for(user: object) -> SearchScope:
             return NOTHING
         grants = permissions.grants_of(session, user)
         kinds = frozenset(kind for kind, area in KIND_AREAS.items() if grants is not None and grants.can(area))
+        areas = frozenset(area for area in permissions.AREAS if grants is not None and grants.can(area))
         known, limit = access.installed_for(session, user)
         if not known:
             limit = access.limit_for(session, user)
-        return SearchScope(LEVEL_REGISTER, user.id, user.role, limit, custom_kinds=kinds, company_id=user.company_id,
+        return SearchScope(LEVEL_REGISTER, user.id, user.role, limit, custom_kinds=kinds, custom_areas=areas,
+                           company_id=user.company_id,
                            supplier_edit=grants is not None and grants.can("suppliers", "edit"))
     if user.role in REGISTER_ROLES:
         from sqlalchemy.orm import object_session

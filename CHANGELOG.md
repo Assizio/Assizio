@@ -2,6 +2,16 @@
 
 All notable changes to **Assizio Core** are documented here under **New**, **Changed**, **Fixed**, **Security**, and **Removed**.
 
+## 4.8.0 (30 December 2026)
+
+Upgrade from 4.7.0 at 0006. Core schema advances to `0007` (an additive constraint update on `entity_links`); no new setting or permission is required in Assizio Core.
+
+### Changed
+
+- Widened the relationship graph `entity_links` check constraints (`0007`) to allow extension-contributed `identity` records and `instantiates` / `authenticates_as` relationships while keeping Assizio Core free of optional module tables.
+- Added entitlement-aware dynamic registration for extension governance signals and entity types at startup so Core stays isolated when optional packages are not installed.
+- Extended the shared Microsoft Entra connector with bounded, optional directory reads (app registrations, service principal sign-in reports, PIM role eligibility schedules, and role-assignable security groups) with strict next-link validation, 403/unlicensed degradation, and credential-secret stripping at the connector boundary.
+
 ## 4.7.0 (30 December 2026)
 
 Upgrade from 4.6.0 at 0006. No new schema migration, setting, or permission is required in Assizio Core.

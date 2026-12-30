@@ -37,7 +37,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 
 from sqlalchemy import Integer, and_, any_, func, literal, or_, select
@@ -87,6 +87,7 @@ class SignalDef:
     entity_types: tuple[str, ...]
     framework_controls: tuple[str, ...]
     evaluate: Evaluator
+    entitlement: str = ""  # optional commercial module key required to evaluate this signal
 
 
 def _link(label: str, url: str, source: str = "assizio") -> dict:
@@ -474,22 +475,46 @@ REGISTRY: dict[str, SignalDef] = {
     )
 }
 SIGNAL_KEYS = tuple(REGISTRY)
+CORE_SIGNAL_KEYS = SIGNAL_KEYS
+
+
+def register_signal(entry: SignalDef) -> SignalDef:
+    """Register an additional governance signal contributed by an extension package (never overrides Core signals)."""
+    if entry.key in CORE_SIGNAL_KEYS:
+        return REGISTRY[entry.key]
+    REGISTRY[entry.key] = entry
+    return entry
+
+
+def sync_extension_signals() -> None:
+    """Synchronize ``REGISTRY`` with governance signals declared by currently loaded extensions."""
+    from app.platform import extensions
+
+    for key in [k for k in REGISTRY if k not in CORE_SIGNAL_KEYS]:
+        REGISTRY.pop(key, None)
+    for spec in extensions.load().signal_providers():
+        if callable(spec.provider):
+            for entry in spec.provider():
+                if spec.entitlement and not entry.entitlement:
+                    entry = replace(entry, entitlement=spec.entitlement)
+                register_signal(entry)
 
 
 class GovernanceSignalRegistry:
     """Runs the evaluators over a batch of entities. ``keys`` limits it to some signals."""
 
     def __init__(self, keys: Iterable[str] | None = None):
-        chosen = SIGNAL_KEYS if keys is None else tuple(keys)
+        chosen = tuple(REGISTRY) if keys is None else tuple(keys)
         unknown = [k for k in chosen if k not in REGISTRY]
         if unknown:
             raise KeyError(f"unknown signal keys: {unknown}")
         self.defs = [REGISTRY[k] for k in chosen]
 
     def evaluate(self, db: Session, refs: Iterable[Ref], today: date | None = None) -> list[GovernanceSignal]:
-        """Every signal for ``refs`` ((entity_type, id) pairs), in SIGNAL_KEYS order then entity order. At most one
+        """Every signal for ``refs`` ((entity_type, id) pairs), in REGISTRY order then entity order. At most one
         statement per evaluator that applies (coverage_gap reads its tools first), whatever the number of entities."""
         from app.models import today_utc
+        from app.platform.services import entitlements
 
         today = today or today_utc()
         ids: dict[str, set[int]] = defaultdict(set)
@@ -498,6 +523,8 @@ class GovernanceSignalRegistry:
         sorted_ids = {t: sorted(v) for t, v in ids.items()}
         out: list[GovernanceSignal] = []
         for entry in self.defs:
+            if entry.entitlement and not entitlements.active_can_read(entry.entitlement):
+                continue
             wanted = {t: sorted_ids[t] for t in entry.entity_types if sorted_ids.get(t)}
             if wanted:
                 found = entry.evaluate(db, wanted, today)

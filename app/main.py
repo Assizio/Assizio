@@ -237,9 +237,10 @@ def create_app(settings: Settings | None = None, *, entitlements: Any = None) ->
     from app import migrate, models  # noqa: F401  (every domain's models register their tables)
 
     extensions.load_models(ext_registry)
-    from app.platform.services import entity_registry
+    from app.platform.services import entity_registry, signals
 
     entity_registry.sync_extension_entity_types()
+    signals.sync_extension_signals()
 
     # Alembic: creates or upgrades the schema; see docs/DEPLOY.md "Upgrading". 2.50.0 (#109): with a lock timeout and a
     # statement timeout, failing with a clear message (migrate.MigrationError) instead of hanging.

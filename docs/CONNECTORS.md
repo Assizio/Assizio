@@ -68,7 +68,7 @@ For **Defender for Endpoint** in Intelligence, grant `Machine.Read.All` and `Sof
 
 Use the People import app. Add only the application permissions needed for the selected import and grant admin consent after each change.
 
-- **Microsoft 365 directory** uses Graph `User.Read.All`, `RoleManagement.Read.Directory`, `Application.Read.All`, `Directory.Read.All` and `AgentIdentity.Read.All`. Last sign-in times also need `AuditLog.Read.All` and Entra ID P1 or P2.
+- **Microsoft 365 directory** uses Graph `User.Read.All`, `RoleManagement.Read.Directory`, `Application.Read.All`, `Directory.Read.All` and `AgentIdentity.Read.All`. Last sign-in times and service principal sign-ins also need `AuditLog.Read.All` and Entra ID P1 or P2; PIM eligible roles use `RoleEligibilitySchedule.Read.Directory` (Entra ID P2) and role-assignable security group expansion uses `GroupMember.Read.All`.
 - **SharePoint** uses Graph `Sites.Read.All` for sites and `GroupMember.Read.All` for group membership and owners.
 - **Exchange Online** uses Graph `Reports.Read.All` and `MailboxSettings.Read`. Follow the instructions in mailbox settings for Exchange permissions, the certificate and role assignments before importing delegation details.
 

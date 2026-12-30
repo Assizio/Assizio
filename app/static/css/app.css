@@ -5122,5 +5122,244 @@ tr:hover .ctx-trigger, tr:focus-within .ctx-trigger, .sugg-row:hover .ctx-trigge
 }
 /* ==== end issue 115 ==== */
 
+/* ==== First-Class Non-Human Identity (issue 965, DDR-037) ==== */
+.nhi-section-kicker {
+  margin: 0 0 var(--s3);
+  font-size: var(--t-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.nhi-flow-card {
+  margin-bottom: var(--s4);
+}
+.nhi-flow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nhi-flow__step {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+}
+.nhi-flow__node {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 170px;
+  max-width: 240px;
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+.nhi-flow__node.is-current {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+.nhi-flow__node.is-warn {
+  border-color: var(--warn);
+}
+.nhi-flow__role {
+  font-size: var(--t-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+}
+.nhi-flow__title {
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nhi-flow__sub {
+  font-size: var(--t-xs);
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nhi-flow__edge {
+  font-size: var(--t-xs);
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.nhi-cred-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  margin: var(--s3) 0 var(--s4);
+}
+.nhi-cred-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(140px, 2fr) auto;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+}
+.nhi-cred-row__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.nhi-cred-row__meta .quiet {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.nhi-table td > div {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: break-word;
+}
+.nhi-table td.nhi-nowrap > div {
+  white-space: nowrap;
+}
+.nhi-cred-table {
+  table-layout: fixed;
+  width: 100%;
+}
+.nhi-cred-table th,
+.nhi-cred-table td {
+  padding-inline: var(--s2);
+  font-size: var(--t-xs);
+}
+.nhi-col-cred { width: 21%; }
+.nhi-col-type { width: 15%; }
+.nhi-col-hint { width: 25%; }
+.nhi-col-exp { width: 13%; }
+.nhi-col-status { width: 26%; }
+.nhi-table code {
+  display: inline-block;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+.nhi-profile-link {
+  font-size: var(--t-xs);
+}
+.nhi-meta-dl {
+  margin: 0;
+  display: grid;
+  gap: var(--s2);
+}
+.nhi-meta-dl dt {
+  font-size: var(--t-xs);
+  font-weight: 600;
+  color: var(--muted);
+}
+.nhi-meta-dl dd {
+  margin: 0 0 var(--s2);
+  font-size: var(--t-sm);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.nhi-meta-dl dd:last-child {
+  margin-bottom: 0;
+}
+.nhi-meta-dl code {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.nhi-cred-meter {
+  width: 100%;
+  height: 10px;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  appearance: none;
+  background: var(--line);
+}
+.nhi-cred-meter.is-bad { accent-color: var(--crit); }
+.nhi-cred-meter.is-warn { accent-color: var(--warn); }
+.nhi-cred-meter.is-ok { accent-color: var(--ok); }
+.nhi-cred-meter.is-muted { accent-color: var(--muted); }
+.nhi-cred-meter::-webkit-progress-bar {
+  background: var(--line);
+  border-radius: 999px;
+}
+.nhi-cred-meter.is-bad::-webkit-progress-value { background: var(--crit); border-radius: 999px; }
+.nhi-cred-meter.is-warn::-webkit-progress-value { background: var(--warn); border-radius: 999px; }
+.nhi-cred-meter.is-ok::-webkit-progress-value { background: var(--ok); border-radius: 999px; }
+.nhi-cred-meter.is-muted::-webkit-progress-value { background: var(--muted); border-radius: 999px; }
+.nhi-cred-meter.is-bad::-moz-progress-bar { background: var(--crit); border-radius: 999px; }
+.nhi-cred-meter.is-warn::-moz-progress-bar { background: var(--warn); border-radius: 999px; }
+.nhi-cred-meter.is-ok::-moz-progress-bar { background: var(--ok); border-radius: 999px; }
+.nhi-cred-meter.is-muted::-moz-progress-bar { background: var(--muted); border-radius: 999px; }
+.nhi-coverage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s4);
+  margin: 0 0 var(--s4);
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  font-size: var(--t-sm);
+}
+.nhi-sub-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  margin-top: 3px;
+  white-space: normal;
+  overflow: visible;
+}
+.nhi-sub-links a {
+  white-space: nowrap;
+}
+table.list td.c-title > div:has(.nhi-sub-links) {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+@media (max-width: 760px) {
+  .nhi-cred-table {
+    table-layout: auto;
+  }
+  .nhi-detail-tabs {
+    flex-wrap: wrap;
+    row-gap: var(--s1);
+  }
+  .nhi-cred-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s2);
+  }
+  .nhi-cred-row .badge {
+    justify-self: start;
+  }
+  .nhi-flow__node {
+    min-width: 0;
+    max-width: none;
+    width: 100%;
+  }
+  .nhi-flow__step {
+    flex-direction: column;
+    align-items: flex-start;
+    width: 100%;
+  }
+}
+/* ==== end issue 965 ==== */
+
+
 
 

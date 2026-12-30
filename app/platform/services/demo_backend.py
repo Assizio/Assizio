@@ -91,6 +91,14 @@ class MicrosoftDemo:
         role_user_read = demo_org.gid("role", "user.read.all")
         role_dir_rw = demo_org.gid("role", "directory.readwrite.all")
         role_mail_read = demo_org.gid("role", "mail.read")
+        role_group_platform = demo_org.gid("role_group", "platform-engineering")
+        fleet_app_id = demo_org.gid("app", "fleet")
+        brightpay_app_id = demo_org.gid("app", "brightpay")
+        zoom_app_id = demo_org.gid("app", "zoom")
+        jira_app_id = demo_org.gid("app", "jira")
+        payroll_reg_oid = demo_org.gid("appreg", "payroll-sync")
+        fleet_reg_oid = demo_org.gid("appreg", "fleet-portal")
+        priya_oid = oid(f"priya.shah@{demo_org.DOMAIN}")
         paths: dict[str, object] = {
             "/v1.0/users": self._users(),
             "/v1.0/subscribedSkus": [{"skuId": s, "skuPartNumber": part, "appliesTo": applies,
@@ -101,10 +109,15 @@ class MicrosoftDemo:
                                                                for k, v in demo_org.ROLE_DEFS.items()],
             "/v1.0/roleManagement/directory/roleAssignments": [
                 {"id": demo_org.gid("ra", email, role), "principalId": oid(email), "roleDefinitionId": role,
-                 "directoryScopeId": "/"} for email, role in org.roles],
+                 "directoryScopeId": "/"} for email, role in org.roles] + [
+                {"id": demo_org.gid("ra", "platform-eng", "sec-admin"), "principalId": role_group_platform,
+                 "roleDefinitionId": "194ae4cb-b126-40b2-bd5b-6091b380977d", "directoryScopeId": "/"},
+            ],
             "/v1.0/oauth2PermissionGrants": [
-                {"id": demo_org.gid("grant", app_id), "clientId": app_id, "consentType": "AllPrincipals",
-                 "resourceId": graph_sp, "scope": "openid profile User.Read"}
+                {"id": demo_org.gid("grant", app_id), "clientId": app_id,
+                 "consentType": "Principal" if app_id == zoom_app_id else "AllPrincipals",
+                 "resourceId": graph_sp,
+                 "scope": "Files.Read.All Mail.Read" if app_id == zoom_app_id else "openid profile User.Read"}
                 for app_id, *_ in org.enterprise_apps],
             "/v1.0/servicePrincipals/microsoft.graph.agentIdentity": [
                 {"id": agent_id, "displayName": name, "accountEnabled": True} for agent_id, name, _ in org.agents],
@@ -117,11 +130,86 @@ class MicrosoftDemo:
                 ]},
             "/v1.0/groups": [{"id": g["id"], "displayName": g["name"]} for g in org.groups],
             "/v1.0/sites/getAllSites": [self._site(g) for g in org.groups],
+            "/v1.0/applications": [
+                {
+                    "id": payroll_reg_oid,
+                    "appId": brightpay_app_id,
+                    "displayName": "Payroll Sync Automation",
+                    "signInAudience": "AzureADMyOrg",
+                    "web": {"redirectUris": ["https://payroll.harbourside.example/auth/callback"]},
+                    "passwordCredentials": [
+                        {
+                            "keyId": demo_org.gid("cred", "payroll-secret-2025"),
+                            "displayName": "Prod-2025",
+                            "hint": "a9K",
+                            "startDateTime": _iso(org.at(-370)),
+                            "endDateTime": _iso(org.at(-4)),
+                        },
+                    ],
+                    "keyCredentials": [
+                        {
+                            "keyId": demo_org.gid("cred", "payroll-cert-2026"),
+                            "displayName": "Payroll-Cert-2026",
+                            "customKeyIdentifier": "4F8A9C10D2E3F4A5B6C7D8E90123456789ABCDEF",
+                            "startDateTime": _iso(org.at(-350)),
+                            "endDateTime": _iso(org.at(14)),
+                        },
+                    ],
+                },
+                {
+                    "id": fleet_reg_oid,
+                    "appId": fleet_app_id,
+                    "displayName": "Fleet Telematics Sync",
+                    "signInAudience": "AzureADMyOrg",
+                    "web": {"redirectUris": ["https://fleet.harbourside.example/callback"]},
+                    "passwordCredentials": [
+                        {
+                            "keyId": demo_org.gid("cred", "fleet-secret-2026"),
+                            "displayName": "Fleet-API-2026",
+                            "hint": "f4Q",
+                            "startDateTime": _iso(org.at(-180)),
+                            "endDateTime": _iso(org.at(55)),
+                        },
+                    ],
+                    "keyCredentials": [],
+                },
+            ],
+            f"/v1.0/applications/{payroll_reg_oid}/owners": [{"id": priya_oid}],
+            f"/v1.0/applications/{payroll_reg_oid}/federatedIdentityCredentials": [
+                {
+                    "id": demo_org.gid("fic", "github-payroll"),
+                    "name": "github-deploy-oidc",
+                    "issuer": "https://token.actions.githubusercontent.com",
+                    "subject": "repo:harbourside/payroll-sync:ref:refs/heads/main",
+                    "audiences": ["api://AzureADTokenExchange"],
+                },
+            ],
+            f"/v1.0/applications/{fleet_reg_oid}/owners": [],
+            f"/v1.0/applications/{fleet_reg_oid}/federatedIdentityCredentials": [],
+            "/beta/reports/servicePrincipalSignInActivities": [
+                {"appId": brightpay_app_id, "lastSignInActivity": {"lastSignInDateTime": _iso(org.at(-1))}},
+                {"appId": fleet_app_id, "lastSignInActivity": {"lastSignInDateTime": _iso(org.at(-2))}},
+                {"appId": jira_app_id, "lastSignInActivity": {"lastSignInDateTime": _iso(org.at(-1))}},
+                {"appId": zoom_app_id, "lastSignInActivity": {"lastSignInDateTime": _iso(org.at(-142))}},
+            ],
+            "/v1.0/roleManagement/directory/roleEligibilitySchedules": [
+                {"principalId": fleet_app_id, "roleDefinitionId": "194ae4cb-b126-40b2-bd5b-6091b380977d",
+                 "directoryScopeId": "/"},
+                {"principalId": brightpay_app_id, "roleDefinitionId": "f2ef992c-3afb-46b9-b7cf-a126ee74c451",
+                 "directoryScopeId": "/"},
+            ],
+            f"/v1.0/groups/{role_group_platform}/members": [{"id": brightpay_app_id}, {"id": priya_oid}],
         }
         apps = []
         for app_id, name, publisher, owners, assigned in org.enterprise_apps:
-            apps.append({"id": app_id, "appId": app_id, "displayName": name, "accountEnabled": True,
-                         "publisherName": publisher, "servicePrincipalType": "Application"})
+            app_row = {
+                "id": app_id, "appId": app_id, "displayName": name, "accountEnabled": True,
+                "publisherName": publisher, "servicePrincipalType": "Application",
+                "appOwnerOrganizationId": demo_org.TENANT_ID if app_id in (brightpay_app_id, fleet_app_id) else demo_org.gid("ext-tenant", name),
+            }
+            if name in ("Atlassian Cloud", "HubSpot", "DocuSign"):
+                app_row["verifiedPublisher"] = {"displayName": publisher}
+            apps.append(app_row)
             base_path = f"/v1.0/servicePrincipals/{app_id}"
             paths[base_path + "/owners"] = [{"id": oid(e)} for e in owners]
             assignments = []
@@ -199,6 +287,10 @@ class MicrosoftDemo:
             return httpx.Response(200, content=self._usage_csv())
         if host != "graph.microsoft.com":
             return httpx.Response(404, json={"error": {"code": "itemNotFound"}})
+        if path == "/v1.0/groups" and "isAssignableToRole" in request.url.params.get("$filter", ""):
+            return httpx.Response(200, json={"value": [
+                {"id": demo_org.gid("role_group", "platform-engineering"), "displayName": "Platform Engineering"},
+            ]})
         if path.startswith("/v1.0/reports/getMailboxUsageDetail"):
             return httpx.Response(302, headers={"Location": f"https://{REPORT_HOST}/data/download/demo"})
         if path.endswith("/mailboxSettings"):

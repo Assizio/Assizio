@@ -148,6 +148,9 @@ LINK_RELATIONS = {
 # twelfth relationship ("business app / asset / supplier / contract supports business service").
 ENTITY_TYPES = ("asset", "business_app", "person", "supplier", "contract", "team", "location", "certificate",
                 "licence", "business_service")
+# 4.8.0 (#965, migration 0007): extension-contributed entity types permitted on ``entity_links`` while Core keeps
+# ``ENTITY_TYPES`` at its 10 built-in types when optional modules are absent.
+ENTITY_LINK_TYPES = ENTITY_TYPES + ("identity",)
 EDGE_RELATIONSHIPS = {
     "hosted_on": "Hosted on",
     "depends_on": "Depends on",
@@ -161,6 +164,8 @@ EDGE_RELATIONSHIPS = {
     "member_of": "Member of",
     "located_at": "Located at",
     "supports": "Supports",
+    "instantiates": "Instantiates",
+    "authenticates_as": "Authenticates as",
 }
 EDGE_STATUSES = ("active", "stale")
 EDGE_ORIGIN_MANUAL = "manual"

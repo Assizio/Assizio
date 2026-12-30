@@ -356,10 +356,18 @@ def load(*, allow_ee: bool | None = None) -> ExtensionRegistry:
 
 def reset_for_tests(*, allow_ee: bool = True) -> None:
     """Reset cached extension registry in tests (e.g. to simulate pure Core with ``allow_ee=False``)."""
+    import sys
+
     global _REGISTRY, _ALLOW_EE
     with _LOCK:
         _ALLOW_EE = allow_ee
         _REGISTRY = None
+    er = sys.modules.get("app.platform.services.entity_registry")
+    if er is not None and hasattr(er, "sync_extension_entity_types"):
+        er.sync_extension_entity_types()
+    sg = sys.modules.get("app.platform.services.signals")
+    if sg is not None and hasattr(sg, "sync_extension_signals"):
+        sg.sync_extension_signals()
 
 
 def load_models(reg: ExtensionRegistry | None = None) -> None:
