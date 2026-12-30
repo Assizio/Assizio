@@ -36,7 +36,8 @@ INTELLIGENCE_TABLES = (
     "business_services", "entity_links", "observed_connections", "relationship_feeds", "relationship_runs",
     "relationship_facts", "relationship_resets", "relationship_identities", "tags", "tag_rules", "asset_tags",
     "access_limits", "custom_roles", "service_accounts", "coverage_alerts", "coverage_alert_people",
-    "coverage_alert_teams", "coverage_alert_exclusions", "coverage_gaps", "alert_lists", "alert_list_people",
+    "coverage_alert_teams", "coverage_alert_exclusions", "coverage_gaps", "coverage_policies",
+    "coverage_policy_versions", "coverage_policy_exceptions", "alert_lists", "alert_list_people",
     "alert_sends", "asset_daily_facts", "licence_daily_facts", "reports", "device_security", "device_security_history",
     "device_software_posture", "device_software_posture_history", "collectors", "freshservice_references",
 )
@@ -48,8 +49,12 @@ IDENTITY_TABLES = (
 
 
 def filled(db, tables) -> dict[str, int]:
-    """The tables among ``tables`` that hold rows, with how many."""
-    counts = {name: db.scalar(select(func.count()).select_from(Base.metadata.tables[name])) for name in tables}
+    """The tables among ``tables`` that hold rows, with how many (skipping EE tables absent in Core-only exports)."""
+    counts = {
+        name: db.scalar(select(func.count()).select_from(Base.metadata.tables[name]))
+        for name in tables
+        if name in Base.metadata.tables
+    }
     return {name: count for name, count in counts.items() if count}
 
 

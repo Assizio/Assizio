@@ -289,9 +289,63 @@ def _apply(db: Session, run: Run, company_id: int, rule_keys: list[str], found: 
                 ).all()
             }
 
+    # #632: never auto-close open coverage_policy_gap cases OR stamp cleared_at on dismissed/accepted ones
+    # while that policy's feed is withholding conclusions (unless the asset itself was retired or merged).
+    withheld_policies: dict[int, str] = {}
+    policy_gap_asset_ids: set[int] = set()
+    for fp, row in latest.items():
+        if fp in wanted or row.rule_key != "coverage_policy_gap":
+            continue
+        if row.status in OPEN_STATUSES or (
+            row.status in ("dismissed", "accepted") and not (row.evidence_json or {}).get("cleared_at")
+        ):
+            if row.entity_type == "asset" and row.entity_id is not None:
+                policy_gap_asset_ids.add(int(row.entity_id))
+    active_policy_gap_assets: set[int] = set()
+    if policy_gap_asset_ids:
+        from app import constants
+        from app.models import Asset
+
+        cached = getattr(run, "_withheld_policy_states", None)
+        if isinstance(cached, dict) and company_id in cached:
+            withheld_policies = cached[company_id]
+        else:
+            from app.platform import extensions
+
+            withheld_fn = extensions.load().capability("coverage.withheld_policy_states")
+            if callable(withheld_fn):
+                withheld_policies = withheld_fn(db, company_id, now) or {}
+        if withheld_policies:
+            active_policy_gap_assets = {
+                int(aid)
+                for (aid,) in db.execute(
+                    select(Asset.id).where(
+                        Asset.company_id == company_id,
+                        Asset.id.in_(sorted(policy_gap_asset_ids)),
+                        Asset.lifecycle_stage.notin_(constants.INACTIVE_STAGES),
+                        Asset.merged_into_asset_id.is_(None),
+                    )
+                ).all()
+            }
+
     for fp, row in latest.items():
         if fp in wanted:
             continue
+        if row.rule_key == "coverage_policy_gap" and (
+            row.status in OPEN_STATUSES
+            or (row.status in ("dismissed", "accepted") and not (row.evidence_json or {}).get("cleared_at"))
+        ):
+            pid = (row.evidence_json or {}).get("policy_id")
+            aid = int(row.entity_id) if row.entity_type == "asset" and row.entity_id is not None else None
+            if isinstance(pid, int) and pid in withheld_policies and (aid is None or aid in active_policy_gap_assets):
+                if row.status in OPEN_STATUSES:
+                    blocked = withheld_policies[pid]
+                    ev = dict(row.evidence_json or {})
+                    if ev.get("auto_close_blocked") != blocked:
+                        ev["auto_close_blocked"] = blocked
+                        row.evidence_json = ev
+                        row.updated_at = now
+                continue
         if row.rule_key == "software_zero":
             from app.collaboration.services import evidence_reviews
             if not evidence_reviews.activity_confirmed(run, row):

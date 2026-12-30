@@ -543,7 +543,7 @@ def source_module(key: str, tier: str = "deterministic") -> str:
     from app.collaboration.services import suggestion_actions, suggestions
     from app.platform.services import entitlements
 
-    if tier == "ai_enrichment" or key in (suggestion_actions.OBSERVED_RULE, "coverage_drift") or key.startswith("service_"):
+    if tier == "ai_enrichment" or key in (suggestion_actions.OBSERVED_RULE, "coverage_drift", "coverage_policy_gap") or key.startswith("service_"):
         return entitlements.INTELLIGENCE
     check = suggestions.CHECKS.get(key)
     if key == "leaver_exposure" or (check and check.kind == suggestions.IDENTITY_KIND):

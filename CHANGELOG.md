@@ -2,6 +2,20 @@
 
 All notable changes to **Assizio Core** are documented here under **New**, **Changed**, **Fixed**, **Security**, and **Removed**.
 
+## 4.6.0 (30 December 2026)
+
+Upgrade from 4.5.0 at 0006. No new schema migration, setting, or permission is required in Assizio Core.
+
+### Changed
+
+- Added clean extension hooks across the Asset list, CSV exports, REST API v1 (`/api/v1/assets`), bulk selection, Governance Inbox auto-close guards, and multi-company audit scoping while keeping Assizio Core strictly isolated.
+- Improved the Asset list `Use query` popover and filtered empty-state messaging when viewing extension-filtered asset lists.
+
+### Fixed
+
+- Hardened Asset list bulk selection (`Select all matching` and active-filter re-checks) so extension-filtered list views only operate on the matching records.
+- Aligned Setup mode navigation checks in the Core test suite.
+
 ## 4.5.0 (29 December 2026)
 
 Upgrade from 4.4.0 at 0005 (Core migrates to 0006 for per-company Setup mode, connector first-sync tracking, and three-valued security evidence columns).

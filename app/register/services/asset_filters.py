@@ -99,7 +99,10 @@ def is_filter_param(name: str) -> bool:
             or name in NEW_PARAMS or name.startswith(NOT_CUSTOM_PREFIX))
 
 
-def unknown_params(params: object, extra: tuple[str, ...] = API_PAGING_PARAMS + ("comparison_at", "saved_query_id")) -> list[str]:
+def unknown_params(
+    params: object,
+    extra: tuple[str, ...] = API_PAGING_PARAMS + ("comparison_at", "saved_query_id", "coverage_policy_id", "policy_bucket"),
+) -> list[str]:
     """Parameter names the shared filter does not read and ``extra`` does not allow, in the order given (API)."""
     return [name for name in filter_ops.keys(params) if not is_filter_param(name) and name not in extra]
 

@@ -1,5 +1,33 @@
 [
   {
+    "version": "4.6.0",
+    "date": "2026-12-30",
+    "summary": "Versioned 4-bucket Coverage Policies with dated exceptions, fail-closed freshness safeguards, and unified parity across the register, exports, REST API, AI assistants, and Governance Inbox.",
+    "admin": [
+      "Upgrading from 4.5.0 adds database tables for versioned coverage policies and dated exceptions. No new setting or permission is needed."
+    ],
+    "changed": [
+      "Added Coverage policies under Governance with a stacked 4-bucket proportion ledger (Review Now, Valid Exception, Eligibility Unknown, and Outside Scope), immutable version history, and a Why membership changed audit timeline.",
+      "Dated exceptions automatically move assets back to Review Now on expiry or revocation, and stale or incomplete source imports withhold new gap conclusions and block false auto-closure of open findings.",
+      "Policy buckets now open identically in the Asset list, CSV downloads, the REST API, connected AI assistants, and the Governance Inbox."
+    ],
+    "fixed": [
+      "Bulk selection (Select all matching) on filtered Asset list views now respects active saved queries and coverage policy buckets."
+    ],
+    "core": {
+      "summary": "Hardened bulk selection on filtered asset lists and cleaner empty-state messaging.",
+      "admin": [
+        "No new setting or permission is needed when upgrading from 4.5.0."
+      ],
+      "changed": [
+        "Improved filtered empty-state messaging and toolbar actions on the Asset list."
+      ],
+      "fixed": [
+        "Hardened bulk selection on filtered Asset list views and aligned Setup mode navigation checks."
+      ]
+    }
+  },
+  {
     "version": "4.5.0",
     "date": "2026-12-29",
     "summary": "Calm staged onboarding with per-company Setup mode, first-sync connector gating, initial owner-confirmation grace, and honest three-valued security evidence.",

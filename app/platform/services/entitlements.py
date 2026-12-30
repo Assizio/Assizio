@@ -89,6 +89,8 @@ COMMERCIAL_PATHS: dict[str, tuple[str, ...]] = {
     "/reports/coverage": (INTELLIGENCE,),
     "/reports/coverage-gaps": (INTELLIGENCE,),
     "/reports/coverage-gaps.csv": (INTELLIGENCE,),
+    "/reports/coverage-policies": (INTELLIGENCE,),
+    "/reports/coverage-policies.csv": (INTELLIGENCE,),
     "/reports/coverage.csv": (INTELLIGENCE,),
     "/reports/iso27001": (INTELLIGENCE,),
     "/reports/iso27001.csv": (INTELLIGENCE,),

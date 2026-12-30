@@ -118,8 +118,13 @@ _RULES: list[tuple[frozenset[str] | None, str, tuple]] = [
     (frozenset({"POST"}), r"/admin/warranty/run", _action("run_connectors")),
     (None, r"/admin/(coverage-alerts|email-alerts)(/.*)?", _action("manage_alerts")),
     (None, r"/admin/tags(/.*)?", _action("manage_tags")),
+    # Wave 6 (#632): Coverage policy deletion stays built-in only; creating/editing policies & managing exceptions need assets:edit.
+    (None, r"/reports/coverage-policies/\{policy_id\}/delete", BUILT_IN),
+    (frozenset(READ_METHODS), r"/reports/coverage-policies/(new|\{policy_id\}/edit)", _area("assets", "edit")),
+    (frozenset({"POST"}), r"/reports/coverage-policies(/\{policy_id\}(/exceptions(/\{exception_id\}/revoke)?)?)?", _area("assets", "edit")),
     (None, r"/reports(/.*)?", _action("see_reports")),
     (frozenset({"POST"}), r"/api/v1/queries/run", _action("see_reports")),
+    (frozenset(READ_METHODS), r"/api/v1/coverage-policies(/\{policy_id\})?", _action("see_reports")),
     # 2.48.0: everyone with a dashboard arranges their own Home; its tiles keep to what the role may see.
     (None, r"/dashboard(/.*)?", SIGNED_IN),
     (None, r"/integrations/(vcenter|configmgr|azure)/missing", _action("see_reports")),

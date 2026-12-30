@@ -124,13 +124,58 @@ def _asset_filter(db: Session, user: User, raw: str):
     return flt
 
 
+def _apply_asset_overlays(db: Session, user: User, query, raw: str):
+    """Apply Wave 4 ``saved_query_id`` and Wave 6 ``coverage_policy_id``/``policy_bucket`` overlays (fail-closed)."""
+    from sqlalchemy import Integer, any_, bindparam
+    from sqlalchemy.dialects.postgresql import ARRAY
+    from app.platform import extensions
+
+    params = QueryParams(raw)
+    raw_sq = (params.get("saved_query_id") or "").strip()
+    if raw_sq:
+        match_fn = extensions.load().capability("query.matching_asset_ids")
+        if not callable(match_fn):
+            raise service_desk.SendError("Saved intelligence queries require Assizio Intelligence.")
+        try:
+            sq_row, sq_ids = match_fn(db, user, raw_sq)
+        except ValueError as exc:
+            raise service_desk.SendError(str(exc)) from None
+        if sq_row is None or sq_ids is None:
+            raise service_desk.SendError("That saved query is not available for this asset list.")
+        query = query.filter(
+            Asset.id == any_(bindparam("sel_sq_ids", sorted(sq_ids), type_=ARRAY(Integer)))
+            if sq_ids else false()
+        )
+
+    raw_cp = (params.get("coverage_policy_id") or "").strip()
+    raw_bucket = (params.get("policy_bucket") or "").strip().lower()
+    if raw_cp or raw_bucket:
+        if not raw_cp:
+            raise service_desk.SendError("policy_bucket requires coverage_policy_id.")
+        cp_fn = extensions.load().capability("coverage.matching_policy_bucket_ids")
+        if not callable(cp_fn):
+            raise service_desk.SendError("Coverage policies require Assizio Intelligence.")
+        try:
+            cp_policy, cp_ev, cp_ids = cp_fn(db, user, raw_cp, raw_bucket or "review_now")
+        except ValueError as exc:
+            raise service_desk.SendError(str(exc)) from None
+        if cp_policy is None or cp_ev is None or cp_ids is None:
+            raise service_desk.SendError("That coverage policy is not available for this asset list.")
+        query = query.filter(
+            Asset.id == any_(bindparam("sel_cp_ids", sorted(cp_ids), type_=ARRAY(Integer)))
+            if cp_ids else false()
+        )
+    return query
+
+
 def still_matching(db: Session, user: User, sel: service_desk.Selection, raw: str) -> service_desk.Selection:
     """The reloaded assets that still meet the list's filter (#850); the others are dropped and counted."""
     flt = _asset_filter(db, user, raw)
     ids = [asset.id for asset in sel.records]
     if not ids:
         return sel
-    found = {row.id for row in asset_filters.apply(db.query(Asset.id).filter(Asset.id.in_(ids)), flt, db, today_utc())}
+    base = asset_filters.apply(db.query(Asset.id).filter(Asset.id.in_(ids)), flt, db, today_utc())
+    found = {row.id for row in _apply_asset_overlays(db, user, base, raw)}
     kept = [asset for asset in sel.records if asset.id in found]
     return service_desk.Selection(sel.kind, kept, sel.dropped + len(ids) - len(kept))
 
@@ -152,8 +197,9 @@ def matching_ids(db: Session, user: User, kind: str, query: str) -> list[int]:
     key = {"asset": "assets", "contract": "contracts", "person": "people"}.get(kind, "")
     params = list_views.explicit(db, user, key, QueryParams(clean_query(query)))
     if kind == "asset":
-        found = asset_filters.apply(db.query(Asset.id), _asset_filter(db, user, clean_query(query)), db,
-                                    today_utc()).order_by(Asset.asset_tag)
+        cleaned = clean_query(query)
+        base = asset_filters.apply(db.query(Asset.id), _asset_filter(db, user, cleaned), db, today_utc())
+        found = _apply_asset_overlays(db, user, base, cleaned).order_by(Asset.asset_tag)
         ids = [row.id for row in found.limit(service_desk.MAX_SELECTION + 1)]
     elif kind == "contract":
         try:
@@ -195,6 +241,7 @@ def selected_assets(db, user, ids, raw, all_matching, *, lock):
     if len(ids) > service_desk.RAW_ID_LIMIT:
         raise service_desk.SendError("Choose up to 500 assets.")
     query = asset_filters.apply(db.query(Asset), _asset_filter(db, user, raw), db)
+    query = _apply_asset_overlays(db, user, query, raw)
     if not all_matching:
         wanted = {v for raw_id in ids if (v := parse_id(raw_id)) is not None}
         if len(wanted) > service_desk.MAX_SELECTION:

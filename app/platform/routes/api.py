@@ -225,6 +225,30 @@ def assets_list(
             query = query.filter(Asset.id == any_(bindparam("sq_ids", sorted(sq_ids), type_=ARRAY(Integer))))
         else:
             query = query.filter(false())
+    raw_cp = (request.query_params.get("coverage_policy_id") or "").strip()
+    raw_bucket = (request.query_params.get("policy_bucket") or "").strip().lower()
+    if raw_cp or raw_bucket:
+        from app.platform import extensions
+
+        if not raw_cp:
+            raise HTTPException(status_code=400, detail="policy_bucket requires coverage_policy_id.")
+        cp_fn = extensions.load().capability("coverage.matching_policy_bucket_ids")
+        if not callable(cp_fn):
+            raise HTTPException(status_code=400, detail="coverage_policy_id requires Assizio Intelligence.")
+        try:
+            cp_policy, cp_ev, cp_ids = cp_fn(db, user, raw_cp, raw_bucket or "review_now")
+        except ValueError as exc:
+            status_code = getattr(exc, "status", 403)
+            raise HTTPException(status_code=status_code, detail=str(exc)) from None
+        if cp_policy is None or cp_ev is None or cp_ids is None:
+            raise HTTPException(status_code=404, detail="Coverage policy not found.")
+        if cp_ids:
+            from sqlalchemy import Integer, any_, bindparam
+            from sqlalchemy.dialects.postgresql import ARRAY
+
+            query = query.filter(Asset.id == any_(bindparam("cp_ids", sorted(cp_ids), type_=ARRAY(Integer))))
+        else:
+            query = query.filter(false())
     page_number, limit_value = bounds(page, limit)
     total = query.count()
     items = query.offset((page_number - 1) * limit_value).limit(limit_value).all()

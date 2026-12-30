@@ -20,6 +20,8 @@ response as scoped to the caller. Never combine results from different identitie
 | `POST /assets/{asset_id}/retire` | Retire an asset | Token only | `assets:retire` |
 | `POST /requests` | Add a software request | Token only | `requests:create` |
 | `POST /queries/run` | Run a structured asset or entity query (Assizio Intelligence) | Token only | `read` |
+| `GET /coverage-policies` | List versioned 4-bucket coverage policies (Assizio Intelligence) | Session or token | `read` |
+| `GET /coverage-policies/{policy_id}` | Evaluate one coverage policy with events and versions (Assizio Intelligence) | Session or token | `read` |
 
 The `/api/v1/collector` routes are for on-site collectors, with their own credentials. They are not covered here.
 Rate limits: the application sets no call limit on these routes. Assistant rate limits apply only to MCP calls.
@@ -298,3 +300,20 @@ observation.
 For each source, `source_evidence` pairs the observation and import timestamps of its
 latest visible import for this product. A missing observation time stays null. These dates
 describe the record. Only activity measurements describe use.
+
+## Coverage policies (Assizio Intelligence)
+
+Requires Assizio Intelligence and `see_reports` + `assets:view` (Viewers, Editors, Admins, or a matching custom role).
+Tag-limited tokens see only counts, assets, and exception events within their permitted tags.
+
+- `GET /coverage-policies` — Lists every coverage policy in the caller's company with its current version,
+  four-bucket counts (`review_now`, `valid_exception`, `eligibility_unknown`, `outside_scope`),
+  three-valued evidence freshness (`evidence_state`, `withholding_conclusions`), and `actionable_review_now`.
+  Pass `?include_ids=1` to include scoped `bucket_asset_ids`.
+- `GET /coverage-policies/{policy_id}` — Evaluates a single policy and returns its four-bucket counts,
+  evidence freshness, chronological `membership_events`, and immutable `versions` history.
+  Pass `?include_ids=1` to include scoped `bucket_asset_ids`.
+- `GET /assets?coverage_policy_id={policy_id}&policy_bucket={bucket}` — Filters the Asset list API to the exact
+  scoped asset set in one bucket (`review_now`, `valid_exception`, `eligibility_unknown`, or `outside_scope`)
+  using the same evaluator as the Coverage Policies page, CSV export, and MCP `query_register`.
+

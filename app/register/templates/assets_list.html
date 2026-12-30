@@ -47,6 +47,14 @@
   &middot; <a href="/assets">Clear</a>
 </div>
 {% endif %}
+{% if active_coverage_policy %}
+<div class="notice" role="status">
+  Filtered by coverage policy: <strong>{{ active_coverage_policy.name }}</strong> (v{{ active_coverage_policy.version }}) &middot; Bucket: <strong>{{ active_coverage_policy.bucket_label }}</strong>
+  {% if active_coverage_policy.withholding_conclusions %} &middot; <em>Evidence stale or incomplete: new gap conclusions withheld</em>{% endif %}
+  {% if entitled("intelligence") %}&middot; <a href="/reports/coverage-policies/{{ active_coverage_policy.id }}?bucket={{ active_coverage_policy.bucket }}">Back to policy</a>{% endif %}
+  &middot; <a href="/assets">Clear</a>
+</div>
+{% endif %}
 {# The area's own page (Licences, Microsoft 365, SharePoint sites) for those who may open it (app/platform/services/nav.py). #}
 {% set area_pages = {"software": ("/licences", "Licences", "licences")} %}
 {% if entitled("identity") %}{% set _ = area_pages.update({"identities": ("/directory", "Microsoft 365", "apps"), "data": ("/sharepoint", "SharePoint sites", "sites")}) %}{% endif %}

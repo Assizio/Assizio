@@ -61,6 +61,22 @@ def _saved_queries(mine: int) -> Select[int]:
     return fn(mine) if callable(fn) else select(literal(None, Integer)).where(false())
 
 
+def _coverage_policies(mine: int) -> Select[int]:
+    """Coverage policies held by company ``mine``; fail closed when Intelligence is absent."""
+    from app.platform import extensions
+
+    fn = extensions.load().capability("coverage.policy_ids_for")
+    return fn(mine) if callable(fn) else select(literal(None, Integer)).where(false())
+
+
+def _coverage_policy_exceptions(mine: int) -> Select[int]:
+    """Coverage policy exceptions held by company ``mine``; fail closed when Intelligence is absent."""
+    from app.platform import extensions
+
+    fn = extensions.load().capability("coverage.exception_ids_for")
+    return fn(mine) if callable(fn) else select(literal(None, Integer)).where(false())
+
+
 def _records(mine: int, first: bool) -> dict[str, Select[int]]:
     """entity_type -> the ids of that type's records belonging to company ``mine``; ``first`` when it is the register's
     first company, which holds the licences of a tenant nobody lists (listing_guard.tenant)."""
@@ -77,6 +93,8 @@ def _records(mine: int, first: bool) -> dict[str, Select[int]]:
             and_(ApiToken.service_account_id.is_(None), ApiToken.created_by.in_(people)))),
         "assistant": _assistants(people),
         "saved_query": _saved_queries(mine),
+        "coverage_policy": _coverage_policies(mine),
+        "coverage_policy_exception": _coverage_policy_exceptions(mine),
         "entity_link": select(EntityLink.id).where(EntityLink.company_id == mine),
         "licence": select(LicenceProduct.id).where(
             LicenceProduct.tenant_id.not_in(tenants.where(CompanyTenant.company_id != mine)) if first

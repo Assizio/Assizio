@@ -156,6 +156,7 @@ canonical_example: {% call list_query(controls, tree, views) %}<table></table>{%
       {% if use_query %}
       {% call popover_menu("qry-use-" ~ m.key, "Use query") %}
       <div class="qry-use">
+        {% if use_query.pin_url %}
         <form method="post" action="{{ use_query.pin_url }}" class="qry-use__form">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <input type="hidden" name="list_key" value="{{ use_query.list_key }}">
@@ -167,6 +168,7 @@ canonical_example: {% call list_query(controls, tree, views) %}<table></table>{%
             <button type="submit" class="btn small">Pin</button>
           </div>
         </form>
+        {% endif %}
         {% set alerts_on = entitled("intelligence") %}
         {% if (alerts_on and (use_query.email_alert_href or use_query.coverage_alert_href)) or use_query.evidence_pack_href %}
         <div class="qry-use__links">

@@ -233,15 +233,37 @@ def export_assets_csv(
         if sq_row is None or sq_ids is None:
             raise HTTPException(404, "Saved query not found.")
 
+    cp_ids: frozenset[int] | None = None
+    raw_cp = (params.get("coverage_policy_id") or "").strip()
+    raw_bucket = (params.get("policy_bucket") or "").strip().lower()
+    if raw_cp or raw_bucket:
+        from app.platform import extensions
+
+        if not raw_cp:
+            raise HTTPException(400, "policy_bucket requires coverage_policy_id.")
+        cp_fn = extensions.load().capability("coverage.matching_policy_bucket_ids")
+        if not callable(cp_fn):
+            raise HTTPException(400, "coverage_policy_id requires Assizio Intelligence.")
+        try:
+            cp_policy, cp_ev, cp_ids = cp_fn(db, user, raw_cp, raw_bucket or "review_now")
+        except ValueError as exc:
+            raise HTTPException(getattr(exc, "status", 403), str(exc)) from None
+        if cp_policy is None or cp_ev is None or cp_ids is None:
+            raise HTTPException(404, "Coverage policy not found.")
+
     def _apply_sq(q):
-        if sq_ids is None:
-            return q
-        if not sq_ids:
-            return q.filter(false())
         from sqlalchemy import Integer, any_, bindparam
         from sqlalchemy.dialects.postgresql import ARRAY
 
-        return q.filter(Asset.id == any_(bindparam("sq_ids", sorted(sq_ids), type_=ARRAY(Integer))))
+        if sq_ids is not None:
+            if not sq_ids:
+                return q.filter(false())
+            q = q.filter(Asset.id == any_(bindparam("sq_ids", sorted(sq_ids), type_=ARRAY(Integer))))
+        if cp_ids is not None:
+            if not cp_ids:
+                return q.filter(false())
+            q = q.filter(Asset.id == any_(bindparam("cp_ids", sorted(cp_ids), type_=ARRAY(Integer))))
+        return q
 
     if params.get("evidence") == "coverage":
         if not flt.tools:

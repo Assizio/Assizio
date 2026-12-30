@@ -489,6 +489,54 @@ def asset_list(
             if sq_ids else false()
         )
         active_saved_query = {"id": sq_row.id, "name": sq_row.name, "summary": sq_row.summary}
+    active_coverage_policy: dict[str, Any] | None = None
+    raw_cp = (request.query_params.get("coverage_policy_id") or "").strip()
+    raw_bucket = (request.query_params.get("policy_bucket") or "").strip().lower()
+    if raw_cp or raw_bucket:
+        from sqlalchemy import Integer, any_, bindparam
+        from sqlalchemy.dialects.postgresql import ARRAY
+        from app.platform import extensions
+
+        if not raw_cp:
+            return render(
+                request, "asset_filter_paused.html", nav="assets",
+                problem="policy_bucket requires coverage_policy_id.",
+            )
+        cp_fn = extensions.load().capability("coverage.matching_policy_bucket_ids")
+        if not callable(cp_fn):
+            return render(
+                request, "asset_filter_paused.html", nav="assets",
+                problem="Coverage policies require Assizio Intelligence.",
+            )
+        bucket_key = raw_bucket or "review_now"
+        try:
+            cp_policy, cp_ev, cp_ids = cp_fn(db, user, raw_cp, bucket_key)
+        except ValueError as exc:
+            return render(request, "asset_filter_paused.html", nav="assets", problem=str(exc))
+        if cp_policy is None or cp_ev is None or cp_ids is None:
+            return render(
+                request, "asset_filter_paused.html", nav="assets",
+                problem="That coverage policy is not available for this asset list.",
+            )
+        query = query.filter(
+            Asset.id == any_(bindparam("cp_ids", sorted(cp_ids), type_=ARRAY(Integer)))
+            if cp_ids else false()
+        )
+        bucket_labels = {
+            "review_now": "Review Now",
+            "valid_exception": "Valid Exception",
+            "eligibility_unknown": "Eligibility Unknown",
+            "outside_scope": "Outside Scope",
+        }
+        active_coverage_policy = {
+            "id": cp_policy.id,
+            "name": cp_policy.name,
+            "version": cp_policy.current_version,
+            "bucket": bucket_key,
+            "bucket_label": bucket_labels.get(bucket_key, bucket_key),
+            "withholding_conclusions": bool(cp_ev.withholding_conclusions),
+            "evidence_message": cp_ev.evidence_message,
+        }
     # #272: an area page is this list with the area's categories (/assets/area/<key> redirects here); ``area`` only
     # names the page and marks the sidebar, it never filters (docs/PEOPLE-AREAS-SPEC.md call 10).
     columns, defaults, selected = asset_columns.configuration(db, scope, area, request.query_params)
@@ -518,7 +566,15 @@ def asset_list(
     handback = [(k, str(v)) for k, v in (("alert", alert["alert_param"]), ("coverage", alert["coverage_param"])) if v]
     clock = [("comparison_at", coverage_dates.stamp(flt.tools.compared_at))] if comparison else []
     display = [("columns", ",".join(selected))] if "columns" in request.query_params else []
-    context_pairs = display + [("area", area)] * bool(area) + ([("saved_query_id", str(active_saved_query["id"]))] if active_saved_query else [])
+    context_pairs = (
+        display
+        + [("area", area)] * bool(area)
+        + ([("saved_query_id", str(active_saved_query["id"]))] if active_saved_query else [])
+        + (
+            [("coverage_policy_id", str(active_coverage_policy["id"])), ("policy_bucket", str(active_coverage_policy["bucket"]))]
+            if active_coverage_policy else []
+        )
+    )
     handback += clock + context_pairs
     pairs = flt.query_pairs() + [(k, v) for k, v in (("sort", sort), ("dir", dir)) if v] + clock + context_pairs
     active = QueryParams(pairs)
@@ -541,15 +597,21 @@ def asset_list(
         for tag in group:
             tag["href"] = asset_columns.tag_link(active, controls["expr"], tag["id"])
     view = _list_view_context(db, flt, sort, dir, handback, raw_params=request.query_params, scope=scope)
+    if active_saved_query or active_coverage_policy:
+        view["filtered"] = True
     row_ctx = _row_context(db, items, flt.tools)
     view.update(row_ctx)
     view.update(_type_context(db, flt, scope, sort, dir, handback, items))
-    from app.register.services import kpi_strip as kpi_strip_service
+    if active_saved_query or active_coverage_policy:
+        view["type_strip"] = []
+        view["kpi_strip"] = None
+    else:
+        from app.register.services import kpi_strip as kpi_strip_service
 
-    order_pairs = [(k, v) for k, v in (("sort", sort if sort in SORT_FIELDS else ""),
-                                       ("dir", dir if sort in SORT_FIELDS and dir in ("asc", "desc") else "")) if v]
-    view["kpi_strip"] = kpi_strip_service.build(db, flt, scope, order_pairs + handback, today_utc(),
-                                                row_ctx["enabled_tools"])
+        order_pairs = [(k, v) for k, v in (("sort", sort if sort in SORT_FIELDS else ""),
+                                           ("dir", dir if sort in SORT_FIELDS and dir in ("asc", "desc") else "")) if v]
+        view["kpi_strip"] = kpi_strip_service.build(db, flt, scope, order_pairs + handback, today_utc(),
+                                                    row_ctx["enabled_tools"])
     bulk_select = selection.list_state(db, user, "asset", request, total, "/assets", flt.tools.compared_at)  # X3
     view["bulk_select"] = bulk_select
     if bulk_select is not None:
@@ -564,10 +626,13 @@ def asset_list(
         pairs = flt.query_pairs() + [(k, v) for k, v in (("sort", sort or ""), ("dir", dir or "")) if v]
         return "/assets?" + urlencode(pairs + clock + context_pairs + [("page", str(target))])
 
-    has_query = bool(flt.query_pairs() or controls.get("expr") or active_saved_query)
+    has_query = bool(flt.query_pairs() or controls.get("expr") or active_saved_query or active_coverage_policy)
     evidence_pairs = list(flt.query_pairs())
     if active_saved_query:
         evidence_pairs.append(("saved_query_id", str(active_saved_query["id"])))
+    if active_coverage_policy:
+        evidence_pairs.append(("coverage_policy_id", str(active_coverage_policy["id"])))
+        evidence_pairs.append(("policy_bucket", str(active_coverage_policy["bucket"])))
     if controls.get("expr"):
         import json as _json
         evidence_pairs.append(("expr", _json.dumps(controls["expr"], separators=(",", ":"))))
@@ -582,15 +647,15 @@ def asset_list(
             pin_pairs.append(("expr", _json.dumps(controls["expr"], separators=(",", ":"))))
         pin_query = urlencode(pin_pairs)
         use_query = {
-            "pin_url": "/dashboard/pin-query",
+            "pin_url": None if (active_saved_query or active_coverage_policy) else "/dashboard/pin-query",
             "list_key": "assets",
             "query": pin_query,
             "default_name": (f"Assets: {flt.q}" if flt.q else "Filtered assets")[:80],
             "next_url": f"/assets?{pin_query}" if pin_query else "/assets",
             "email_alert_href": (f"/admin/email-alerts/new?asset_filter={urlencode([('f', alert_query)])[2:]}"
-                                 if can_admin_alerts and alert_query else None),
+                                 if can_admin_alerts and alert_query and not active_coverage_policy and not active_saved_query else None),
             "coverage_alert_href": (f"/admin/coverage-alerts/new?asset_filter={urlencode([('f', alert_query)])[2:]}"
-                                    if can_admin_alerts and alert_query else None),
+                                    if can_admin_alerts and alert_query and not active_coverage_policy and not active_saved_query else None),
             "evidence_pack_href": "/export/assets.csv?" + urlencode(evidence_pairs),
         }
 
@@ -621,6 +686,7 @@ def asset_list(
                                                      and (k != "dir" or v in ("asc", "desc"))]),
         use_query=use_query,
         active_saved_query=active_saved_query,
+        active_coverage_policy=active_coverage_policy,
         **alert,
         **view,
     )

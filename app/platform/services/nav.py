@@ -294,6 +294,7 @@ def _minimum(href: str) -> str:
 _ASSET_REPORT_HREFS = frozenset({
     "/reports/coverage",
     "/reports/coverage-gaps",
+    "/reports/coverage-policies",
     "/reports/software",
     "/reports/confirmations",
     "/reports/checkouts",

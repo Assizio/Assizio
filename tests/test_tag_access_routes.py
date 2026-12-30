@@ -43,6 +43,11 @@ WHOLE_REGISTER = {
     ("POST", "/teams/{team_id}/members"), ("POST", "/teams/{team_id}/members/{user_id}/delete"),
     ("POST", "/teams/{team_id}/rename"), ("POST", "/teams/{team_id}/delete"), ("GET", "/audit"),
     ("POST", "/records/{kind}/{record_id}/notes"),  # #267: team and licence notes are whole-register records
+    ("GET", "/reports/coverage-policies/new"),
+    ("POST", "/reports/coverage-policies"),
+    ("GET", "/reports/coverage-policies/{policy_id}/edit"),
+    ("POST", "/reports/coverage-policies/{policy_id}"),
+    ("POST", "/reports/coverage-policies/{policy_id}/delete"),
 }
 
 

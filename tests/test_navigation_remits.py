@@ -32,7 +32,7 @@ TASKS = {
     "governance": {
         "report": {"/reports/coverage-gaps", "/reports/service-gaps", "/reports/coverage", "/reports/software",
                    "/integrations/vcenter/missing", "/integrations/configmgr/missing", "/integrations/azure/missing"},
-        "policy": {"/reports/confirmations", "/suggestions", "/software/evidence/review"},
+        "policy": {"/reports/coverage-policies", "/reports/confirmations", "/suggestions", "/software/evidence/review"},
     },
     "intelligence": {"report": {"/reports/query", "/reports/builder", "/reports/trends", "/export/register", "/audit"}},
     "requests": {"record-list": {"/requests"}},
@@ -53,7 +53,7 @@ TASKS = {
                           "/admin/observed-connections", "/admin/software-sources", "/mailboxes/settings"},
     },
     "Register set-up": {
-        "configuration": {"/admin/categories", "/admin/fields", "/admin/service-desk", "/admin/modules", "/editions"},
+        "configuration": {"/admin/categories", "/admin/fields", "/admin/service-desk", "/admin/setup", "/admin/modules", "/editions"},
         "record-list": {"/locations"},
         "policy": {"/admin/classification", "/admin/tags", "/admin/owner-confirmation", "/admin/checkout"},
     },
