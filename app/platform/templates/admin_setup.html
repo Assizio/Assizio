@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% from "_page_intro.html" import page_intro %}
+{% block title %}Setup mode &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{{ page_head("Setup mode", purpose="Prepare connectors, owners, and baselines calmly before turning on live alerts and weekly pings.") }}
+
+{% call page_intro("How setup mode works", "Quiet staged onboarding for your organisation") %}
+  <p>While setup mode is active for <strong>{{ state.company_name }}</strong>, Assizio pauses weekly suggestion pings and {% if entitled("intelligence") %}scheduled outbound alert and notification digests{% else %}scheduled notification digests{% endif %}, keeps Home calm during Day-1 imports, and lets you baseline historical findings before going live.{% if entitled("intelligence") %} Connectors that have not finished their first sync are always excluded from coverage gap reports and alerts.{% endif %}</p>
+{% endcall %}
+
+<section class="card setup-status" aria-labelledby="setup-status-title">
+  <div class="setup-status__head">
+    <div>
+      <h2 id="setup-status-title">Current status</h2>
+      <p class="setup-status__sub">
+        {% if state.enabled %}
+          Setup mode is active for <strong>{{ state.company_name }}</strong>{% if state.started_at %} since {{ state.started_at | datetime }}{% endif %}.
+        {% else %}
+          Live operations are active for <strong>{{ state.company_name }}</strong>{% if state.exited_at %} (went live {{ state.exited_at | datetime }}){% endif %}.
+        {% endif %}
+      </p>
+    </div>
+    <span class="badge {{ 'info' if state.enabled else 'ok' }}">{{ 'Setup mode active' if state.enabled else 'Live' }}</span>
+  </div>
+
+  <div class="setup-status__actions">
+    {% if state.enabled %}
+    <form method="post" action="/admin/setup/exit">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="btn">Exit setup mode and go live</button>
+    </form>
+    {% else %}
+    <form method="post" action="/admin/setup/enter">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="btn secondary">Enter setup mode</button>
+    </form>
+    {% endif %}
+    <span class="setup-status__audit">Entering, baselining, and exiting are recorded in the <a href="/audit">audit log</a>.</span>
+  </div>
+</section>
+
+<section class="card setup-checklist" aria-labelledby="setup-checklist-title">
+  <div class="setup-checklist__head">
+    <div>
+      <h2 id="setup-checklist-title">Go-live readiness checklist</h2>
+      <p class="panel-purpose">Review each stage of your rollout before exiting setup mode.</p>
+    </div>
+    <span class="badge {{ 'ok' if checklist.ready_count == checklist.total_count else 'info' }}">
+      {{ checklist.ready_count }} of {{ checklist.total_count }} ready
+    </span>
+  </div>
+
+  <ul class="setup-steps">
+    {% for item in checklist.items %}
+    <li class="setup-step">
+      <span class="setup-step__mark {{ 'is-ready' if item.ready else 'is-pending' }}" aria-hidden="true">{{ '✓' if item.ready else '!' }}</span>
+      <div class="setup-step__body">
+        <div class="setup-step__title">
+          <strong>{{ item.title }}</strong>
+          <span class="badge {{ 'ok' if item.ready else 'warn' }}">{{ 'Ready' if item.ready else 'Action needed' }}</span>
+        </div>
+        <p class="setup-step__detail">{{ item.detail }}</p>
+      </div>
+      <div class="setup-step__act">
+        {% if item.key == "baseline" and (checklist.open_findings_total > 0 or checklist.actionable_unscheduled_assets > 0) %}
+        <form method="post" action="/admin/setup/baseline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit" class="btn small secondary">Baseline all</button>
+        </form>
+        {% elif item.action_href %}
+        <a class="btn small ghost" href="{{ item.action_href }}">{{ item.action_label }}</a>
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+
+  {% if checklist.open_findings_total > 0 or checklist.actionable_unscheduled_assets > 0 %}
+  <div class="setup-checklist__foot">
+    <p class="setup-checklist__note">
+      Baselining dismisses open Day-1 findings with the reason <em>Baselined during implementation setup</em>{% if checklist.actionable_unscheduled_assets %} and applies the initial confirmation grace window to owned assets with a blank review date{% endif %}.
+    </p>
+    <form method="post" action="/admin/setup/baseline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="btn secondary">
+        {% if checklist.open_findings_total > 0 and checklist.actionable_unscheduled_assets > 0 %}
+        Baseline {{ checklist.open_findings_total }} Day-1 {{ 'finding' if checklist.open_findings_total == 1 else 'findings' }} and {{ checklist.actionable_unscheduled_assets }} unscheduled {{ 'asset' if checklist.actionable_unscheduled_assets == 1 else 'assets' }}
+        {% elif checklist.open_findings_total > 0 %}
+        Baseline {{ checklist.open_findings_total }} Day-1 {{ 'finding' if checklist.open_findings_total == 1 else 'findings' }}
+        {% else %}
+        Apply initial grace to {{ checklist.actionable_unscheduled_assets }} unscheduled {{ 'asset' if checklist.actionable_unscheduled_assets == 1 else 'assets' }}
+        {% endif %}
+      </button>
+    </form>
+  </div>
+  {% elif state.baselined_at %}
+  <div class="setup-checklist__foot">
+    <p class="setup-checklist__note">Last baselined on {{ state.baselined_at | datetime }}.</p>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

@@ -683,10 +683,17 @@ def run_sync(db: Session, integration: Integration, connector: Connector, actor:
                          f"{kind} links: {links.added} added, {links.removed} removed")
     if security_error:
         result.notes.append(f"Vulnerability and end-of-life counts not updated: {security_error}"[:400])
+        if kind in device_security.SOURCES and covered:
+            device_security.mark_incomplete(db, kind, covered, integration_id=integration.id)
     elif security is not None:
-        # Devices the tool reports as retired or terminated keep their last counts (2.12.0 review
-        # fix): writing zeros would make an unscanned, terminated host look freshly clean.
-        device_security.store(db, kind, security, covered, integration_id=integration.id)
+        # Three-valued evidence (#115): listed devices absent from sparse exports preserve prior dated
+        # counts as missing_row (never overwritten with fake zeros); partial runs mark incomplete_import.
+        security_complete = not result.partial and (
+            bool(getattr(connector, "inventory_complete", True))
+            if getattr(connector, "provides_software", False)
+            else True
+        )
+        device_security.store(db, kind, security, covered, integration_id=integration.id, complete=security_complete)
     if posture_error:
         result.notes.append(f"Endpoint software posture not updated: {posture_error}"[:400])
     elif posture is not None:
@@ -1007,6 +1014,8 @@ def _finish_sync(db: Session, integration: Integration, connector: Connector, ac
     saved_run.error = ("; ".join(result.notes))[:1000] or None  # warnings, not failures
     saved_integration.last_status = saved_run.status
     saved_integration.last_run_at = saved_run.finished_at
+    if saved_integration.first_synced_at is None:
+        saved_integration.first_synced_at = saved_run.finished_at or saved_run.started_at
     audit.record(db, actor, "sync", "integration", saved_integration.id,
                  f"{saved_integration.kind} sync: {summary}"[:500])
     db.commit()

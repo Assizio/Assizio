@@ -41,6 +41,8 @@ SETTINGS_KEY = "owner_confirmation"
 LAST_RUN_KEY = "owner_confirmation.last_run"
 DEFAULT_MONTHS = 12
 MAX_MONTHS = 60
+DEFAULT_INITIAL_GRACE_DAYS = 30
+MAX_INITIAL_GRACE_DAYS = 365
 DUE_SOON_DAYS = 30
 from app.platform.services.lock_ids import CONFIRMATIONS_LOCK_ID as ADVISORY_LOCK_ID  # noqa: E402  (registry, #411)
 BATCH = 500
@@ -68,6 +70,7 @@ class ConfirmationError(Exception):
 class Config:
     default_months: int = DEFAULT_MONTHS
     sightings_count: bool = False
+    initial_grace_days: int = DEFAULT_INITIAL_GRACE_DAYS
 
 
 def load(db: Session) -> Config:
@@ -77,7 +80,20 @@ def load(db: Session) -> Config:
     months = raw.get("default_months")
     months = months if isinstance(months, int) and not isinstance(months, bool) and 1 <= months <= MAX_MONTHS \
         else DEFAULT_MONTHS
-    return Config(default_months=months, sightings_count=raw.get("sightings_count") is True)
+    grace = raw.get("initial_grace_days")
+    grace = grace if isinstance(grace, int) and not isinstance(grace, bool) and 0 <= grace <= MAX_INITIAL_GRACE_DAYS \
+        else DEFAULT_INITIAL_GRACE_DAYS
+    return Config(default_months=months, sightings_count=raw.get("sightings_count") is True, initial_grace_days=grace)
+
+
+def parse_grace_days(value: Any, label: str = "Initial grace for newly owned assets (days)") -> tuple[int | None, str | None]:
+    """(days, None) for 0..MAX_INITIAL_GRACE_DAYS, or (None, problem)."""
+    text_value = str(value if value is not None else "").strip()
+    if not text_value:
+        return DEFAULT_INITIAL_GRACE_DAYS, None
+    if text_value.isascii() and text_value.isdigit() and len(text_value) <= 6 and 0 <= int(text_value) <= MAX_INITIAL_GRACE_DAYS:
+        return int(text_value), None
+    return None, f"{label} must be a whole number of days from 0 to {MAX_INITIAL_GRACE_DAYS}."
 
 
 def parse_months(value: Any, label: str = "Confirm every (months)", allow_blank: bool = True) -> tuple[int | None, str | None]:
@@ -91,21 +107,88 @@ def parse_months(value: Any, label: str = "Confirm every (months)", allow_blank:
 
 
 def save(db: Session, form: dict[str, Any], actor: str) -> list[str]:
-    """Store the organisation's settings (form keys default_months, sightings_count). Recalculates due dates
-    only when default_months changes, preserving manually overridden next_review dates (#118)."""
+    """Store the organisation's settings (form keys default_months, sightings_count, initial_grace_days).
+    Recalculates due dates only when default_months changes, preserving manually overridden next_review dates (#118)."""
+    errors: list[str] = []
     months, problem = parse_months(form.get("default_months"), "Default frequency (months)", allow_blank=False)
     if problem:
-        return [FieldError(problem, "default_months")]
+        errors.append(FieldError(problem, "default_months"))
+    current = load(db)
+    grace = current.initial_grace_days
+    if "initial_grace_days" in form:
+        parsed_grace, grace_problem = parse_grace_days(form.get("initial_grace_days"))
+        if grace_problem:
+            errors.append(FieldError(grace_problem, "initial_grace_days"))
+        elif parsed_grace is not None:
+            grace = parsed_grace
+    if errors:
+        return errors
     assert months is not None
     counts = str(form.get("sightings_count") or "").strip().lower() in {"1", "on", "true", "yes"}
-    old_default = load(db).default_months
-    if app_settings.set(db, SETTINGS_KEY, {"default_months": months, "sightings_count": counts}, actor,
-                        "Changed the owner confirmation settings"):
+    old_default = current.default_months
+    if app_settings.set(
+        db,
+        SETTINGS_KEY,
+        {"default_months": months, "sightings_count": counts, "initial_grace_days": grace},
+        actor,
+        "Changed the owner confirmation settings",
+    ):
         if months != old_default:
             overridden = tuple(k for k, v in category_months(db).items() if v is not None)
             _recalculate_scope(db, old_months=old_default, new_months=months, actor=actor,
                                exclude_categories=overridden)
     return []
+
+
+def apply_initial_grace(db: Session, asset: Asset, today: date | None = None) -> bool:
+    """Give a newly owned active asset with a blank next_review the configured initial grace window (#697).
+
+    Prevents bulk-assigned or newly owned rollout assets from immediately showing as overdue on Day 1.
+    Returns True when ``asset.next_review`` was populated.
+    """
+    if asset.next_review is not None or asset.last_reviewed is not None:
+        return False
+    if asset.lifecycle_stage in constants.INACTIVE_STAGES:
+        return False
+    if asset.owner_id is None and not (asset.owner_group or "").strip():
+        return False
+    grace_days = load(db).initial_grace_days
+    if grace_days <= 0:
+        return False
+    asset.next_review = (today or today_utc()) + timedelta(days=grace_days)
+    return True
+
+
+def apply_initial_grace_bulk(db: Session, company_id: int, actor: str, today: date | None = None) -> int:
+    """Apply the initial confirmation grace window to all active owned assets in ``company_id`` with blank
+    ``next_review`` and ``last_reviewed`` in one SQL statement (#697). Returns the updated row count. Flushes."""
+    grace_days = load(db).initial_grace_days
+    if grace_days <= 0:
+        return 0
+    due_date = (today or today_utc()) + timedelta(days=grace_days)
+    result = db.execute(
+        update(Asset)
+        .where(
+            Asset.company_id == company_id,
+            Asset.merged_into_asset_id.is_(None),
+            needs_confirmation_clause(),
+            Asset.next_review.is_(None),
+            Asset.last_reviewed.is_(None),
+        )
+        .values(next_review=due_date)
+    )
+    updated = int(result.rowcount or 0)
+    if updated:
+        audit.record(
+            db,
+            actor,
+            "update",
+            "asset",
+            None,
+            f"Applied {grace_days}-day initial confirmation grace to {updated} owned assets"[:500],
+        )
+        db.flush()
+    return updated
 
 
 def set_category_months(db: Session, category: Category, value: Any, actor: str) -> list[str]:

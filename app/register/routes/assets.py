@@ -1223,7 +1223,12 @@ def quick_assign_owner(
             return JSONResponse({"ok": False, "error": "That person is not active in this company."}, status_code=422)
 
     old = asset_service.asset_snapshot(asset)
+    had_owner = bool(asset.owner_id is not None or (asset.owner_group or "").strip())
     asset.owner_id = new_owner.id if new_owner is not None else None
+    if new_owner is not None and not had_owner:
+        from app.collaboration.services import confirmations
+
+        confirmations.apply_initial_grace(db, asset)
     attrs = dict(asset.attributes or {})
     field_sources = dict(attrs.get("field_sources") or {})
     if new_owner is not None:

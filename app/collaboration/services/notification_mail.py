@@ -41,9 +41,18 @@ def send_digests(db: Session, encryption_key: str, branding, base_url: str = "")
 
 
 def _send_digests(db: Session, encryption_key: str, branding, base_url: str = "") -> tuple[int, int]:
+    from app.platform.services import implementation_mode
+
+    paused_companies = implementation_mode.active_company_ids(db)
     sent = failed = 0
     base_url = base_url or site.register_address(db)  # #329: the stored address, or no link at all
     pending = db.query(Notification.id, Notification.user_id).filter(Notification.digest.is_(True)).all()
+    if paused_companies and pending:
+        # #697: skip users whose company is in Setup Mode so outbound digests stay paused during rollout.
+        paused_users = {
+            uid for (uid,) in db.query(User.id).filter(User.company_id.in_(paused_companies)).all()
+        }
+        pending = [row for row in pending if row.user_id not in paused_users]
     selected = mail_batch.snapshot(db, "digest", [row.id for row in pending])
     user_ids = {row.user_id for row in pending if row.id in selected}
     for uid in sorted(user_ids):

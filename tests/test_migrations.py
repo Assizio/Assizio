@@ -11,7 +11,7 @@ from sqlalchemy import inspect, text
 from app import migrate
 from app.db import Base
 
-HEAD = "0005"  # 0005_scale_indexes: composite and partial indexes for 25k-asset Explorer scale (#630)
+HEAD = "0006"  # 0006_setup_mode_and_evidence_states: Setup mode, first-sync anchor, three-valued evidence (#697, #115)
 
 
 def test_fresh_database_reaches_head_with_no_drift(empty_engine):

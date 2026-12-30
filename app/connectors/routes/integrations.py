@@ -1144,9 +1144,14 @@ def _triage_choices(db: Session, user: User, form: dict[str, str],
 
 def _accept(db: Session, user: User, asset: Asset, owner: User | None, classification: str) -> None:
     old = asset_snapshot(asset)
+    had_owner = bool(asset.owner_id is not None or (asset.owner_group or "").strip())
     asset.discovered = False
     if owner is not None:
         asset.owner_id = owner.id
+        if not had_owner:
+            from app.collaboration.services import confirmations
+
+            confirmations.apply_initial_grace(db, asset)
     if classification:
         asset.classification = classification
     audit.record(db, user.email, "triage", "asset", asset.id,

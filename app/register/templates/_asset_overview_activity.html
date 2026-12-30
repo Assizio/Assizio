@@ -182,13 +182,38 @@
   <h3>Open vulnerabilities (Tenable)</h3>
   {% if vuln_tenable %}
   {% set tcounts = vuln_tenable.counts %}
-  <p>
+  <p class="ev-chips">
+    {% if vuln_tenable.has_counts %}
     <span class="badge {{ 'bad' if (tcounts.critical or 0) > 0 else 'muted' }}">Critical: {{ tcounts.critical or 0 }}</span>
     <span class="badge {{ 'warn' if (tcounts.high or 0) > 0 else 'muted' }}">High: {{ tcounts.high or 0 }}</span>
     <span class="badge {{ 'warn' if (tcounts.medium or 0) > 0 else 'muted' }}">Medium: {{ tcounts.medium or 0 }}</span>
     <span class="badge muted">Low: {{ tcounts.low or 0 }}</span>
+    {% endif %}
+    {% if not vuln_tenable.is_verified %}
+    <span class="badge {{ vuln_tenable.state_tone }}">{{ vuln_tenable.state_label }}</span>
+    {% elif vuln_tenable.evidence_state == "measured_zero" %}
+    <span class="badge ok">Measured zero</span>
+    {% endif %}
   </p>
+  {% if vuln_tenable.is_verified %}
   <p>From the Tenable sync on {{ vuln_tenable.synced_at | datetime }}. Open and reopened vulnerabilities that Tenable found in the last 30 days.</p>
+  {% else %}
+  <p>
+    {% if vuln_tenable.last_measured_at %}
+    Last measured on {{ vuln_tenable.last_measured_at | datetime }} (checked {{ vuln_tenable.synced_at | datetime }}).
+    {% else %}
+    Checked on {{ vuln_tenable.synced_at | datetime }}. No verified vulnerability measurement is on record yet.
+    {% endif %}
+    {% if vuln_tenable.evidence_state == "missing_row" %}
+    Not in the latest Tenable 30-day export{% if vuln_tenable.last_measured_at %}; prior counts are preserved rather than reset to zero{% endif %}.
+    {% elif vuln_tenable.evidence_state == "incomplete_import" %}
+    The latest Tenable security export did not complete{% if vuln_tenable.last_measured_at %}; prior counts are preserved{% endif %}.
+    {% elif vuln_tenable.evidence_state == "stale_observation" %}
+    This observation is older than 30 days and has not been re-verified recently.
+    {% endif %}
+  </p>
+  <p class="ev-guard"><span class="badge info">Case guard</span> Open vulnerability findings will not auto-close until Tenable returns a fresh complete measurement.</p>
+  {% endif %}
   <p><a href="{{ vuln_tenable.link }}" rel="noopener noreferrer" target="_blank">Open Tenable</a>. Search for this device there for the detail.</p>
   {% else %}
   {{ empty_note("No counts yet. They arrive with the next Tenable sync.") }}

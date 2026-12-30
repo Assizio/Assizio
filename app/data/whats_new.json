@@ -1,5 +1,36 @@
 [
   {
+    "version": "4.5.0",
+    "date": "2026-12-29",
+    "summary": "Calm staged onboarding with per-company Setup mode, first-sync connector gating, initial owner-confirmation grace, and honest three-valued security evidence.",
+    "admin": [
+      "Upgrading from 4.4.0 adds Setup mode, connector first-sync tracking and security evidence state columns. Setup mode is off by default and can be started under Settings, Setup mode."
+    ],
+    "changed": [
+      "Added per-company Setup mode under Settings with a four-step Go-live readiness checklist, one-click Day-1 baselining, a calm Admin top bar and automatic pausing of weekly suggestion pings and scheduled outbound alert digests while onboarding is underway.",
+      "Added a configurable initial confirmation grace window (default 30 days) under Owner confirmation settings so newly owned assets do not become overdue on Day 1.",
+      "Coverage gap reports, coverage alerts and security coverage views now wait until an enabled connector completes its first sync, and coverage alert grace periods start from the later of the asset listing and the missing tool's first completed sync.",
+      "Device security summaries now track explicit evidence states (measured, measured zero, not in recent export, incomplete import and stale observation) with last-measured dates and block automatic closure of open findings until a fresh complete measurement arrives."
+    ],
+    "fixed": [
+      "Listed devices absent from a 30-day vulnerability export or affected by an incomplete sync now keep their previous dated counts instead of being overwritten with zero findings or shown as Healthy."
+    ],
+    "core": {
+      "summary": "Calm staged onboarding with per-company Setup mode, initial owner-confirmation grace, and honest three-valued security evidence.",
+      "admin": [
+        "Upgrading from 4.4.0 adds Setup mode, connector first-sync tracking and security evidence state columns. Setup mode is off by default and can be started under Settings, Setup mode."
+      ],
+      "changed": [
+        "Added per-company Setup mode under Settings with a four-step Go-live readiness checklist, one-click Day-1 baselining, a calm Admin top bar and automatic pausing of weekly suggestion pings and scheduled notification digests while onboarding is underway.",
+        "Added a configurable initial confirmation grace window (default 30 days) under Owner confirmation settings so newly owned assets do not become overdue on Day 1.",
+        "Device security summaries now track explicit evidence states (measured, measured zero, not in recent export, incomplete import and stale observation) with last-measured dates and block automatic closure of open findings until a fresh complete measurement arrives."
+      ],
+      "fixed": [
+        "Listed devices absent from a sparse security export or affected by an incomplete sync now keep their previous dated counts instead of being overwritten with zero findings or shown as Healthy."
+      ]
+    }
+  },
+  {
     "version": "4.4.0",
     "date": "2026-12-29",
     "summary": "A new dual-mode Query Builder with Simple guided checks and Advanced query text plus pinned test cases, deep connector payload filtering, and cleaner Microsoft 365 risk badges.",

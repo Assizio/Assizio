@@ -195,6 +195,11 @@ class Company(Base):
     name: Mapped[str] = mapped_column(String(200))
     name_key: Mapped[str] = mapped_column(String(200), unique=True)  # lower(trim(name))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    # 4.5.0 (migration 0006, #697): per-company Setup / Implementation Mode for calm staged onboarding.
+    implementation_mode_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    implementation_started_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+    implementation_exited_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+    implementation_baselined_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
 
     tenants: Mapped[list[CompanyTenant]] = relationship(back_populates="company", order_by="CompanyTenant.id",
                                                         cascade="all, delete-orphan", passive_deletes=True)

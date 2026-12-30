@@ -396,6 +396,7 @@ def apply_asset_form(asset: Asset, form: dict, db: Session, settings: Settings) 
     refreshed_before = {f: getattr(asset, f)
                         for f in (*constants.CONNECTOR_REFRESH_FIELDS, *constants.MAKER_REFRESH_FIELDS)}
     stored_months, stored_due = asset.confirm_every_months, asset.next_review  # 2.9.0, see below
+    had_owner = bool(asset.owner_id is not None or (asset.owner_group or "").strip())
     stored_category, stored_stage = asset.category, asset.lifecycle_stage  # 2.12.0, see below
 
     name = str(form.get("name") or "").strip()
@@ -602,6 +603,16 @@ def apply_asset_form(asset: Asset, form: dict, db: Session, settings: Settings) 
             errors.append(FieldError(f"{field.replace('_', ' ').capitalize()} must be at most {limit} characters.", field))
             continue
         setattr(asset, field, value or None)
+
+    # #697: newly owned active assets (person or team owner_group) with a blank next_review receive the initial
+    # confirmation grace window rather than becoming immediately overdue on Day 1 (placed after FORM_TEXT_FIELDS
+    # so owner_group is populated; never overrides an explicit clearing of a stored date).
+    has_owner = bool(asset.owner_id is not None or (asset.owner_group or "").strip())
+    explicitly_cleared_due = stored_due is not None and asset.next_review is None
+    if has_owner and (asset.id is None or not had_owner) and not explicitly_cleared_due:
+        from app.collaboration.services import confirmations
+
+        confirmations.apply_initial_grace(db, asset)
 
     # 2.44.0 (docs/TAG-ACCESS-SPEC.md design calls 7 and 10): tags come from the admin-managed list, as hand tags;
     # app/register/services/tags.py checks the names and a limited person's changes, and writes the rows at flush.

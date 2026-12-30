@@ -260,7 +260,7 @@ def _from_security(security: dict, have: set[str]) -> list[Summary]:
             continue
         out.append(Summary(kind, label(kind), summary.synced_at,
                            {"installed_app_count": None, "eos_software_count": summary.counts.get("eos"),
-                            "unapproved_software_count": None}, [], None, False))
+                            "unapproved_software_count": None}, [], None, not getattr(summary, "is_verified", True)))
     return out
 
 

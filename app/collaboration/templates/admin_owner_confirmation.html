@@ -14,6 +14,7 @@
 
 {% call settings_panel("owner-confirmation-frequency", "Frequency", "/admin/owner-confirmation/edit", "Change owner confirmation settings") %}
   {{ setting_row("Default frequency", config.default_months ~ " months") }}
+  {{ setting_row("Initial grace for newly owned assets", config.initial_grace_days ~ (" day" if config.initial_grace_days == 1 else " days") if config.initial_grace_days else "Off (due immediately)") }}
   {{ setting_row("Count a recent connector sighting as confirmation", "On" if config.sightings_count else "Off") }}
 {% endcall %}
 

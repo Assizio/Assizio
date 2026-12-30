@@ -576,8 +576,11 @@ def restore(db: Session, user: User, dismissal_id: int) -> None:
 # ------------------------------------------------------------------ weekly digest
 def weekly(db: Session, today: date | None = None, now: datetime | None = None) -> int:
     """One notification of kind "suggestions" to each active person (not Staff) with at least one current
-    suggestion they may see (call 6). Returns how many were made."""
+    suggestion they may see (call 6). Companies in Setup Mode (#697) are skipped. Returns how many were made."""
+    from app.platform.services import implementation_mode
+
     today, now = today or today_utc(), now or utcnow()
+    paused_companies = implementation_mode.active_company_ids(db)
     # The estate-wide checks are the same for everyone; only the access rules differ per person (#402). The inbox
     # evaluation (3.12.0) files the same list, so it is worked out once.
     base = _all(db, today, now, thresholds(db), None)
@@ -585,7 +588,11 @@ def weekly(db: Session, today: date | None = None, now: datetime | None = None) 
     with access.unlimited(db):
         people = (db.query(User).join(SignInAccount, SignInAccount.person_id == User.id)
                   .filter(User.is_active.is_(True), SignInAccount.role.notin_(["staff"])).all())
-    ids = [p.id for p in people if compute(db, p, today, now, _base=base)]
+    ids = [
+        p.id
+        for p in people
+        if p.company_id not in paused_companies and compute(db, p, today, now, _base=base)
+    ]
     return len(notifications.emit(db, ids, "suggestions", "weekly", None, None, now=now,
                                        queue_emails=True)) if ids else 0
 

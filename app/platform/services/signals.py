@@ -144,42 +144,69 @@ def _dpa_missing(db: Session, ids: dict[str, list[int]], today: date) -> list[Go
 
 
 def _critical_vulns(db: Session, ids: dict[str, list[int]], today: date) -> list[GovernanceSignal]:
+    from datetime import datetime, time
+    from app.connectors.services import device_security
     from app.connectors.services.device_security import LINKS
-    from app.models import DeviceSecurity
+    from app.models import DeviceSecurity, today_utc, utcnow
 
     refs = _asset_ids(ids, "asset", "certificate")
     if not refs:
         return []
     kind = _by_id(refs)
+    now = utcnow() if today == today_utc() else datetime.combine(today, time(23, 59, 59))
     rows = db.execute(select(DeviceSecurity.asset_id, DeviceSecurity.source, DeviceSecurity.critical,
-                             DeviceSecurity.high)
+                             DeviceSecurity.high, DeviceSecurity.evidence_state, DeviceSecurity.synced_at,
+                             DeviceSecurity.last_measured_at)
                       .where(_id_in(DeviceSecurity.asset_id, kind), DeviceSecurity.critical > 0)).all()
-    totals: dict[int, list] = defaultdict(lambda: [0, 0, set()])
-    for asset_id, source, critical, high in rows:
+    totals: dict[int, list] = defaultdict(lambda: [0, 0, set(), None, None])
+    for asset_id, source, critical, high, stored_state, synced_at, last_measured_at in rows:
         totals[asset_id][0] += critical or 0
         totals[asset_id][1] += high or 0
         totals[asset_id][2].add(source)
+        eff = device_security.effective_state(stored_state, synced_at, last_measured_at, now=now)
+        prev_eff = totals[asset_id][3]
+        if prev_eff is None or (
+            eff in device_security.UNVERIFIED_STATES
+            and (
+                prev_eff not in device_security.UNVERIFIED_STATES
+                or device_security.UNVERIFIED_RANK[eff] > device_security.UNVERIFIED_RANK[prev_eff]
+            )
+        ):
+            totals[asset_id][3] = eff
+        measured = last_measured_at or synced_at
+        if measured is not None and (totals[asset_id][4] is None or measured < totals[asset_id][4]):
+            totals[asset_id][4] = measured
     out = []
-    for asset_id, (critical, high, sources) in sorted(totals.items()):
+    for asset_id, (critical, high, sources, eff_state, measured_at) in sorted(totals.items()):
         links = [_link(f"Open {s.title()}", LINKS[s], s) for s in sorted(sources) if s in LINKS]
         noun = "vulnerability" if critical == 1 else "vulnerabilities"
-        out.append(_signal("critical_vulns", "critical", (kind[asset_id], asset_id),
-                           f"{critical} open critical {noun}.", links,
-                           {"critical_vuln_count": critical, "high_vuln_count": high}))
+        reason = f"{critical} open critical {noun}."
+        if eff_state in device_security.UNVERIFIED_STATES:
+            label = device_security.STATE_LABELS.get(eff_state, eff_state).lower()
+            when = f"last measured {measured_at:%d %b %Y}; " if measured_at else ""
+            reason = f"{critical} open critical {noun} ({when}{label})."
+        out.append(_signal("critical_vulns", "critical", (kind[asset_id], asset_id), reason, links,
+                           {"critical_vuln_count": critical, "high_vuln_count": high,
+                            "evidence_state": eff_state or device_security.STATE_MEASURED,
+                            "last_measured_at": measured_at.isoformat() if measured_at else None}))
     return out
 
 
 def _eos_software(db: Session, ids: dict[str, list[int]], today: date) -> list[GovernanceSignal]:
-    from app.models import Asset, DeviceSecurity, DeviceSoftwarePosture
+    from datetime import datetime, time
+    from app.connectors.services import device_security
+    from app.models import Asset, DeviceSecurity, DeviceSoftwarePosture, today_utc, utcnow
 
     if not ids.get("asset"):
         return []
     asset_ids = ids["asset"]
+    now = utcnow() if today == today_utc() else datetime.combine(today, time(23, 59, 59))
     posture_sq = (
         select(
             DeviceSoftwarePosture.asset_id.label("asset_id"),
             DeviceSoftwarePosture.company_id.label("company_id"),
             func.max(DeviceSoftwarePosture.eos_software_count).label("eos"),
+            func.bool_or(DeviceSoftwarePosture.sync_status != "active").label("posture_stale"),
         )
         .where(_id_in(DeviceSoftwarePosture.asset_id, asset_ids))
         .group_by(DeviceSoftwarePosture.asset_id, DeviceSoftwarePosture.company_id)
@@ -211,57 +238,116 @@ def _eos_software(db: Session, ids: dict[str, list[int]], today: date) -> list[G
     )
     support_ended = and_(Asset.support_end.isnot(None), Asset.support_end < today)
     rows = db.execute(
-        select(Asset.id, posture_sq.c.eos, security_sq.c.eos, support_ended, link_sq.c.source_url)
+        select(
+            Asset.id,
+            posture_sq.c.eos,
+            security_sq.c.eos,
+            support_ended,
+            link_sq.c.source_url,
+            posture_sq.c.posture_stale,
+        )
         .outerjoin(posture_sq, and_(posture_sq.c.asset_id == Asset.id, posture_sq.c.company_id == Asset.company_id))
         .outerjoin(security_sq, security_sq.c.asset_id == Asset.id)
         .outerjoin(link_sq, and_(link_sq.c.asset_id == Asset.id, link_sq.c.company_id == Asset.company_id))
         .where(_id_in(Asset.id, asset_ids), or_(posture_sq.c.eos > 0, security_sq.c.eos > 0, support_ended))
     ).all()
+    eos_sec_ids = [int(r[0]) for r in rows if (r[2] or 0) > 0]
+    sec_meta: dict[int, tuple[str, datetime | None]] = {}
+    if eos_sec_ids:
+        for aid, stored_state, synced_at, last_measured_at in db.execute(
+            select(
+                DeviceSecurity.asset_id,
+                DeviceSecurity.evidence_state,
+                DeviceSecurity.synced_at,
+                DeviceSecurity.last_measured_at,
+            ).where(_id_in(DeviceSecurity.asset_id, eos_sec_ids), DeviceSecurity.eos > 0)
+        ).all():
+            eff = device_security.effective_state(stored_state, synced_at, last_measured_at, now=now)
+            measured = last_measured_at or synced_at
+            prev = sec_meta.get(int(aid))
+            if prev is None or (
+                eff in device_security.UNVERIFIED_STATES
+                and (
+                    prev[0] not in device_security.UNVERIFIED_STATES
+                    or device_security.UNVERIFIED_RANK[eff] > device_security.UNVERIFIED_RANK[prev[0]]
+                )
+            ):
+                sec_meta[int(aid)] = (eff, measured)
     out = []
-    for asset_id, posture_eos, security_eos, ended, source_url in sorted(rows):
+    for asset_id, posture_eos, security_eos, ended, source_url, posture_stale in sorted(rows):
         eos = max(posture_eos or 0, security_eos or 0)
+        eff_state, measured_at = sec_meta.get(int(asset_id), (device_security.STATE_MEASURED, None))
+        if eff_state not in device_security.UNVERIFIED_STATES and posture_stale and (posture_eos or 0) > 0:
+            eff_state = device_security.STATE_STALE_OBSERVATION
         parts = []
         if eos:
-            parts.append(f"{eos} installed software title{'s' if eos != 1 else ''} past end of support")
+            note = f"{eos} installed software title{'s' if eos != 1 else ''} past end of support"
+            if eff_state in device_security.UNVERIFIED_STATES:
+                label = device_security.STATE_LABELS.get(eff_state, eff_state).lower()
+                when = f"last measured {measured_at:%d %b %Y}; " if measured_at else ""
+                note += f" ({when}{label})"
+            parts.append(note)
         if ended:
             parts.append("vendor support has ended")
         links = []
         if source_url:
             source, url = source_url.split(" ", 1)
             links.append(_link(f"Software in {source.title()}", url, source))
-        out.append(_signal("eos_software", "high", ("asset", asset_id), "; ".join(parts).capitalize() + ".",
-                           links, {"eos_software_count": eos}))
+        out.append(
+            _signal(
+                "eos_software",
+                "high",
+                ("asset", asset_id),
+                "; ".join(parts).capitalize() + ".",
+                links,
+                {
+                    "eos_software_count": eos,
+                    "evidence_state": eff_state,
+                    "last_measured_at": measured_at.isoformat() if measured_at else None,
+                },
+            )
+        )
     return out
 
 
 def _coverage_gap(db: Session, ids: dict[str, list[int]], today: date) -> list[GovernanceSignal]:
     from app.connectors import registry
     from app.connectors.services import sightings
-    from app.models import Asset, Integration
+    from app.models import Asset
     from app.platform.services import entitlements
 
     refs = _asset_ids(ids, "asset")
     if not refs or not entitlements.active_can_read(entitlements.INTELLIGENCE):
         return []
     ent = entitlements.active()
-    on = {
-        k
-        for (k,) in db.execute(select(Integration.kind).where(Integration.enabled.is_(True))).all()
-        if ent is None or entitlements.connector_allowed(ent, k, write=False)
-    }
-    inventory = [k for k in constants.CONNECTOR_KINDS if k in on and registry.capabilities(k).coverage_role == "inventory_source"]
-    security = [k for k in constants.CONNECTOR_KINDS if k in on and registry.capabilities(k).coverage_role == "security_control"]
-    if not inventory or not security:
+    synced_by_company = sightings.synced_connector_first_dates_by_company(db)
+    by_company: dict[int, set[str]] = defaultdict(set)
+    for cid, k in synced_by_company:
+        if ent is None or entitlements.connector_allowed(ent, k, write=False):
+            by_company[cid].add(k)
+    company_clauses = []
+    company_sec_map: dict[int, list[str]] = {}
+    for cid, on in sorted(by_company.items()):
+        inv = [k for k in constants.CONNECTOR_KINDS if k in on and registry.capabilities(k).coverage_role == "inventory_source"]
+        sec = [k for k in constants.CONNECTOR_KINDS if k in on and registry.capabilities(k).coverage_role == "security_control"]
+        if not inv or not sec:
+            continue
+        days = sightings.periods(db, company_id=cid)
+        seen = {k: sightings.seen_clause(k, sightings.cutoff(days[k])) for k in inv + sec}
+        company_sec_map[cid] = sec
+        company_clauses.append(and_(Asset.company_id == cid, or_(*(seen[k] for k in inv)), *(~seen[k] for k in sec)))
+    if not company_clauses:
         return []
-    days = sightings.periods(db)
-    seen = {k: sightings.seen_clause(k, sightings.cutoff(days[k])) for k in inventory + security}
-    rows = db.execute(select(Asset.id).where(
+    rows = db.execute(select(Asset.id, Asset.company_id).where(
         _id_in(Asset.id, [i for _, i in refs]), Asset.lifecycle_stage.not_in(constants.INACTIVE_STAGES),
-        or_(*(seen[k] for k in inventory)), *(~seen[k] for k in security))).scalars().all()
-    tools = ", ".join(sightings.TOOL_LABELS.get(k, k) for k in security)
-    return [_signal("coverage_gap", "medium", ("asset", asset_id), f"Not seen by any security tool ({tools}).",
-                    [_link("Inventory differences", "/reports/coverage-gaps")])
-            for asset_id in sorted(rows)]
+        or_(*company_clauses))).all()
+    out: list[GovernanceSignal] = []
+    for asset_id, company_id in sorted(rows):
+        tools = ", ".join(sightings.TOOL_LABELS.get(k, k) for k in company_sec_map[int(company_id)])
+        out.append(_signal("coverage_gap", "medium", ("asset", asset_id),
+                           f"Not seen by any security tool ({tools}).",
+                           [_link("Inventory differences", "/reports/coverage-gaps")]))
+    return out
 
 
 def _owner_unconfirmed(db: Session, ids: dict[str, list[int]], today: date) -> list[GovernanceSignal]:

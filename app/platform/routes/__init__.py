@@ -28,5 +28,6 @@ ROUTER_MODULES = [
     "hosted_service",
     "support",  # support access: its own sign-in, reports, replies and statuses (2.36.0)
     "modules",  # admin /admin/modules: the optional modules and modes (3.10.0, #520)
+    "setup_mode",  # admin /admin/setup: Setup / Implementation Mode readiness & baseline (#697)
     "editions",  # /editions: calm Core showcase of optional commercial add-on modules (#1050)
 ]

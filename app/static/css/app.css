@@ -1868,7 +1868,7 @@ table.list th[aria-sort] a.sort { color: var(--ink); }
 table.list th[aria-sort] a.sort svg { opacity: 1; color: var(--accent); }
 table.list th[aria-sort="ascending"] a.sort svg { transform: rotate(180deg); }
 .list--assets td { height: var(--row-h); padding-block: 6px; white-space: nowrap; }
-.list--assets td.c-name { white-space: normal; min-width: 200px; line-height: 1.35; }
+.list--assets td.c-name { white-space: normal; min-width: 170px; line-height: 1.35; }
 .list--assets .c-name a { color: var(--ink); font-weight: 500; text-decoration: none; }
 .list--assets .c-name a:hover { color: var(--accent-ink); text-decoration: underline; }
 .list--assets .c-name small { font-family: var(--mono); font-size: 12px; }
@@ -4937,6 +4937,181 @@ tr:hover .ctx-trigger, tr:focus-within .ctx-trigger, .sugg-row:hover .ctx-trigge
   .ed-showcase__media { padding: var(--s4); }
 }
 /* ==== end issue 1050 ==== */
+
+/* ==== Setup / Implementation Mode (issue 697) ==== */
+.setup-rail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s4);
+  margin-bottom: var(--s4);
+  padding: var(--s2) var(--s4);
+  border-radius: var(--r-md);
+  background: var(--accent-tint);
+  border: 1px solid var(--accent-tint-strong);
+  font-size: var(--t-sm);
+}
+.setup-rail__main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+}
+.setup-rail__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  flex: 0 0 auto;
+}
+.setup-rail__title {
+  font-weight: 600;
+  color: var(--ink);
+}
+.setup-rail__meta {
+  color: var(--muted);
+}
+.setup-rail__link {
+  font-weight: 600;
+  color: var(--accent-ink);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.setup-rail__link:hover {
+  text-decoration: underline;
+}
+
+.setup-status__head,
+.setup-checklist__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+.setup-status__head h2,
+.setup-checklist__head h2 {
+  margin: 0;
+}
+.setup-status__sub {
+  margin: var(--s1) 0 0;
+  color: var(--muted);
+  font-size: var(--t-sm);
+}
+.setup-status__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s3);
+  margin-top: var(--s4);
+  padding-top: var(--s3);
+  border-top: 1px solid var(--line);
+}
+.setup-status__audit {
+  font-size: var(--t-sm);
+  color: var(--muted);
+}
+
+.setup-steps {
+  list-style: none;
+  margin: var(--s3) 0 0;
+  padding: 0;
+  display: grid;
+}
+.setup-step {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s3);
+  padding: var(--s3) 0;
+  border-top: 1px solid var(--line);
+}
+.setup-step__mark {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--t-xs);
+  font-weight: 700;
+  margin-top: 2px;
+}
+.setup-step__mark.is-ready {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+.setup-step__mark.is-pending {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+.setup-step__body {
+  min-width: 0;
+  flex: 1;
+}
+.setup-step__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  font-size: var(--t-sm);
+}
+.setup-step__detail {
+  margin: var(--s1) 0 0;
+  font-size: var(--t-sm);
+  color: var(--muted);
+}
+.setup-step__act {
+  flex: 0 0 auto;
+}
+.setup-checklist__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  margin-top: var(--s3);
+  padding-top: var(--s3);
+  border-top: 1px solid var(--line);
+}
+.setup-checklist__note {
+  margin: 0;
+  font-size: var(--t-sm);
+  color: var(--muted);
+  max-width: 64ch;
+}
+@media (max-width: 760px) {
+  .setup-step { flex-direction: column; }
+}
+/* ==== end issue 697 ==== */
+
+/* ==== Three-Valued Evidence (issue 115) ==== */
+.ev-stamp {
+  font-size: var(--t-xs);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.ev-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.ev-guard {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  font-size: var(--t-sm);
+  color: var(--muted);
+}
+/* ==== end issue 115 ==== */
 
 
 

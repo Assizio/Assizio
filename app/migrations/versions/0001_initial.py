@@ -209,7 +209,8 @@ def seed(bind) -> int:
 # The assistant and quick answer tables belong to Assizio Intelligence (#1007), whose own migration history creates them
 # or keeps the ones an earlier release of this baseline made. They reference users and problem_reports, so going back to
 # an empty database takes them and that history's version table away first.
-INTELLIGENCE_TABLES = ("quick_answer_lookups", "quick_answer_drafts", "assistant_previews", "assistant_calls",
+INTELLIGENCE_TABLES = ("intelligence_saved_queries", "adapter_field_schemas",
+                       "quick_answer_lookups", "quick_answer_drafts", "assistant_previews", "assistant_calls",
                        "assistant_grants", "assistant_codes", "assistant_clients")
 
 

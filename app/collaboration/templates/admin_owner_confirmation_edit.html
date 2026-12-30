@@ -22,6 +22,14 @@
         <div class="help" id="default_months-help">Used for every category and asset that does not set its own. A change moves the due date of every asset that has been confirmed.</div>
       </div>
       <div>
+        <label for="initial_grace_days">Initial grace for newly owned assets (days)</label>
+        <input type="number" id="initial_grace_days" name="initial_grace_days" value="{{ grace_days }}" min="0" max="365"
+          {% if invalid(errors, "initial_grace_days") %}aria-invalid="true" aria-describedby="err-initial_grace_days initial_grace_days-help"
+          {% else %}aria-describedby="initial_grace_days-help"{% endif %}>
+        {{ field_error(errors, "initial_grace_days") }}
+        <div class="help" id="initial_grace_days-help">When an active asset first gains an owner with no next review date, set its first confirmation due date this many days ahead (0 to leave blank). Prevents Day-1 confirmation backlogs during rollout.</div>
+      </div>
+      <div>
         <input type="checkbox" id="sightings_count" name="sightings_count" value="on" {% if sightings %}checked{% endif %}>
         <label for="sightings_count">Count a recent connector sighting as confirmation</label>
         <div class="help">When ticked, the scheduled command confirms each due asset that a connector saw within that connector's Counts as seen for period. These confirmations are recorded as automatic, apart from people's, and the report shows them separately.</div>

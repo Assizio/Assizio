@@ -120,9 +120,14 @@ canonical_example: {{ protection_body() }}
 <p class="ov-line">Vulnerabilities (Tenable)
   {%- if (vt.counts.critical or 0) > 0 %} <span class="badge bad">Critical {{ vt.counts.critical }}</span>{% endif %}
   {%- if (vt.counts.high or 0) > 0 %} <span class="badge warn">High {{ vt.counts.high }}</span>{% endif %}
-  {%- if not (vt.counts.critical or 0) and not (vt.counts.high or 0) %} <span class="badge ok">None critical or high</span>{% endif %}</p>
+  {%- if vt.is_verified and not (vt.counts.critical or 0) and not (vt.counts.high or 0) %} <span class="badge ok">None critical or high</span>{% endif %}
+  {%- if not vt.is_verified %} <span class="badge {{ vt.state_tone }}">{{ vt.state_label }}</span>{% endif %}
+  {%- if not vt.is_verified and vt.last_measured_at %} <span class="ev-stamp">Last measured {{ vt.last_measured_at | date }}</span>{% elif not vt.is_verified %} <span class="ev-stamp">No verified scan yet</span>{% endif %}</p>
 {%- endif %}
 {%- if vd %}
-<p class="ov-line">Installed software past end of support {% if (vd.counts.eos or 0) > 0 %}<span class="badge warn">{{ vd.counts.eos }} past</span>{% else %}<span class="badge ok">None past</span>{% endif %}</p>
+<p class="ov-line">Installed software past end of support
+  {%- if (vd.counts.eos or 0) > 0 %} <span class="badge warn">{{ vd.counts.eos }} past</span>{% elif vd.is_verified and vd.counts.eos is not none %} <span class="badge ok">None past</span>{% elif vd.is_verified %} <span class="badge muted">Not reported</span>{% endif %}
+  {%- if not vd.is_verified %} <span class="badge {{ vd.state_tone }}">{{ vd.state_label }}</span>{% endif %}
+  {%- if not vd.is_verified and vd.last_measured_at %} <span class="ev-stamp">Last measured {{ vd.last_measured_at | date }}</span>{% elif not vd.is_verified %} <span class="ev-stamp">No verified scan yet</span>{% endif %}</p>
 {%- endif %}
 {%- endmacro %}

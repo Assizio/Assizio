@@ -2,6 +2,25 @@
 
 All notable changes to **Assizio Core** are documented here under **New**, **Changed**, **Fixed**, **Security**, and **Removed**.
 
+## 4.5.0 (29 December 2026)
+
+Upgrade from 4.4.0 at 0005 (Core migrates to 0006 for per-company Setup mode, connector first-sync tracking, and three-valued security evidence columns).
+
+### New
+
+- Added per-company **Setup mode** under **Settings → Register set-up → Setup mode** (`/admin/setup`) for built-in Administrators: pauses weekly suggestion notifications and scheduled notification digests while connectors, owners, and baselines are loaded, calms Day-1 Home attention noise, displays a persistent calm top rail for Administrators, and provides a 4-step **Go-live readiness checklist** with one-click Day-1 baselining and full audit logging.
+- Added a configurable **initial confirmation grace window** (default 30 days, adjustable from 0 to 365 days under **Settings → Owner confirmation**) so newly owned assets with a blank review date do not immediately appear overdue on Day 1.
+- Added explicit **Three-Valued Evidence States** (`measured`, `measured_zero`, `missing_row`, `incomplete_import`, `stale_observation`) with last-measured timestamps, honest Asset List Health marks, Asset Detail last-measured stamps and case-guard notices, and auto-closure protection for open findings when source evidence is missing, incomplete, or stale.
+
+### Changed
+
+- Replaced full delete-and-reinsert writes for device security summaries with batched PostgreSQL upserts that preserve prior dated measurements whenever a device is absent from a sparse export or a security sync fails.
+- Tracked each connector's earliest completed sync timestamp (`first_synced_at`) so newly enabled connectors are not judged before finishing their first sync.
+
+### Fixed
+
+- Prevented listed devices absent from a sparse security export or affected by an incomplete sync from being overwritten with zero findings or displayed as `Healthy`.
+
 ## 4.4.0 (29 December 2026)
 
 Upgrade from 4.3.0 at 0005. No new schema migration, setting, or permission is required in Assizio Core.

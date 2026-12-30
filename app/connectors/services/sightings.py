@@ -402,3 +402,79 @@ def _outside_scope(db: Session, asset_id: int, kind: str) -> bool:
 def filter_choices() -> list[tuple[str, str]]:
     """(kind, label) for the filter controls, in constants.CONNECTOR_KINDS order."""
     return [(kind, TOOL_LABELS[kind]) for kind in constants.CONNECTOR_KINDS]
+
+
+# ------------------------------------------------------------------ first-sync connector gating (#697)
+COMPLETED_RUN_STATUSES = ("ok", "partial")
+
+
+def synced_connector_first_dates_by_company(
+    db: Session,
+    company_id: int | None = None,
+) -> dict[tuple[int, str], datetime]:
+    """Return {(company_id, kind): earliest_completed_sync_at} for enabled connectors that have completed at least
+    one successful or partial sync (#697).
+
+    Reads both ``Integration.first_synced_at`` (persisted across run pruning) and completed ``IntegrationRun`` rows
+    so connectors enabled but never successfully synced are excluded from coverage gap judging.
+    """
+    from app.models import IntegrationRun
+
+    run_first = (
+        select(
+            IntegrationRun.integration_id.label("integration_id"),
+            func.min(func.coalesce(IntegrationRun.finished_at, IntegrationRun.started_at)).label("run_first_at"),
+        )
+        .where(IntegrationRun.status.in_(COMPLETED_RUN_STATUSES))
+        .group_by(IntegrationRun.integration_id)
+        .subquery()
+    )
+    query = (
+        select(
+            Integration.company_id,
+            Integration.kind,
+            Integration.first_synced_at,
+            run_first.c.run_first_at,
+            case((Integration.last_status.in_(COMPLETED_RUN_STATUSES), Integration.last_run_at), else_=None),
+        )
+        .outerjoin(run_first, run_first.c.integration_id == Integration.id)
+        .where(
+            Integration.enabled.is_(True),
+            or_(
+                Integration.first_synced_at.isnot(None),
+                run_first.c.run_first_at.isnot(None),
+                and_(Integration.last_status.in_(COMPLETED_RUN_STATUSES), Integration.last_run_at.isnot(None)),
+            ),
+        )
+    )
+    if company_id is not None:
+        query = query.where(Integration.company_id == company_id)
+
+    earliest: dict[tuple[int, str], datetime] = {}
+    for cid, kind, stored_at, run_at, last_ok_at in db.execute(query).all():
+        candidates = [ts for ts in (stored_at, run_at, last_ok_at) if ts is not None]
+        if not candidates:
+            continue
+        first_at = min(candidates)
+        key = (int(cid), str(kind))
+        prev = earliest.get(key)
+        if prev is None or first_at < prev:
+            earliest[key] = first_at
+    return earliest
+
+
+def synced_connector_first_dates(db: Session, company_id: int | None = None) -> dict[str, datetime]:
+    """Return {kind: earliest_completed_sync_at} for enabled connectors that have completed at least one sync (#697)."""
+    by_company = synced_connector_first_dates_by_company(db, company_id=company_id)
+    out: dict[str, datetime] = {}
+    for (_cid, kind), ts in by_company.items():
+        prev = out.get(kind)
+        if prev is None or ts < prev:
+            out[kind] = ts
+    return out
+
+
+def synced_enabled_tools(db: Session, company_id: int | None = None) -> list[str]:
+    """Enabled connector kinds that have completed at least one sync, in ``constants.CONNECTOR_KINDS`` order (#697)."""
+    ready = synced_connector_first_dates(db, company_id=company_id)
+    return [kind for kind in constants.CONNECTOR_KINDS if kind in ready]

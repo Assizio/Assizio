@@ -50,15 +50,17 @@ def _last_run(db: Session) -> dict | None:
 
 
 def _page(request: Request, db: Session, months: str = "", errors: list[str] | None = None,
-          template: str | None = None, sightings: bool | None = None) -> Response:
+          template: str | None = None, sightings: bool | None = None,
+          grace_days: str | None = None) -> Response:
     """Render the summary, or the edit page (DDR-017) when asked or after a refused save.
 
-    ``months`` and ``sightings`` are the re-shown inputs after a refused save."""
+    ``months``, ``sightings`` and ``grace_days`` are the re-shown inputs after a refused save."""
     config = confirmations.load(db)
     template = template or ("admin_owner_confirmation_edit.html" if errors else "admin_owner_confirmation.html")
     return render(
         request, template, nav="owner_confirmation", sightings=config.sightings_count if sightings is None else sightings,
         config=config, months=months or str(config.default_months),
+        grace_days=str(config.initial_grace_days) if grace_days is None else grace_days,
         category_rows=_category_rows(db), last_run=_last_run(db), errors=errors or [],
     )
 
@@ -86,7 +88,8 @@ def save_settings(request: Request, db: Session = Depends(get_db),
     if errors:
         db.rollback()
         return _page(request, db, months=str(form.get("default_months") or ""), errors=errors,
-                     sightings=str(form.get("sightings_count") or "").strip().lower() in {"1", "on", "true", "yes"})
+                     sightings=str(form.get("sightings_count") or "").strip().lower() in {"1", "on", "true", "yes"},
+                     grace_days=str(form.get("initial_grace_days") or ""))
     db.commit()
     request.session["flash"] = "Owner confirmation settings saved."
     return RedirectResponse(PAGE, status_code=303)

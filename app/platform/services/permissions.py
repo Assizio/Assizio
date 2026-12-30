@@ -79,6 +79,7 @@ _RULES: list[tuple[frozenset[str] | None, str, tuple]] = [
     (frozenset(READ_METHODS), r"/editions", SIGNED_IN),
     (frozenset({"POST"}), r"/list-views", SIGNED_IN),
     (None, r"/admin/notifications", BUILT_IN),
+    (None, r"/admin/setup(/.*)?", BUILT_IN),
     (None, r"/admin/service-desk(/.*)?", BUILT_IN),
     (None, r"/send(/(preview|confirm))?", _action("send_records")),
     (None, r"/service-requests/\{request_id\}/(reference|close)", _action("send_records")),

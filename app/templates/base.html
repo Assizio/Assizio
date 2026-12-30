@@ -226,6 +226,18 @@ canonical_example: {{ account_menu(wide=true) }}
       <div class="print-brand"><img src="/static/brand/assizio-lockup-light.svg" alt="{{ branding.product_name }}"></div>
       {% endif %}
       <div class="content">
+        {% if setup_mode and setup_mode.enabled %}
+        <div class="setup-rail" role="region" aria-label="Setup mode">
+          <div class="setup-rail__main">
+            <span class="setup-rail__dot" aria-hidden="true"></span>
+            <strong class="setup-rail__title">Setup mode active</strong>
+            <span class="setup-rail__meta">{% if setup_mode.started_at %}Started {{ setup_mode.started_at | date }} &middot; {% endif %}{% if entitled("intelligence") %}Outbound alert digests{% else %}Scheduled notification digests{% endif %} and weekly suggestion pings are paused.</span>
+          </div>
+          {% if nav != "setup_mode" %}
+          <a class="setup-rail__link" href="/admin/setup">Review checklist &rarr;</a>
+          {% endif %}
+        </div>
+        {% endif %}
         {% if flash %}
         <div class="flash" role="status">{{ flash }}</div>
         {% endif %}

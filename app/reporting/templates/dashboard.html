@@ -14,6 +14,7 @@
       <div class="dawn__greeting">
         <h1 id="home-title">Hello, {{ first_name }}</h1>
         <span class="dawn__date">{{ today | date }}</span>
+        {% if setup_mode_active %}<span class="badge info">Quiet onboarding</span>{% endif %}
       </div>
       <div class="dawn__meta">
         {% if can("assets", "edit") %}
@@ -106,6 +107,8 @@
             </tbody>
           </table>
         </div>
+        {% elif setup_mode_active and not start %}
+        <div class="home-queue__body">{{ empty_note("Setup mode is active. Day-1 onboarding counts (unowned, unclassified, stale, and unapproved software) are muted while setup is in progress.") }}</div>
         {% elif not start %}
         <div class="home-queue__body">{{ empty_note(summary.title ~ "." ~ (" " ~ summary.note if summary.note else "")) }}</div>
         {% endif %}

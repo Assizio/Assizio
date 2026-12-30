@@ -680,12 +680,13 @@
     <li><span>Vulnerabilities</span><span class="chips">
       {%- if (vt.counts.critical or 0) > 0 %}<span class="badge bad">Critical {{ vt.counts.critical }}</span>{% endif %}
       {%- if (vt.counts.high or 0) > 0 %}<span class="badge warn">High {{ vt.counts.high }}</span>{% endif %}
-      {%- if not (vt.counts.critical or 0) and not (vt.counts.high or 0) %}<span class="badge ok">None critical or high</span>{% endif %}
-    </span></li>
+      {%- if vt.is_verified and not (vt.counts.critical or 0) and not (vt.counts.high or 0) %}<span class="badge ok">None critical or high</span>{% endif %}
+      {%- if not vt.is_verified %}<span class="badge {{ vt.state_tone }}">{{ vt.state_label }}</span>{% endif %}
+    </span>{% if not vt.is_verified %}<span class="why">{% if vt.last_measured_at %}Last measured {{ vt.last_measured_at | date }} &middot; prior counts preserved{% else %}No verified vulnerability measurement yet{% endif %}</span>{% endif %}</li>
     {%- endif %}
     {%- set vd = security_summary.get("defender") %}
     {%- if vd %}
-    <li><span>End of support</span>{% if (vd.counts.eos or 0) > 0 %}<span class="badge warn">{{ vd.counts.eos }} past</span>{% else %}<span class="badge ok">None past</span>{% endif %}</li>
+    <li><span>End of support</span><span class="chips">{% if (vd.counts.eos or 0) > 0 %}<span class="badge warn">{{ vd.counts.eos }} past</span>{% elif vd.is_verified and vd.counts.eos is not none %}<span class="badge ok">None past</span>{% elif vd.is_verified %}<span class="badge muted">Not reported</span>{% endif %}{% if not vd.is_verified %}<span class="badge {{ vd.state_tone }}">{{ vd.state_label }}</span>{% endif %}</span>{% if not vd.is_verified %}<span class="why">{% if vd.last_measured_at %}Last measured {{ vd.last_measured_at | date }}{% else %}No verified measurement yet{% endif %}</span>{% endif %}</li>
     {%- endif %}
     {%- set review_days = days_until(asset.next_review) %}
     <li><span>Review</span>{% if review_days is none %}<span class="badge muted">Not set</span>{% elif review_days < 0 %}<span class="badge warn">Overdue</span>{% elif review_days <= due_soon_days %}<span class="badge warn">Due {{ asset.next_review | date }}</span>{% else %}<span>{{ asset.next_review | date }}</span>{% endif %}</li>

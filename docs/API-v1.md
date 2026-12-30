@@ -19,6 +19,7 @@ response as scoped to the caller. Never combine results from different identitie
 | `PATCH /assets/{asset_id}` | Change an asset | Token only | `assets:update` |
 | `POST /assets/{asset_id}/retire` | Retire an asset | Token only | `assets:retire` |
 | `POST /requests` | Add a software request | Token only | `requests:create` |
+| `POST /queries/run` | Run a structured asset or entity query (Assizio Intelligence) | Token only | `read` |
 
 The `/api/v1/collector` routes are for on-site collectors, with their own credentials. They are not covered here.
 Rate limits: the application sets no call limit on these routes. Assistant rate limits apply only to MCP calls.

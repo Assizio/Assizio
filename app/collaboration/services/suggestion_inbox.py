@@ -233,6 +233,62 @@ def _apply(db: Session, run: Run, company_id: int, rule_keys: list[str], found: 
                 result.resurfaced += 1
             else:
                 result.suppressed += 1
+    # #115: prefetch unverified security & stale software posture states in two batched queries (never N+1)
+    # so open vulnerability/posture suggestions never auto-close when source evidence is missing, incomplete, or stale.
+    candidates_for_guard: dict[str, tuple[Suggestion, set[str]]] = {}
+    for fp, row in latest.items():
+        if fp in wanted:
+            continue
+        needs_transition = row.status in OPEN_STATUSES or (
+            row.status in ("dismissed", "accepted") and not (row.evidence_json or {}).get("cleared_at")
+        )
+        if not needs_transition or row.entity_type not in ("asset", "certificate") or row.entity_id is None:
+            continue
+        sig_keys = set((row.evidence_json or {}).get("signal_keys") or ())
+        sec_sigs = sig_keys & {"critical_vulns", "eos_software"}
+        if sec_sigs or row.rule_key in ("critical_vulns", "eos_software") or (
+            row.rule_key == "compound_pii_risk" and not sig_keys
+        ):
+            candidates_for_guard[fp] = (row, sec_sigs)
+
+    unverified_sec: dict[int, dict[str, str]] = {}
+    stale_posture_assets: set[int] = set()
+    guard_assets: dict[int, tuple[str | None, int | None, bool]] = {}
+    if candidates_for_guard:
+        from app import constants
+        from app.connectors.services import device_security
+        from app.models import Asset, DeviceSoftwarePosture
+
+        guard_asset_ids = sorted(
+            {int(row.entity_id) for row, _ in candidates_for_guard.values() if row.entity_id is not None}
+        )
+        for aid, stage, merged_into, has_pii in db.execute(
+            select(Asset.id, Asset.lifecycle_stage, Asset.merged_into_asset_id, Asset.contains_personal_data).where(
+                Asset.company_id == company_id,
+                Asset.id.in_(guard_asset_ids),
+            )
+        ).all():
+            guard_assets[int(aid)] = (stage, merged_into, bool(has_pii))
+        active_guard_ids = [
+            aid
+            for aid, (stage, merged_into, _has_pii) in guard_assets.items()
+            if stage not in constants.INACTIVE_STAGES and merged_into is None
+        ]
+        if active_guard_ids:
+            unverified_sec = device_security.unverified_by_asset(db, active_guard_ids, now=now)
+            stale_posture_assets = {
+                int(aid)
+                for (aid,) in db.execute(
+                    select(DeviceSoftwarePosture.asset_id)
+                    .where(
+                        DeviceSoftwarePosture.company_id == company_id,
+                        DeviceSoftwarePosture.asset_id.in_(sorted(active_guard_ids)),
+                        DeviceSoftwarePosture.sync_status != "active",
+                    )
+                    .distinct()
+                ).all()
+            }
+
     for fp, row in latest.items():
         if fp in wanted:
             continue
@@ -240,7 +296,47 @@ def _apply(db: Session, run: Run, company_id: int, rule_keys: list[str], found: 
             from app.collaboration.services import evidence_reviews
             if not evidence_reviews.activity_confirmed(run, row):
                 continue
+        if fp in candidates_for_guard:
+            from app import constants
+            from app.connectors.services import device_security
+
+            _r, sec_sigs = candidates_for_guard[fp]
+            aid = int(row.entity_id)  # type: ignore[arg-type]
+            asset_state = guard_assets.get(aid)
+            asset_in_scope = (
+                asset_state is not None
+                and asset_state[0] not in constants.INACTIVE_STAGES
+                and asset_state[1] is None
+                and (row.rule_key != "compound_pii_risk" or asset_state[2])
+            )
+            by_source = unverified_sec.get(aid, {}) if asset_in_scope else {}
+            sources_needed: set[str] = set()
+            if "critical_vulns" in sec_sigs or row.rule_key == "critical_vulns":
+                sources_needed.add("tenable")
+            if "eos_software" in sec_sigs or row.rule_key == "eos_software":
+                sources_needed.add("defender")
+            blocked_state: str | None = None
+            for src, state in by_source.items():
+                if sources_needed and src not in sources_needed:
+                    continue
+                if blocked_state is None or device_security.UNVERIFIED_RANK[state] > device_security.UNVERIFIED_RANK[blocked_state]:
+                    blocked_state = state
+            if asset_in_scope and blocked_state is None and ("eos_software" in sec_sigs or row.rule_key == "eos_software"):
+                if aid in stale_posture_assets:
+                    blocked_state = device_security.STATE_STALE_OBSERVATION
+            if blocked_state is not None:
+                if row.status in OPEN_STATUSES:
+                    ev = dict(row.evidence_json or {})
+                    if ev.get("auto_close_blocked") != blocked_state:
+                        ev["auto_close_blocked"] = blocked_state
+                        row.evidence_json = ev
+                        row.updated_at = now
+                continue
         if row.status in OPEN_STATUSES:
+            ev = dict(row.evidence_json or {})
+            if "auto_close_blocked" in ev:
+                ev.pop("auto_close_blocked", None)
+                row.evidence_json = ev
             row.status, row.resolved_by, row.resolved_at, row.updated_at = "auto_resolved", EVALUATOR, now, now
             from app.collaboration.services import operational_cases
             if operational_cases.operational(row):

@@ -78,7 +78,22 @@ def asset_verdict(asset, checkout_open, tool_rows: Iterable, security_summary: M
     tenable = security_summary.get("tenable") if security_summary else None
     critical = int((tenable.counts.get("critical") or 0) if tenable is not None else 0)
     if critical > 0:
-        out.append(Sentence(f"Tenable counts {_plural(critical, 'critical vulnerability', 'critical vulnerabilities')}.", "bad", "critical"))
+        if getattr(tenable, "is_verified", True):
+            out.append(Sentence(f"Tenable counts {_plural(critical, 'critical vulnerability', 'critical vulnerabilities')}.", "bad", "critical"))
+        else:
+            label = getattr(tenable, "state_label", "Unverified").lower()
+            out.append(Sentence(
+                f"Tenable last counted {_plural(critical, 'critical vulnerability', 'critical vulnerabilities')} ({label}).",
+                "bad",
+                "critical",
+            ))
+    elif tenable is not None and not getattr(tenable, "is_verified", True):
+        label = getattr(tenable, "state_label", "Unverified")
+        out.append(Sentence(f"Tenable vulnerability evidence is unverified ({label.lower()}).", "warn", "evidence"))
+    defender = security_summary.get("defender") if security_summary else None
+    if defender is not None and not getattr(defender, "is_verified", True):
+        label = getattr(defender, "state_label", "Unverified")
+        out.append(Sentence(f"Defender software evidence is unverified ({label.lower()}).", "warn", "evidence"))
     if checkout_open is not None:
         out.append(Sentence(f"Checked out to {checkout_open.recipient_name}.", "info", "checkout"))
     for row in tool_rows:

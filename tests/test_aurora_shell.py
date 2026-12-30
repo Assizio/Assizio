@@ -82,7 +82,7 @@ SETTINGS = (
     {
         "People and access": ["People and sign-in", "API tokens", "Service accounts", "AI assistants"],
         "Data sources": ["Relationship evidence", "Connectors", "Mailbox settings"],
-        "Register set-up": ["Categories and fields", "Classification", "Tags and limits", "Locations", "Ownership and check-out", "Service desk", "Modules and modes"],
+        "Register set-up": ["Categories and fields", "Classification", "Tags and limits", "Locations", "Ownership and check-out", "Service desk", "Setup mode", "Modules and modes"],
         "Alerts": ["Email and notifications", "Alerts"],
         "Appearance": ["Branding", "Home dashboard"],
         "System": ["Audit log", "Backups"],
@@ -91,7 +91,7 @@ SETTINGS = (
     else {
         "People and access": ["People and sign-in", "API tokens"],
         "Data sources": ["Connectors"],
-        "Register set-up": ["Categories and fields", "Classification", "Tags", "Locations", "Ownership and check-out", "Service desk", "Modules and modes"],
+        "Register set-up": ["Categories and fields", "Classification", "Tags", "Locations", "Ownership and check-out", "Service desk", "Setup mode", "Modules and modes"],
         "Alerts": ["Email and notifications", "Alerts"],
         "Appearance": ["Branding", "Home dashboard"],
         "System": ["Audit log", "Backups"],

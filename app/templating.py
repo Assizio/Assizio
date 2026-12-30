@@ -366,6 +366,30 @@ def _modules_on(db, role: str | None) -> frozenset[str] | None:
         return None
 
 
+def _setup_mode_state(nav_counts: dict, user, role: str | None, *, limited: bool, status_code: int):
+    """Setup Mode state for built-in Admins (shown as the persistent calm top rail, #697).
+
+    Popped from ``nav.counts()`` so the persistent top rail costs zero extra SQL queries per page.
+    """
+    enabled = nav_counts.pop("_impl_enabled", None)
+    started_at = nav_counts.pop("_impl_started_at", None)
+    exited_at = nav_counts.pop("_impl_exited_at", None)
+    baselined_at = nav_counts.pop("_impl_baselined_at", None)
+    company_name = nav_counts.pop("_impl_company_name", None)
+    if user is None or role != "admin" or limited or status_code >= 400 or enabled is None:
+        return None
+    from app.platform.services import implementation_mode
+
+    return implementation_mode.State(
+        company_id=int(user.company_id),
+        company_name=str(company_name or ""),
+        enabled=bool(enabled),
+        started_at=started_at,
+        exited_at=exited_at,
+        baselined_at=baselined_at,
+    )
+
+
 def render(request: Request, name: str, status_code: int = 200, **context):
     """Render a template with the standard context (user, csrf token, flash message, branding).
 
@@ -408,13 +432,19 @@ def render(request: Request, name: str, status_code: int = 200, **context):
 
     grants = permissions.grants_of(db_now, user) if role == "custom" and db_now is not None else None
     nav_key = context.pop("nav", "")
-    nav_counts = nav.counts(getattr(request.state, "db", None), role) if status_code < 400 else {}
+    setup_company_id = user.company_id if (user is not None and role == "admin" and not limited) else None
+    nav_counts = (
+        nav.counts(getattr(request.state, "db", None), role, company_id=setup_company_id)
+        if status_code < 400
+        else {}
+    )
     from app.platform.services import entitlements as entitlement_service
 
     entitlement_state = entitlement_service.current(request)
     # 3.10.0 (#520): the optional modules that are on (services/modules), read once per request; None (all on) when
     # the database cannot be read, as on an error page during an outage.
     modules_on = _modules_on(db_now, role)
+    setup_mode_state = _setup_mode_state(nav_counts, user, role, limited=limited, status_code=status_code)
     app_settings = getattr(request.app.state, "settings", None)
     problem_reports_on = pr_service.available(app_settings)
     telemetry_notice_on = telemetry_service.notice_available(app_settings)
@@ -465,6 +495,8 @@ def render(request: Request, name: str, status_code: int = 200, **context):
         "palette_help": _palette_help(role, telemetry_notice=telemetry_notice_on),
         # 2.2.0: which sign-in methods are on (services/sso.SignInPolicy), for the sign-in page.
         "sign_in_policy": current_policy(request.app),
+        # 4.5.0 (#697): Admin Setup / Implementation Mode banner state.
+        "setup_mode": setup_mode_state,
     }
     base.update(context)
     return templates.TemplateResponse(request, name, base, status_code=status_code)

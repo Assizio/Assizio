@@ -333,6 +333,10 @@ def accept_suggestion(db: Session, suggestion_id: int, actor: User | str, overri
         if not values and not links:
             raise SuggestionActionError("There is nothing to accept: choose at least one value.")
         before = _snapshot(row.entity_type, entity)
+        had_asset_owner = (
+            row.entity_type == "asset"
+            and bool(getattr(entity, "owner_id", None) is not None or (getattr(entity, "owner_group", None) or "").strip())
+        )
         linked_app = None
         for name, value in values.items():
             column = GOVERNANCE_FIELDS[row.entity_type][name]
@@ -340,6 +344,10 @@ def accept_suggestion(db: Session, suggestion_id: int, actor: User | str, overri
                 linked_app = value
             else:
                 setattr(entity, column, value)
+        if row.entity_type == "asset" and not had_asset_owner:
+            from app.collaboration.services import confirmations
+
+            confirmations.apply_initial_grace(db, entity)
         if linked_app is not None:
             from app.register.services import business_apps
 

@@ -52,6 +52,8 @@ class Integration(Base):
     secrets_encrypted: Mapped[str | None] = mapped_column(Text, default=None)  # Fernet token of a JSON object
     last_run_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     last_status: Mapped[str | None] = mapped_column(String(20), default=None)  # ok / error / running
+    # 4.5.0 (migration 0006, #697): earliest completed (ok or partial) sync; anchors first-sync gating & grace clocks.
+    first_synced_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     # 2.55.0 (migration 0041, docs/COLLECTOR-SPEC.md): the on-site collector that runs this connection, the
     # envelopes of its on-site passwords (encrypted in the browser to that collector's key; the register cannot
     # decrypt them) and "Sync now" waiting for the collector's next contact.
@@ -126,12 +128,20 @@ class DeviceSecurity(Base):
     """
 
     __tablename__ = "device_security"
-    __table_args__ = (UniqueConstraint("asset_id", "source", name="uq_device_security_asset_source"),)
+    __table_args__ = (
+        UniqueConstraint("asset_id", "source", name="uq_device_security_asset_source"),
+        CheckConstraint(
+            "evidence_state IN ('measured', 'measured_zero', 'missing_row', 'incomplete_import', 'stale_observation')",
+            name="ck_device_security_evidence_state",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id", ondelete="CASCADE"), index=True)
     source: Mapped[str] = mapped_column(String(20))
     synced_at: Mapped[datetime] = mapped_column(DateTime)
+    evidence_state: Mapped[str] = mapped_column(String(24), default="measured", server_default="measured")
+    last_measured_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     critical: Mapped[int | None] = mapped_column(Integer, default=None)
     high: Mapped[int | None] = mapped_column(Integer, default=None)
     medium: Mapped[int | None] = mapped_column(Integer, default=None)
@@ -146,12 +156,20 @@ class DeviceSecurityHistory(Base):
     Rows older than device_security.HISTORY_DAYS are deleted by the sync that writes new ones."""
 
     __tablename__ = "device_security_history"
-    __table_args__ = (Index("ix_device_security_history_asset_at", "asset_id", "synced_at"),)
+    __table_args__ = (
+        Index("ix_device_security_history_asset_at", "asset_id", "synced_at"),
+        CheckConstraint(
+            "evidence_state IN ('measured', 'measured_zero', 'missing_row', 'incomplete_import', 'stale_observation')",
+            name="ck_device_security_history_evidence_state",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id", ondelete="CASCADE"))
     source: Mapped[str] = mapped_column(String(20))
     synced_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    evidence_state: Mapped[str] = mapped_column(String(24), default="measured", server_default="measured")
+    last_measured_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     critical: Mapped[int | None] = mapped_column(Integer, default=None)
     high: Mapped[int | None] = mapped_column(Integer, default=None)
     medium: Mapped[int | None] = mapped_column(Integer, default=None)

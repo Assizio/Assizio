@@ -105,6 +105,7 @@ FEATURES: dict[str, str] = {
     "admin/warranty": "warranty",
     "admin/notifications": "notifications",
     "admin/service-desk": "service_desk",
+    "admin/setup": "setup_mode",
     "admin/software-sources": "software_sources",
     "admin/suggestions": "suggestions",
     "admin/backups": "backups",

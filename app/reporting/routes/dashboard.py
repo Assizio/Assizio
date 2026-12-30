@@ -97,8 +97,12 @@ _SECURITY_ATTENTION_META: dict[str, tuple[str, str]] = {
 }
 
 
+# #697: Day-1 onboarding metrics muted from Home Needs attention while Setup Mode is active.
+_SETUP_MUTED_METRICS = frozenset({"no_owner", "unclassified", "stale", "discovered_untriaged"})
+
+
 def attention_groups(metrics: dict, security: list[dict], *, include_contracts: bool = True,
-                     include_assets: bool = True) -> list[dict]:
+                     include_assets: bool = True, setup_mode: bool = False) -> list[dict]:
     """The non-zero counts for Home, grouped; the security tiles join \"Tools and software\"."""
     by_key = {key: (label, href) for key, label, _tone, href in _TILES}
     groups = []
@@ -111,10 +115,11 @@ def attention_groups(metrics: dict, security: list[dict], *, include_contracts: 
             }
             for key in keys
             if metrics.get(key)
+            and (not setup_mode or key not in _SETUP_MUTED_METRICS)
             and (include_contracts or key not in dashboards.CONTRACT_FIGURES)
             and (include_assets or key in dashboards.CONTRACT_FIGURES)
         ]
-        if group_label == "Tools and software" and include_assets:
+        if group_label == "Tools and software" and include_assets and not setup_mode:
             items += [
                 {
                     "label": t["label"], "href": t["href"], "value": t["value"], "tone": "warn",
@@ -220,7 +225,8 @@ def _list_view_card(db: Session, viewer, tile: dict) -> dict | None:
     return {"label": row.name, "value": count, "tone": "ok", "href": href}
 
 
-def _tile_card(db: Session, viewer, tile: dict, index: int, metrics: dict, security: list[dict], today) -> dict | None:
+def _tile_card(db: Session, viewer, tile: dict, index: int, metrics: dict, security: list[dict], today,
+               *, setup_mode: bool = False) -> dict | None:
     """The card for one tile, or None when it is not available."""
     kind = tile["kind"]
     card: dict | None = {}
@@ -228,7 +234,7 @@ def _tile_card(db: Session, viewer, tile: dict, index: int, metrics: dict, secur
         card = figure_entry(tile["ref"], metrics, security)
     elif kind == "attention":
         card = {"groups": attention_groups(metrics, security, include_contracts="contracts" in viewer.types,
-                                           include_assets="assets" in viewer.types)}
+                                           include_assets="assets" in viewer.types, setup_mode=setup_mode)}
     elif kind == "expiring":
         card = {"rows": expiring_rows(db)}
     elif kind == "renewals":
@@ -246,7 +252,8 @@ def _tile_card(db: Session, viewer, tile: dict, index: int, metrics: dict, secur
     return card
 
 
-def home_cards(db: Session, viewer, tiles: list[dict], metrics: dict, security: list[dict], today) -> list[dict]:
+def home_cards(db: Session, viewer, tiles: list[dict], metrics: dict, security: list[dict], today,
+               *, setup_mode: bool = False) -> list[dict]:
     """One card per tile of the dashboard, in order: what the viewer may see, or a card that says it is not available.
     A figure whose security connector is off has no card (today's Home never showed it either)."""
     cards: list[dict] = []
@@ -258,7 +265,7 @@ def home_cards(db: Session, viewer, tiles: list[dict], metrics: dict, security: 
             cards.append(_unavailable(index, tile))
             continue
         try:
-            card = _tile_card(db, viewer, tile, index, metrics, security, today)
+            card = _tile_card(db, viewer, tile, index, metrics, security, today, setup_mode=setup_mode)
         except Exception:  # noqa: BLE001 - one tile must never fail Home; the cause goes to the server log
             log.exception("dashboard tile %s (%s) failed", index, kind)
             db.rollback()  # a database error leaves the transaction unusable for the next tile
@@ -291,10 +298,11 @@ def suggestions_panel(db: Session, user: User) -> dict | None:
     }
 
 
-def asset_attention(db, counts, today):
+def asset_attention(db, counts, today, *, setup_mode: bool = False):
     """Repeated named filters are ORed by the asset list, just like this distinct population."""
     visible = [metrics.METRICS[key] for _, keys, _ in _ATTENTION for key in keys
-               if key in metrics.ASSET_METRICS and counts.get(key)]
+               if key in metrics.ASSET_METRICS and counts.get(key)
+               and (not setup_mode or key not in _SETUP_MUTED_METRICS)]
     if not visible:
         return {"findings": 0, "assets": 0, "href": ""}
     return {"findings": sum(counts[m.key] for m in visible),
@@ -392,12 +400,15 @@ def dashboard(
 
 
 def _dashboard(request, db, user, filters):
+    from app.platform.services import implementation_mode
+
+    setup_mode_active = implementation_mode.is_active(db, user.company_id)
     metrics = reports.dashboard_metrics(db)
     current = dashboards.for_user(db, user)
     viewer = reports.viewer_for(db, user)
     security = security_tiles(db, user) if "assets" in viewer.types and not filters.active else []
     attention = attention_groups(metrics, security, include_contracts="contracts" in viewer.types,
-                                 include_assets="assets" in viewer.types)
+                                 include_assets="assets" in viewer.types, setup_mode=setup_mode_active)
     ext = extensions.load()
     ai_available = ext.capability("ai.enrichment_available")
     ai = "assets" in viewer.types and bool(ai_available and ai_available(db, request.app.state.settings))
@@ -418,9 +429,9 @@ def _dashboard(request, db, user, filters):
         # may see are drawn as tiles and the others are left out (design call 22).
         source = "ready_limited"
         tiles = [tile for tile in current.tiles if dashboards.tile_access(db, viewer, tile)]
-        cards = home_cards(db, viewer, tiles, metrics, security, today_utc())
+        cards = home_cards(db, viewer, tiles, metrics, security, today_utc(), setup_mode=setup_mode_active)
     elif source != "ready":
-        cards = home_cards(db, viewer, current.tiles, metrics, security, today_utc())
+        cards = home_cards(db, viewer, current.tiles, metrics, security, today_utc(), setup_mode=setup_mode_active)
     freshness_rows = freshness.for_user(db, user, now=now) if "assets" in viewer.types else []
     if filters.model:
         filters.model["count"] = metrics["total"]
@@ -442,7 +453,7 @@ def _dashboard(request, db, user, filters):
         expiring=expiring,
         renewals=renewals,
         attention=attention,
-        work=asset_attention(db, metrics, today_utc()) if "assets" in viewer.types else None,
+        work=asset_attention(db, metrics, today_utc(), setup_mode=setup_mode_active) if "assets" in viewer.types else None,
         first_name=(user.display_name or "").split()[0] if (user.display_name or "").split() else user.email.split("@")[0],
         today=today_utc(),
         display_now=now,
@@ -461,6 +472,7 @@ def _dashboard(request, db, user, filters):
         show_assets="assets" in viewer.types,
         backfill_text=backfill_text,
         empty_text=empty_text,
+        setup_mode_active=setup_mode_active,
     )
 
 

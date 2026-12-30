@@ -1130,13 +1130,19 @@ class _Loader:
         for row in db.query(DeviceSecurity).all():
             for week in range(HISTORY_WEEKS, 0, -1):
                 extra = week // 8  # older weeks carried more findings: the estate is improving
+                at = row.synced_at - timedelta(weeks=week)
+                crit = (row.critical or 0) + (1 if extra > 3 and (row.high or 0) else 0)
+                high = (row.high or 0) + extra
+                med = (row.medium or 0) + extra * 2
+                low = (row.low or 0) + extra * 2
+                eos = (row.eos or 0) + (1 if extra > 4 else 0)
+                weak = (row.weaknesses or 0) + extra * 5
+                state = "measured_zero" if (crit == 0 and high == 0 and med == 0 and low == 0 and eos == 0 and (row.eos_upcoming or 0) == 0 and weak == 0) else "measured"
                 sec_rows.append({
                     "asset_id": row.asset_id, "source": row.source,
-                    "synced_at": row.synced_at - timedelta(weeks=week),
-                    "critical": (row.critical or 0) + (1 if extra > 3 and (row.high or 0) else 0),
-                    "high": (row.high or 0) + extra, "medium": (row.medium or 0) + extra * 2,
-                    "low": (row.low or 0) + extra * 2, "eos": (row.eos or 0) + (1 if extra > 4 else 0),
-                    "eos_upcoming": row.eos_upcoming, "weaknesses": (row.weaknesses or 0) + extra * 5,
+                    "synced_at": at, "last_measured_at": at, "evidence_state": state,
+                    "critical": crit, "high": high, "medium": med, "low": low,
+                    "eos": eos, "eos_upcoming": row.eos_upcoming, "weaknesses": weak,
                 })
         for start in range(0, len(sec_rows), 2000):
             db.execute(insert(DeviceSecurityHistory), sec_rows[start:start + 2000])

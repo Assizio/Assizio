@@ -217,6 +217,8 @@ GROUPS: tuple[Group, ...] = (
         )),
         Item("Service desk", "/admin/service-desk", ("service_desk",), kind="configuration",
              category="Register set-up"),  # #266
+        Item("Setup mode", "/admin/setup", ("setup_mode",), kind="configuration",
+             category="Register set-up"),  # #697
         # 3.10.0 (#520): which optional modules are on (app/platform/services/modules.py); #1050 adds Editions tab.
         Item("Modules and modes", "/admin/modules", ("modules", "editions"), kind="configuration",
              category="Register set-up", tabs=(
@@ -594,11 +596,11 @@ def palette_for_groups(groups: list[dict]) -> list[dict]:
     return out
 
 
-def counts(db: Session | None, role: str | None) -> dict[str, Any]:
+def counts(db: Session | None, role: str | None, *, company_id: int | None = None) -> dict[str, Any]:
     """Count badges for the sidebar, read in one statement. Empty for Staff, signed-out pages and on error."""
     if db is None or not role or role == "staff":
         return {}
-    from app.models import Asset, Contract, today_utc
+    from app.models import Asset, Company, Contract, today_utc
     from app.reporting.services import metrics
 
     today = today_utc()
@@ -616,14 +618,33 @@ def counts(db: Session | None, role: str | None) -> dict[str, Any]:
             select(func.count(Asset.id)).where(metrics.METRICS["discovered_untriaged"].clause(today))
             .scalar_subquery().label("discovered")
         )
+    # 4.5.0 (#697): fold the built-in Admin's company Setup Mode columns into the same round-trip so every
+    # rendered page keeps its fixed statement budget.
+    want_setup = role == "admin" and company_id is not None
+    if want_setup:
+        cid = int(company_id)
+        columns.extend([
+            select(Company.implementation_mode_enabled).where(Company.id == cid).scalar_subquery().label("_impl_enabled"),
+            select(Company.implementation_started_at).where(Company.id == cid).scalar_subquery().label("_impl_started_at"),
+            select(Company.implementation_exited_at).where(Company.id == cid).scalar_subquery().label("_impl_exited_at"),
+            select(Company.implementation_baselined_at).where(Company.id == cid).scalar_subquery().label("_impl_baselined_at"),
+            select(Company.name).where(Company.id == cid).scalar_subquery().label("_impl_company_name"),
+        ])
     try:
         row = db.execute(select(*columns)).one()
     except SQLAlchemyError:
         log.warning("navigation counts could not be read", exc_info=True)
         db.rollback()
         return {}
-    return {key: (list(value or []) if key == "asset_categories" else int(value or 0))
-            for key, value in row._mapping.items()}
+    out: dict[str, Any] = {}
+    for key, value in row._mapping.items():
+        if key == "asset_categories":
+            out[key] = list(value or [])
+        elif key.startswith("_impl_"):
+            out[key] = value
+        else:
+            out[key] = int(value or 0)
+    return out
 
 
 # ---------- 3.0.0: the shell (docs/DESIGN.md section 7) ----------
