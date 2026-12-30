@@ -81,16 +81,36 @@ def _settings_mentions(db: Session, ident: Ident) -> list[str]:
 
 def erase(db: Session, person: User, admin: User) -> Result:
     check(person, admin)
+    carried_ids: set[int] = set()
     with access.unlimited(db):  # whatever the caller's limit, the whole register is searched
         ident = ident_of(db, person)
         run_scrubs(db, ident, all_kinds())
         db.flush()
         db.expire(person)
         left = _settings_mentions(db, ident)
+        # #1064: if a former admin who previously performed an erasure is themselves later erased,
+        # carry forward the erased audit row IDs from their scrubbed erasure events into this new
+        # hash-sealed erasure event so audit_chain.verify() remains valid without trusting erased rows.
+        if ident.audit_rows:
+            from app.models import AuditEvent
+
+            prior_erasures = (
+                db.query(AuditEvent.changes)
+                .filter(
+                    AuditEvent.id.in_(ident.audit_rows),
+                    AuditEvent.action == "erase",
+                    AuditEvent.entity_type == "person",
+                )
+                .all()
+            )
+            for (changes,) in prior_erasures:
+                for lo, hi in audit_chain._extract_erasure_ranges(changes):
+                    carried_ids.update(range(lo, hi + 1))
+    all_erased_rows = sorted(set(ident.audit_rows) | carried_ids)
     # The entry names the administrator, the time (the log's own) and the token: nothing about the person.
     audit.record(db, admin.email, "erase", "person", person.id,
                  f"Erased {ident.token_name} (pseudonymised across the register)",
                  changes={"records_changed": dict(sorted(ident.counts.items())), "settings_still_naming_address": len(left),
                       # which audit rows were rewritten: verification (#541) accepts an erased row only if an event lists it
-                      audit_chain.ERASED_IDS_KEY: audit_chain.ranges_of(ident.audit_rows)})
+                      audit_chain.ERASED_IDS_KEY: audit_chain.ranges_of(all_erased_rows)})
     return Result(ident.ref, ident.counts, left)

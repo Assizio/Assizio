@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse, Response
 from sqlalchemy.orm import Session
 
-from app.models import Report, SavedFilter, User
+from app.models import ListView, Report, SavedFilter, User
 from app.platform import extensions
 from app.security import require_csrf
 from app.reporting.services import dashboards, reports
@@ -43,6 +43,7 @@ KIND_LABELS = {
     "trend": "Trend graph",
     "report": "Saved report",
     "filter": "Saved filter count",
+    "list_view": "Pinned saved view",
     "breakdowns": "Breakdowns",
 }
 BREAKDOWN_LABELS = {"all": "All three breakdowns", "category": "Assets by category",
@@ -86,7 +87,7 @@ def _whole(raw: str | None) -> int | None:
 def _new_tile(form: dict[str, str], options: dict) -> dict | None:
     """The tile the add form describes, or None when a value is not one of the fixed or offered choices."""
     kind, size = form.get("kind", ""), form.get("size", "normal")
-    if kind not in dashboards.KINDS or size not in dashboards.SIZES:
+    if kind not in dashboards.KINDS or kind == "list_view" or size not in dashboards.SIZES:
         return None
     tile: dict = {"kind": kind, "size": size}
     if kind == "figure":
@@ -221,6 +222,9 @@ def _row(db: Session, viewer, security: list[dict], index: int, tile: dict) -> d
     elif kind == "filter":
         saved_filter = db.get(SavedFilter, tile["ref"]) if available else None
         name = saved_filter.name if saved_filter is not None else "Saved filter"
+    elif kind == "list_view":
+        lv = db.get(ListView, tile["ref"]) if available else None
+        name = lv.name if lv is not None else "Pinned saved view"
     elif kind == "breakdowns":
         name = BREAKDOWN_LABELS[tile["ref"]]
     else:
@@ -267,7 +271,8 @@ def _page(request: Request, db: Session, user: User, current, *, default: bool) 
         purpose=texts["purpose"], intro=texts["intro"], ready_note=texts["ready_note"],
         is_default=default, action_url=DEFAULT if default else EDIT,
         can_reset=not default and current.source == "own", rows=rows,
-        options=options, kinds=[(k, label) for k, label in KIND_LABELS.items() if dashboards.kind_available(k)],
+        options=options,
+        kinds=[(k, label) for k, label in KIND_LABELS.items() if k != "list_view" and dashboards.kind_available(k)],
         shows=list(SHOW_CHOICES.items()), periods=options["periods"], default_period=DEFAULT_PERIOD,
         sizes=list(SIZE_LABELS.items()), ready=[(key, title) for key, (title, _tiles) in dashboards.READY.items()],
         full=len(rows) >= dashboards.MAX_TILES, max_tiles=dashboards.MAX_TILES,

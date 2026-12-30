@@ -187,14 +187,23 @@ def test_the_throttled_sign_in_is_a_log_line_never_an_audit_row(app, client, db,
 
 
 def test_only_an_address_shaped_value_becomes_the_audit_actor(client, db):
+    existing = User(email="known@example.test", display_name="Known User", role="viewer", is_active=True)
+    db.add(existing)
+    db.commit()
+    _fail(client, email="Known@Example.test")
     _fail(client, email="Ghost@Example.test")
+    email_shaped_pw = "MyP@ssw0rd.Secret"
+    _fail(client, email=email_shaped_pw)
     pasted = "correct horse battery staple"
     _fail(client, email=pasted)
     _fail(client, email="a" * 300 + "@example.test")
     db.rollback()
     actors = [e.actor for e in db.query(AuditEvent).filter_by(action="login_failed").order_by(AuditEvent.id)]
-    assert actors == ["ghost@example.test", "unknown sign-in", "unknown sign-in"]
-    assert pasted not in "".join(f"{e.actor}{e.summary}" for e in db.query(AuditEvent).all())
+    assert actors == ["known@example.test", "unknown sign-in", "unknown sign-in", "unknown sign-in", "unknown sign-in"]
+    all_audit = "".join(f"{e.actor}{e.summary}" for e in db.query(AuditEvent).all())
+    assert pasted not in all_audit
+    assert email_shaped_pw.lower() not in all_audit
+    assert "ghost@example.test" not in all_audit
 
 
 @pytest.mark.parametrize("typed,expected", [
@@ -203,3 +212,11 @@ def test_only_an_address_shaped_value_becomes_the_audit_actor(client, db):
     ("p@ssw0rd", "unknown sign-in")])
 def test_typed_actor(typed, expected):
     assert security_events.typed_actor(typed) == expected
+
+
+def test_typed_actor_with_db_only_logs_existing_users(db):
+    db.add(User(email="real@example.test", display_name="Real", role="viewer", is_active=True))
+    db.commit()
+    assert security_events.typed_actor("Real@Example.Test", db) == "real@example.test"
+    assert security_events.typed_actor("ghost@example.test", db) == "unknown sign-in"
+    assert security_events.typed_actor("p@ssw0rd.com", db) == "unknown sign-in"

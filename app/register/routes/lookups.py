@@ -375,7 +375,7 @@ def person_page(
                   person_assets=person_assets, person_assets_total=person_assets_total,
                   mini_graph=mini_graph,
                   **discussion.thread_context(db, request, user, "person", person.id),
-                  edit_href=f"/people/{person.id}/edit?return_to=record" if can_change else None,
+                  edit_href=f"/people/{person.id}/edit?return_to=record" if can_change and not is_erased(person) else None,
                   is_admin=is_admin,
                   can_erase=is_admin and person.id != user.id and person.role != "admin" and not is_erased(person),
                   sign_in=_sign_in_facts(db, person) if is_admin else None,
@@ -420,6 +420,8 @@ def edit_person_page(
     user: User = Depends(user_dep("editor")),
 ) -> Response:
     person = _get_person_or_404(db, person_id, user)
+    if is_erased(person):
+        raise HTTPException(status_code=403, detail="This person has been erased and cannot be edited.")
     return render(
         request,
         "person_form.html",
@@ -441,6 +443,8 @@ def update_person(
     form: dict[str, str] = Depends(form_fields),
 ) -> Response:
     person = _get_person_or_404(db, person_id, user)
+    if is_erased(person):
+        raise HTTPException(status_code=403, detail="This person has been erased and cannot be edited.")
     old = _person_snapshot(person)
 
     display_name = str(form.get("display_name") or "").strip()

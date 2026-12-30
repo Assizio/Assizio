@@ -59,9 +59,9 @@
 <p>Connectors that are not set up yet appear below the table under Available to set up, each with a Set up button.</p>
 
 <h2>More than one connection</h2>
-<p>A connector of the same kind can be added more than once, for example {% if entitled("intelligence") %}one connection for each Microsoft tenant a company lists, or one for each company{% else %}one connection for each Microsoft tenant{% endif %}. Choose <em>Add connector</em> at the top of the Connectors page, then the connector under <em>Add another connection</em>. Each connection has its own name and its own company. A new connection is called by the next free number until it is renamed, and no two connections can share a name.</p>
+<p>A connector of the same kind can be added more than once, for example one connection for each Microsoft tenant your organisation lists. Choose <em>Add connector</em> at the top of the Connectors page, then the connector under <em>Add another connection</em>. Each connection has its own name. A new connection is called by the next free number until it is renamed, and no two connections can share a name.</p>
 <p>Each connection syncs on its own, with its own Sync now and its own run history. A connection that fails or is still waiting for consent does not stop the others.</p>
-<p>A device that a connection of one company finds becomes an asset of that company, even when a connection of another company finds the same device. Two connections of one company that find the same device share one asset.</p>
+<p>Two connections that find the same device share one asset.</p>
 
 {% if entitled("intelligence") or entitled("identity") %}
 <h2>On-site collector</h2>

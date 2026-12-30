@@ -1211,3 +1211,31 @@ def test_erasure_works_when_the_commercial_tables_are_not_there(core_client, db,
     assert _erase(core_client, subject).status_code == 303
     db.expire_all()
     assert db.get(User, subject.id).email.endswith("@erased.invalid")
+
+
+def test_erased_person_cannot_be_edited_and_hides_edit_button(admin_client, db, erasure_world):
+    """#1064 / F093: GDPR-erased person records are locked against re-entering personal data."""
+    _admin, subject, _b = erasure_world
+    assert _erase(admin_client, subject).status_code == 303
+    db.expire_all()
+    erased = db.get(User, subject.id)
+    original_name = erased.display_name
+    detail = admin_client.get(f"/people/{subject.id}")
+    assert detail.status_code == 200
+    assert f"/people/{subject.id}/edit" not in detail.text
+    assert admin_client.get(f"/people/{subject.id}/edit").status_code == 403
+    post = admin_client.post(
+        f"/people/{subject.id}/edit",
+        data={"csrf_token": admin_client.csrf_token, "display_name": "Rewritten Name", "email": "new@example.test"},
+    )
+    assert post.status_code == 403
+    db.expire_all()
+    assert db.get(User, subject.id).display_name == original_name
+    # /people list hides Edit link for erased person, and people_links.link refuses erased person
+    listing = admin_client.get("/people").text
+    assert f"/people/{subject.id}/edit" not in listing
+    from app.register.services import people_links
+
+    with pytest.raises(people_links.LinkError, match="erased"):
+        people_links.link(db, erased, "11111111-2222-3333-4444-555555555555",
+                          "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "admin@example.test")

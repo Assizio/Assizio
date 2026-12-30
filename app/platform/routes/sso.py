@@ -85,7 +85,8 @@ def callback(request: Request, db: Session = Depends(get_db), form: dict[str, st
         refused = True
         db.rollback()
         log.warning("Microsoft sign-in refused: %s (%s)", exc.message, exc.detail)
-        audit.record(db, "microsoft-sign-in", "login_failed", "user", None, f"Microsoft sign-in refused: {exc.message}"[:500])
+        audit.record(db, "microsoft-sign-in", "login_failed", "user", exc.user_id,
+                     f"Microsoft sign-in refused: {exc.message}"[:500])
         db.commit()
         return _to_page_with_error(exc.message, exc.intent)
     finally:

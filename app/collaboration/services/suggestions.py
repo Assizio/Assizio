@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import or_
+from sqlalchemy import delete, or_
 from sqlalchemy.orm import Session, load_only
 
 from app import constants
@@ -550,14 +550,38 @@ def _dismiss_identity(db: Session, user: User, check: str, subject: str | None, 
     return row
 
 
+def _can_restore_identity(db: Session, user: User, row: SuggestionDismissal) -> bool:
+    """Tag-limited readers may restore an identity dismissal only when its subject is within their scope (#1063)."""
+    if not can_dismiss(db, user, IDENTITY_KIND):
+        return False
+    if access.limit_for(db, user) is None:
+        return True
+    subject = row.subject_key or ""
+    kind, _, rest = subject.partition(":")
+    if kind == "app":
+        app_id = parse_id(rest)
+        if app_id is None:
+            return False
+        from app.models import DirectoryApp
+
+        with access.unlimited(db):
+            app_row = db.get(DirectoryApp, app_id)
+        if app_row is None or app_row.asset_id is None:
+            return False
+        return bool(_visible_assets(db, user, [app_row.asset_id]))
+    with access.unlimited(db):
+        found = [s for s in _identity(db, utcnow(), thresholds(db)["dormant_admin"]) if s.check == row.check_key]
+    return any(s.extra.get("subject") == subject for s in _identity_for(db, user, found))
+
+
 def restore(db: Session, user: User, dismissal_id: int) -> None:
     """Bring a dismissed suggestion back by removing its dismissal. Audited; flushes."""
     with access.unlimited(db):
         row = db.get(SuggestionDismissal, int(dismissal_id))
     if row is not None and row.subject_key is not None:  # 3.6.0: an identity suggestion
-        if not can_dismiss(db, user, IDENTITY_KIND):
+        if not _can_restore_identity(db, user, row):
             raise SuggestionError("That dismissal does not exist.")
-        db.delete(row)
+        db.execute(delete(SuggestionDismissal).where(SuggestionDismissal.id == row.id))
         db.flush()
         entity, entity_id = _audit_target(row.subject_key)
         audit.record(db, user.email, "update", entity, entity_id,
@@ -565,9 +589,9 @@ def restore(db: Session, user: User, dismissal_id: int) -> None:
         return
     kind = "asset" if row is not None and row.asset_id is not None else "licence_product"
     rid = (row.asset_id if kind == "asset" else row.licence_product_id) if row is not None else None
-    if row is None or not can_dismiss(db, user, kind) or (kind == "asset" and not _visible_assets(db, user, [rid])):
+    if row is None or rid is None or not can_dismiss(db, user, kind) or (kind == "asset" and not _visible_assets(db, user, [rid])):
         raise SuggestionError("That dismissal does not exist.")
-    db.delete(row)
+    db.execute(delete(SuggestionDismissal).where(SuggestionDismissal.id == row.id))
     db.flush()
     audit.record(db, user.email, "update", "asset" if kind == "asset" else "licence", rid,
                  f"Brought back the suggestion {CHECKS.get(row.check_key, CHECKS['leaver']).label.lower()}")

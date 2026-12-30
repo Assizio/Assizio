@@ -24,6 +24,10 @@
   // controls are left out of the submission, and the server already drops those values.
   function setWrapperControlsDisabled(wrapper, hide) {
     wrapper.querySelectorAll("input, select, textarea").forEach(function (control) {
+      if (control.hasAttribute("data-cat-disabled")) {
+        control.removeAttribute("data-cat-disabled");
+        disabledByUs.add(control);
+      }
       if (hide) {
         if (control.disabled) return; // not ours to turn back on
         control.disabled = true;

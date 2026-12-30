@@ -63,7 +63,7 @@ def page(query, key, path, params, fields, columns, identity, *, legacy=(), size
             total = 0
             for item in query.yield_per(size):
                 if valid(item):
-                    if total < wanted * size:
+                    if not export and total < wanted * size:
                         if total % size == 0:
                             rows = []
                         rows.append(item)
@@ -84,7 +84,7 @@ def page(query, key, path, params, fields, columns, identity, *, legacy=(), size
                    prev_url=link(number - 1) if number > 1 else None,
                    next_url=link(number + 1) if number < pages else None)
     if total and export:
-        rows = query.yield_per(size)
+        rows = (item for item in query.yield_per(size) if valid(item)) if valid is not None else query.yield_per(size)
     elif total and valid is None:
         rows = query.offset((number - 1) * size).limit(size).all()
     return rows, context

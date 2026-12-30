@@ -130,15 +130,16 @@ class Report:
         return out + [head]
 
 
-def _erasure_windows(db: Session) -> list[tuple[int, int, int]]:
-    """(first id, last id, erasure event id) for every id range an erasure event lists."""
-    out: list[tuple[int, int, int]] = []
-    for event_id, changes in db.execute(select(AuditEvent.id, AuditEvent.changes)
-                                        .where(AuditEvent.action == "erase", AuditEvent.entity_type == "person")):
-        listed = changes.get(ERASED_IDS_KEY) if isinstance(changes, dict) else None
-        for item in listed or []:
-            if isinstance(item, list) and len(item) == 2 and all(isinstance(n, int) for n in item):
-                out.append((item[0], item[1], event_id))
+def _extract_erasure_ranges(changes: object) -> list[tuple[int, int]]:
+    """Return validated inclusive (lo, hi) id pairs from an erasure event's changes payload."""
+    listed = changes.get(ERASED_IDS_KEY) if isinstance(changes, dict) else None
+    if not isinstance(listed, list):
+        return []
+    out: list[tuple[int, int]] = []
+    for item in listed or []:
+        if (isinstance(item, list) and len(item) == 2
+                and all(type(n) is int for n in item) and item[0] <= item[1]):
+            out.append((item[0], item[1]))
     return out
 
 
@@ -147,9 +148,9 @@ def verify(db: Session, seal_first: bool = True, expect_head: str | None = None)
 
     Checks that the sequence starts at 1 and has no gap, that each ``prev_hash`` is the previous row's ``row_hash``
     (the first is ``GENESIS``), that every row not erased still hashes to its ``row_hash``, that every erased row is
-    listed by an erasure event written after it, and that no row is half-sealed. ``expect_head`` is a ``row_hash``
-    recorded earlier (the report prints the head): a chain that no longer holds it has lost rows from its end, which
-    the links alone cannot show."""
+    listed by a later, sealed, non-erased, hash-verified erasure event (#1064), and that no row is half-sealed.
+    ``expect_head`` is a ``row_hash`` recorded earlier (the report prints the head): a chain that no longer holds it
+    has lost rows from its end, which the links alone cannot show."""
     if seal_first:
         seal(db)
     report = Report(pending=pending(db))
@@ -157,7 +158,8 @@ def verify(db: Session, seal_first: bool = True, expect_head: str | None = None)
         (AuditEvent.prev_hash.is_not(None)) | (AuditEvent.row_hash.is_not(None))).scalar() or 0
     if half:
         report.problem(f"{half} row(s) carry a hash but no sequence number")
-    windows = _erasure_windows(db)
+    valid_windows: list[tuple[int, int, int, int]] = []  # (lo, hi, event_id, event_seal_seq)
+    erased_rows: list[tuple[int, int, str]] = []  # (row_id, row_seal_seq, where)
     columns = [*_content_columns(), AuditEvent.seal_seq, AuditEvent.prev_hash, AuditEvent.row_hash, AuditEvent.erased_at]
     expected_seq, last_hash, seen_head = 1, GENESIS, expect_head is None
     stream = db.execute(select(*columns).where(AuditEvent.seal_seq.is_not(None)).order_by(AuditEvent.seal_seq)
@@ -176,16 +178,23 @@ def verify(db: Session, seal_first: bool = True, expect_head: str | None = None)
             report.problem(f"{where}: sealed without a hash")
         elif row.erased_at is not None:
             report.erased += 1
-            if not any(lo <= row.id <= hi and event > row.id for lo, hi, event in windows):
-                report.problem(f"{where}: marked erased, but no erasure event lists it")
+            erased_rows.append((row.id, row.seal_seq, where))
         elif row_hash(row, row.seal_seq, row.prev_hash or "") != row.row_hash:
             report.problem(f"{where}: its content no longer matches its hash (the row was edited)")
+        elif row.action == "erase" and row.entity_type == "person":
+            # Only sealed, non-erased, hash-verified erasure events may justify earlier erased rows (#1064).
+            for lo, hi in _extract_erasure_ranges(row.changes):
+                valid_windows.append((lo, hi, row.id, row.seal_seq))
         if row.row_hash is not None and row.row_hash == expect_head:
             seen_head = True
         expected_seq = row.seal_seq + 1
         last_hash = row.row_hash or ""
         report.sealed += 1
         report.head_seq, report.head_hash = row.seal_seq, row.row_hash or ""
+    for row_id, row_seq, where in erased_rows:
+        if not any(lo <= row_id <= hi and ev_id > row_id and ev_seq > row_seq
+                   for lo, hi, ev_id, ev_seq in valid_windows):
+            report.problem(f"{where}: marked erased, but no erasure event lists it")
     if not seen_head:
         report.problem("the chain no longer contains the head hash that was expected (rows were removed from its end)")
     return report

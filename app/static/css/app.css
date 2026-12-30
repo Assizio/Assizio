@@ -2933,6 +2933,12 @@ dl.facts dd.notes-text { white-space: pre-wrap; }
     bottom: calc(var(--phonebar-h) + var(--s3) + env(safe-area-inset-bottom));
     width: auto; max-width: none; margin: 0;
   }
+  .js body:has(.bulk-bar.is-floating.is-open) main {
+    padding-bottom: calc(var(--phonebar-h) + 10rem + env(safe-area-inset-bottom));
+  }
+  html.js:has(.bulk-bar.is-floating.is-open) {
+    scroll-padding-bottom: calc(var(--phonebar-h) + 10rem + env(safe-area-inset-bottom));
+  }
   .js .bulk-bar.is-floating .bulk-bar__state { border-right: 0; padding-right: 0; flex: 1 1 auto; }
   .js .bulk-bar.is-floating .bulk-bar__select { order: 0; }
 }
@@ -3289,7 +3295,6 @@ dialog.sheet.triage-sheet[open] { animation: sheet-fade 160ms var(--ease-out); }
 /* Nodes: a tile with its type's rim and icon, a pill label, the focal halo (the drawing's one glow), beacons. */
 .xnode { cursor: pointer; transition: opacity var(--d-base); }
 .xnode:focus { outline: none; }
-.xnode:focus-visible .xnode__rim { stroke: var(--accent); stroke-width: 3.5; }
 .xnode__tile { fill: var(--surface); }
 /* Defaults until the script sets each node's and option's own type colour inline. */
 .xnode { --node-accent: var(--line-strong); }
@@ -3303,6 +3308,10 @@ dialog.sheet.triage-sheet[open] { animation: sheet-fade 160ms var(--ease-out); }
 .xnote__text { fill: var(--muted); font-size: var(--t-sm); pointer-events: none; }
 .xnode.is-center .xnode__rim { stroke: var(--accent); stroke-width: 2.5; }
 .xnode.is-center .xnode__label text { font-weight: 700; }
+/* Keyboard focus stays high-contrast on every node including the focal center node (issue 1072). */
+.xnode:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.xnode:focus-visible .xnode__rim { stroke: var(--accent); stroke-width: 3.5; }
+.xnode.is-center:focus-visible .xnode__rim { stroke: var(--ink); stroke-width: 3.5; }
 .xglow-0 { stop-color: var(--aur-violet); stop-opacity: 0.95; }
 .xglow-1 { stop-color: var(--aur-violet); stop-opacity: 0; }
 .xhalo { animation: xbreathe 2.4s ease-in-out infinite alternate; pointer-events: none; }

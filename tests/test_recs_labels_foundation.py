@@ -128,13 +128,22 @@ def test_staff_see_none_viewers_see_assets_and_tag_limits_apply(db, make_asset, 
     db.commit()
     seen = {s.record_id for s in suggestions.compute(db, limited, TODAY, NOW) if s.kind == "asset"}
     assert inside.id in seen and outside.id not in seen
-    # Nor does a tag limit let them bring back the dismissal of an asset they cannot see.
+    # Nor does a tag limit let them bring back the dismissal of an asset they cannot see —
+    # and with access.install(db, limited) active, restoring a visible asset's dismissal must not crash on detached row.
+    from app.platform.services import access
+
     rows = {a.id: suggestions.dismiss(db, people["editor"], "warranty", "asset", a.id, "Ordered", "change", TODAY).id
             for a in (inside, outside)}
     db.commit()
+    limited_id = limited.id
+    db.expunge_all()
+    limited = db.get(User, limited_id)
+    access.install(db, limited)
     with pytest.raises(suggestions.SuggestionError, match="does not exist"):
         suggestions.restore(db, limited, rows[outside.id])
     suggestions.restore(db, limited, rows[inside.id])
+    db.commit()
+    assert db.get(SuggestionDismissal, rows[inside.id]) is None
 
 
 def test_the_page_and_the_weekly_digest_keep_to_the_readers_company(db, make_asset, people):
@@ -388,3 +397,29 @@ def test_the_csv_has_the_three_lists(db, site, people):
     rows = stocktake.csv_rows(st, stocktake.results(db, st))
     assert rows[0][0] == "Result" and {r[0] for r in rows[1:]} == {"Wrong place", "Missing"}
     assert utcnow()  # the module clock is importable for the pages
+
+
+def test_held_by_leavers_skips_checkout_whose_asset_is_filtered_out(db, make_asset):
+    """#1063 / F005: WorkFilter hiding Asset on AssetCheckout yields row.asset=None and must not crash."""
+    from sqlalchemy.orm import joinedload
+    from starlette.datastructures import QueryParams
+
+    from app.collaboration.services.work_filters import WorkFilter
+    from app.models import AssetCheckout
+    from app.register.services import entra_states
+
+    leaver = _user(db, "gone@example.test", "staff")
+    leaver.is_active = False
+    viewer = _user(db, "viewer-wf@example.test", "editor")
+    hidden_asset = make_asset(name="Hidden Laptop")
+    db.add(AssetCheckout(asset_id=hidden_asset.id, user_id=leaver.id, recipient_email=leaver.email,
+                         recipient_name=leaver.display_name, checked_out_at=NOW, checked_out_by=ACTOR))
+    db.commit()
+    leaver_id = leaver.id
+    wf = WorkFilter(db, viewer, QueryParams({"q": "zzz-no-match"}), "home")
+    db.expunge_all()
+    with wf.install(db, viewer):
+        rows = (db.query(AssetCheckout).options(joinedload(AssetCheckout.asset))
+                .filter(AssetCheckout.user_id == leaver_id).all())
+        assert len(rows) == 1 and rows[0].asset is None
+        assert entra_states.held_by_leavers(db) == []

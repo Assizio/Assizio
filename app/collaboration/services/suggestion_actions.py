@@ -344,6 +344,10 @@ def accept_suggestion(db: Session, suggestion_id: int, actor: User | str, overri
                 linked_app = value
             else:
                 setattr(entity, column, value)
+        if row.entity_type == "asset" and "owner_id" in values and entity.owner_id != before.get("owner_id"):
+            from app.register.services import assets as asset_service
+
+            asset_service.clear_synced_owner_marks(entity)
         if row.entity_type == "asset" and not had_asset_owner:
             from app.collaboration.services import confirmations
 

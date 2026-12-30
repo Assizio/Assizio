@@ -2,6 +2,34 @@
 
 All notable changes to **Assizio Core** are documented here under **New**, **Changed**, **Fixed**, **Security**, and **Removed**.
 
+## 4.7.0 (30 December 2026)
+
+Upgrade from 4.6.0 at 0006. No new schema migration, setting, or permission is required in Assizio Core.
+
+### New
+
+- Added **in-transit asset move recovery**: editors and administrators can cancel an in-transit move (restoring the asset's prior lifecycle stage and writing an audit entry) or adjust the receiving location or person when confirming receipt, including without JavaScript.
+- Added a no-JS **Load category fields** button on the New and Edit asset form so category-specific detail fields, custom fields, and subtype suggestions can be loaded without JavaScript.
+
+### Changed
+
+- Formally documented Assizio as a single-organisation deployment per instance (supporting multiple Microsoft 365 tenants per organisation; separate organisations should run separate instances).
+- Surfaced the PostgreSQL 17 to 18 upgrade warning directly inside the Upgrading section of `docs/DEPLOY.md`.
+
+### Fixed
+
+- Fixed `/dashboard/edit` failing when a dashboard included a pinned saved-view tile.
+- Preserved hand-set asset owners across connector syncs by clearing synced-owner provenance markers whenever an owner is changed manually, via CSV import, via REST API, or during asset merge.
+- Fixed money parsing (`parse_money`) rejecting malformed comma-decimal values such as `2,50` instead of silently stripping the comma.
+- Improved keyboard focus contrast on focal graph nodes and added mobile scroll padding so the floating bulk-action bar does not cover the last list row on narrow screens.
+
+### Security
+
+- Hardened SSO email auto-linking to fail closed when multiple Entra tenants are configured or tenant affinity conflicts with an existing directory link.
+- Prevented unrecognised email addresses typed during failed sign-in attempts from being stored verbatim in security event logs.
+- Hardened hash-chained audit log verification so erasure gaps are accepted only from verified, chronologically subsequent erasure events, and carried forward prior erasure ranges when an administrator is later erased.
+- Prevented editing or linking GDPR-erased people and expunged clean restricted objects loaded inside privileged session blocks for tag-limited users.
+
 ## 4.6.0 (30 December 2026)
 
 Upgrade from 4.5.0 at 0006. No new schema migration, setting, or permission is required in Assizio Core.

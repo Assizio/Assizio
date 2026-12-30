@@ -288,3 +288,62 @@ def test_the_moves_list_is_phone_cards_and_the_chip_shows_only_in_transit(client
     assert "Moved 10 Dec 2026" in text(transit.xpath("./td[@class='card-summary']")[0])
     assert text(transit.xpath("./td[@class='card-chip']")[0]) == "In transit"
     assert text(finished.xpath("./td[@class='card-chip']")[0]) == ""
+
+
+def test_in_transit_move_recovery_when_recipient_deactivated_or_location_deleted(client, db, make_asset, world):
+    """#1069 / RC-18: Editors/Admins can cancel or reassign receipt when recipient is deactivated or location deleted."""
+    from app.models import AuditEvent, Location
+
+    people, places = world
+    # 1. Recipient deactivated -> Editor cancels in-transit move cleanly via HTTP POST
+    asset1 = make_asset(name="Transit Laptop 1", location_id=places["hq"].id, lifecycle_stage="in_use")
+    m1 = _move(db, asset1, people["editor"], to_user_id=str(people["bob"].id), send_in_transit="on")
+    people["bob"].is_active = False
+    db.commit()
+
+    # Viewer cannot cancel
+    _sign_in(client, people["viewer"])
+    assert client.post(f"/moves/{m1.id}/cancel", data={"csrf_token": client.csrf_token}).status_code == 403
+
+    # Editor sees recovery controls on asset page and cancels cleanly
+    _sign_in(client, people["editor"])
+    page = client.get(f"/assets/{asset1.id}").text
+    assert "no longer available" in page and f"/moves/{m1.id}/cancel" in page
+    # Unicode digit / >32-bit int override IDs fail gracefully with MoveError, never 500
+    for bad_id in ("²", "999999999999"):
+        with pytest.raises(mv.MoveError, match="Choose an active person"):
+            mv.confirm_receipt(db, m1, people["editor"], override={"to_user_id": bad_id})
+        db.rollback()
+        with pytest.raises(mv.MoveError, match="Choose a valid destination location"):
+            mv.confirm_receipt(db, m1, people["editor"], override={"to_location_id": bad_id})
+        db.rollback()
+    resp = client.post(f"/moves/{m1.id}/cancel",
+                       data={"csrf_token": client.csrf_token, "reason": "Recipient left"})
+    assert resp.status_code == 303
+    db.expire_all()
+    assert db.get(type(asset1), asset1.id).lifecycle_stage == "in_use"
+    assert db.get(type(asset1), asset1.id).location_id == places["hq"].id
+    assert db.get(type(m1), m1.id).status == "done"
+    assert mv.in_transit(db, asset1.id) is None
+    assert db.query(AuditEvent).filter_by(action="move_cancel", entity_id=asset1.id).count() == 1
+
+    # 2. Destination location deleted -> Editor completes receipt with replacement location
+    temp_loc = Location(name="Temp Annex")
+    db.add(temp_loc)
+    db.commit()
+    asset2 = make_asset(name="Transit Laptop 2", location_id=places["hq"].id, lifecycle_stage="in_stock")
+    m2 = _move(db, asset2, people["editor"], to_location_id=str(temp_loc.id), send_in_transit="on")
+    db.delete(temp_loc)
+    db.commit()
+
+    page2 = client.get(f"/assets/{asset2.id}").text
+    assert "destination location has been deleted" in page2.lower()
+    resp2 = client.post(
+        f"/moves/{m2.id}/receive",
+        data={"csrf_token": client.csrf_token, "to_location_id": str(places["depot"].id)},
+    )
+    assert resp2.status_code == 303
+    db.expire_all()
+    a2 = db.get(type(asset2), asset2.id)
+    assert a2.lifecycle_stage == "in_stock" and a2.location_id == places["depot"].id
+    assert db.get(type(m2), m2.id).status == "received"

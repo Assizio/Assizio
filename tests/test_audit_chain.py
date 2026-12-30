@@ -438,6 +438,50 @@ def test_an_erased_row_newer_than_the_event_that_lists_it_is_found(db):
     assert any(f"row {late}" in p and "no erasure event lists it" in p for p in report.problems), report.problems
 
 
+def test_tampered_or_erased_erasure_event_cannot_justify_an_erased_row(db):
+    """#1064 / F068: An erasure event whose own hash fails or that is itself marked erased cannot justify erased rows."""
+    admin, person, mine, other = _world(db)
+    person_erasure.erase(db, person, admin)
+    db.commit()
+    event = db.query(AuditEvent).filter_by(action="erase").one()
+    victim = other[0]
+    audit_chain.seal(db)
+    # Tamper with victim row (marking it erased) AND tamper with the erasure event to claim it covered victim
+    _tamper(
+        db,
+        [
+            "UPDATE audit_events SET summary = 'hidden', erased_at = now() WHERE id = :v",
+            "UPDATE audit_events SET erased_at = now(), changes = jsonb_set(changes::jsonb, '{audit_rows_erased}', "
+            "(changes::jsonb -> 'audit_rows_erased') || jsonb_build_array(jsonb_build_array(CAST(:v AS int), CAST(:v AS int))))::json "
+            "WHERE id = :e",
+        ],
+        v=victim,
+        e=event.id,
+    )
+    report = _verify(db)
+    assert not report.ok
+    assert any(f"row {victim}" in p and "no erasure event lists it" in p for p in report.problems), report.problems
+
+
+def test_erasing_a_former_admin_who_erased_someone_preserves_chain_validity(db):
+    """#1064: When former admin A (who erased person P) is demoted and later erased by admin B,
+    E2 carries forward E1's audit_rows_erased so audit_chain.verify() stays valid."""
+    admin_a, person, _mine, _other = _world(db)
+    admin_b = User(email="admin-b@example.test", display_name="Admin B", role="admin", is_active=True)
+    db.add(admin_b)
+    db.commit()
+    person_erasure.erase(db, person, admin_a)
+    db.commit()
+    audit_chain.seal(db)
+    admin_a.role = "viewer"
+    admin_a.is_owner = False
+    db.commit()
+    person_erasure.erase(db, admin_a, admin_b)
+    db.commit()
+    report = _verify(db)
+    assert report.ok, report.problems
+
+
 def test_a_failed_erasure_leaves_the_log_and_the_chain_as_they_were(db, monkeypatch):
     admin, person, mine, _other = _world(db)
     audit_chain.seal(db)

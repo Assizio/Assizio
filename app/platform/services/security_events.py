@@ -111,10 +111,16 @@ ACTOR_UNKNOWN_SIGN_IN = "unknown sign-in"
 _ADDRESS_SHAPE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
-def typed_actor(typed: str) -> str:
-    """The audit actor for a failed sign-in: what was typed in the email box when it is address-shaped, else a fixed
-    placeholder. The box may hold a password pasted into the wrong place, which must never reach the audit log."""
+def typed_actor(typed: str, db: Session | None = None) -> str:
+    """The audit actor for a failed sign-in: the address only when it matches an existing User in ``db``
+    (or is address-shaped when no session is supplied), else a fixed placeholder (#1064 / F076).
+    The box may hold an email-shaped password pasted into the wrong place, which must never reach audit_events."""
     value = (typed or "").strip().lower()
     if len(value) <= 254 and _ADDRESS_SHAPE.match(value):
-        return value
+        if db is None:
+            return value
+        from app.models import User
+
+        if db.query(User.id).filter(User.email == value).first() is not None:
+            return value
     return ACTOR_UNKNOWN_SIGN_IN

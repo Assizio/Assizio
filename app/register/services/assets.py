@@ -383,6 +383,24 @@ def untouched_refresh_fields(asset: Asset, form: dict) -> dict:
     return form if out is None else out
 
 
+SYNCED_OWNER_MARKS: tuple[str, ...] = (
+    "owner_from_sharepoint",
+    "owner_from_directory",
+    "owner_from_mailboxes",
+)
+
+
+def clear_synced_owner_marks(asset: Asset) -> None:
+    """Clear connector-set owner markers when an asset's owner is set or changed manually (#1066)."""
+    if not isinstance(asset.attributes, dict):
+        return
+    if any(mark_key in asset.attributes for mark_key in SYNCED_OWNER_MARKS):
+        attrs = dict(asset.attributes)
+        for mark_key in SYNCED_OWNER_MARKS:
+            attrs.pop(mark_key, None)
+        asset.attributes = attrs or None
+
+
 def apply_asset_form(asset: Asset, form: dict, db: Session, settings: Settings) -> list[str]:
     """Validate an asset form and set every field that parses onto ``asset``.
 
@@ -527,6 +545,7 @@ def apply_asset_form(asset: Asset, form: dict, db: Session, settings: Settings) 
             if after != before:
                 asset.next_review = confirmations.add_months(asset.last_reviewed, after)
 
+    owner_before = asset.owner_id
     start = len(errors)
     asset.owner_id = _user_fk(form, "owner_id", "Owner", db, errors, current=asset.owner_id)
     mark(errors, start, "owner_id")
@@ -680,6 +699,9 @@ def apply_asset_form(asset: Asset, form: dict, db: Session, settings: Settings) 
             attributes["field_sources"] = owners
         else:
             attributes.pop("field_sources", None)
+        if asset.owner_id != owner_before:
+            for mark_key in SYNCED_OWNER_MARKS:
+                attributes.pop(mark_key, None)
         if attributes != (asset.attributes or {}):
             asset.attributes = attributes or None  # new dict so SQLAlchemy sees the JSON change
 

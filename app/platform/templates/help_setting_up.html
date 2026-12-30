@@ -23,11 +23,11 @@
 {% call callout(kind="warn") %}Keep at least one break-glass admin with a strong password stored in your password vault, before you clear Allow password sign-in for everyone.{% endcall %}
 
 {% if entitled("intelligence") %}
-<h2>Step 2: Companies and tenants</h2>
-<p>A company is a part of the organisation with its own connections, assets and people. Add companies, and rename them, under Settings, People and sign-in, <a href="/admin/companies">Companies</a>. Until there is a second company, the register shows nothing about companies. With two or more, people open and change only the assets and people of their own company.</p>
-<p>Under each company, add its Microsoft tenants by directory (tenant) ID. People from a listed tenant can sign in with the one Sign in with Microsoft button. Anyone else is refused before an account is made.</p>
+<h2>Step 2: Organisation and Microsoft tenants</h2>
+<p>An Assizio instance serves one organisation and can connect more than one Microsoft 365 tenant and more than one connector of each kind. Rename your organisation and list its Microsoft tenants under Settings, People and sign-in, <a href="/admin/companies">Companies</a>. Use tag-based access restrictions for scoped internal IT teams, or separate Assizio instances for separate organisations.</p>
+<p>Under your organisation, add each Microsoft tenant by directory (tenant) ID. People from a listed tenant can sign in with the one Sign in with Microsoft button. Anyone else is refused before an account is made.</p>
 <p>Each listed tenant's admin consents once, with the Give admin consent link beside the tenant on the Companies page. The People import, licences, the Microsoft 365 directory and SharePoint sites read every listed tenant.</p>
-{% call loop_figure("On Companies, the second tenant's directory (tenant) ID is added under its company, and the Give admin consent link beside it is what that tenant's admin uses, once.") %}
+{% call loop_figure("On Companies, the second tenant's directory (tenant) ID is added under your organisation, and the Give admin consent link beside it is what that tenant's admin uses, once.") %}
 <div class="mock__chrome"><i></i><i></i><i></i><span>Settings, People and sign-in, Companies</span></div>
 <div class="mock__body mock__body--plain">
   <div class="mock__main ct">
@@ -69,7 +69,7 @@
   {% endfor %}
 </ul>
 <p>The Connectors page lists every connection in one table, Active connectors. Each row has its last sync, Sync now and Test, and a More menu. <em>Runs</em> in that menu opens the run history of that connection, which says what each run did and why one failed. <em>Edit</em> opens its settings.</p>
-<p>A connector can have more than one connection, {% if entitled("intelligence") %}for example one for each Microsoft tenant a company lists{% else %}for example one for each Microsoft tenant{% endif %}. Choose <em>Add connector</em> in the page header, then the connector under <em>Add another connection</em>. Each connection has its own name and company, and it syncs on its own. A connection that fails does not stop the others.</p>
+<p>A connector can have more than one connection, for example one for each Microsoft tenant. Choose <em>Add connector</em> in the page header, then the connector under <em>Add another connection</em>. Each connection has its own name and syncs on its own. A connection that fails does not stop the others.</p>
 {% call loop_figure("Add connector in the header offers Add another connection for a connector that is already set up. The new connection is a row of its own in Active connectors, which waits for its first sync and runs on its own.") %}
 <div class="mock__chrome"><i></i><i></i><i></i><span>Settings, Connectors</span></div>
 <div class="mock__body">

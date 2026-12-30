@@ -87,9 +87,16 @@ def current(db: Session) -> frozenset[int] | None:
 
 @contextmanager
 def unlimited(db: Session) -> Iterator[Session]:
-    """Run a block with no limit on ``db`` (design call 5), restoring the limit afterwards, nested safely."""
+    """Run a block with no limit on ``db`` (design call 5), restoring the limit afterwards, nested safely.
+
+    When a tag limit is installed on ``db``, clean restricted ORM instances newly loaded while unlimited are
+    expunged from the identity map on outermost exit so a subsequent ``db.get()`` cannot return a hidden record
+    from the session cache (#1072 / F065).
+    """
     before = db.info.get(PAUSE_KEY, 0)
     db.info[PAUSE_KEY] = before + 1
+    limited = before == 0 and db.info.get(INFO_KEY) is not None
+    prior_keys = set(db.identity_map.keys()) if limited else None
     try:
         yield db
     finally:
@@ -97,6 +104,15 @@ def unlimited(db: Session) -> Iterator[Session]:
             db.info[PAUSE_KEY] = before
         else:
             db.info.pop(PAUSE_KEY, None)
+            if limited and prior_keys is not None:
+                restricted = (Asset, *asset_reference_columns().keys())
+                dirty = db.new | db.dirty | db.deleted
+                for key in list(db.identity_map.keys()):
+                    if key in prior_keys:
+                        continue
+                    obj = db.identity_map.get(key)
+                    if obj is not None and isinstance(obj, restricted) and obj not in dirty:
+                        db.expunge(obj)
 
 
 def visible_ids(tag_ids):

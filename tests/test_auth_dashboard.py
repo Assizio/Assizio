@@ -100,7 +100,7 @@ def test_login_failure_shows_generic_message_for_every_failure(client, db):
     assert unknown_user.status_code == 200
     assert LOGIN_ERROR in unknown_user.text
     failed = db.query(AuditEvent).filter_by(action="login_failed").order_by(AuditEvent.id).all()
-    assert [event.actor for event in failed] == [ADMIN_EMAIL, "ghost@example.test"]
+    assert [event.actor for event in failed] == [ADMIN_EMAIL, "unknown sign-in"]
     assert db.query(AuditEvent).filter_by(action="login").count() == 0
     # no session was started
     assert client.get("/").status_code == 303

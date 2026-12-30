@@ -241,3 +241,59 @@ def test_the_builder_offers_company_only_when_there_are_two(db, admin_client):
     assert page.status_code == 200 and 'fb=company' not in page.text
     _company(db, "Acquired Ltd")
     assert "fb=company" in admin_client.get("/assets?fb=list").text
+
+
+def test_sso_refuses_cross_tenant_email_auto_link_with_multiple_tenants(db):
+    """#1064 / RC-04: With two listed M365 tenants, Tenant B cannot auto-link an unlinked account or person by email."""
+    from app.models import PersonDirectoryLink
+
+    first = companies.first_company(db)
+    paid_rows.add_tenant(db, first, TENANT_A, "test")
+    paid_rows.add_tenant(db, first, TENANT_B, "test")
+    local_editor = User(email="alice@example.org", display_name="Alice", role="editor", is_active=True,
+                        company_id=first.id)
+    accountless = User(email="bob@example.org", display_name="Bob", sign_in=False, is_active=True,
+                       company_id=first.id)
+    imported = User(email="carol@example.org", display_name="Carol", role="viewer", is_active=True,
+                    company_id=first.id)
+    db.add_all([local_editor, accountless, imported])
+    db.flush()
+    oid_carol_a = "77777777-7777-7777-7777-777777777777"
+    oid_attacker_b = "88888888-8888-8888-8888-888888888888"
+    db.add(PersonDirectoryLink(person_id=imported.id, tenant_id=TENANT_A, entra_object_id=oid_carol_a))
+    db.commit()
+
+    cfg = _config(TENANT_A, TENANT_B)
+    # 1. Unlinked local editor cannot be hijacked by email from Tenant B
+    with pytest.raises(sso.SsoError) as exc_info:
+        sso.resolve_sign_in(db, cfg, {**_claims(TENANT_B), "oid": oid_attacker_b, "preferred_username": "alice@example.org"})
+    assert exc_info.value.message == sso.MSG_MULTI_TENANT_LINK
+    assert exc_info.value.user_id == local_editor.id
+    # 2. Account-less person cannot be hijacked by email from Tenant B even with auto_create=True
+    with pytest.raises(sso.SsoError) as exc_info2:
+        sso.resolve_sign_in(db, cfg, {**_claims(TENANT_B), "oid": oid_attacker_b, "preferred_username": "bob@example.org"})
+    assert exc_info2.value.message == sso.MSG_MULTI_TENANT_LINK
+    # 3. Even on a single-tenant config, a person linked to Tenant A cannot auto-link from Tenant B
+    single_b = sso.SsoConfig(enabled=True, tenant_id=TENANT_B, client_id=CLIENT, redirect_base="https://assets.example.org",
+                             require_mfa=False, auto_create=True)
+    with pytest.raises(sso.SsoError) as exc_info3:
+        sso.resolve_sign_in(db, single_b, {**_claims(TENANT_B), "oid": oid_attacker_b, "preferred_username": "carol@example.org"})
+    assert exc_info3.value.message == sso.MSG_TENANT_AFFINITY_LINK
+    # 3b. Single-tenant primary tenant (unlisted in CompanyTenant) cannot auto-link a user in a second company
+    other_co = _company(db, "Other Co")
+    other_user = User(email="dave@example.org", display_name="Dave", role="editor", is_active=True, company_id=other_co.id)
+    db.add(other_user)
+    db.commit()
+    unlisted_tid = "99999999-9999-9999-9999-999999999999"
+    single_unlisted = sso.SsoConfig(enabled=True, tenant_id=unlisted_tid, client_id=CLIENT,
+                                    redirect_base="https://assets.example.org", require_mfa=False,
+                                    auto_create=True)
+    with pytest.raises(sso.SsoError) as exc_info4:
+        sso.resolve_sign_in(db, single_unlisted, {**_claims(unlisted_tid), "oid": oid_attacker_b, "preferred_username": "dave@example.org"})
+    assert exc_info4.value.message == sso.MSG_TENANT_AFFINITY_LINK
+    # 4. Single-tenant auto-link for the matching tenant still succeeds
+    single_a = sso.SsoConfig(enabled=True, tenant_id=TENANT_A, client_id=CLIENT, redirect_base="https://assets.example.org",
+                             require_mfa=False, auto_create=True)
+    done = sso.resolve_sign_in(db, single_a, {**_claims(TENANT_A), "oid": oid_carol_a, "preferred_username": "carol@example.org"})
+    assert done.linked and done.user.id == imported.id
+    assert (done.user.entra_tenant_id, done.user.entra_object_id) == (TENANT_A, oid_carol_a)

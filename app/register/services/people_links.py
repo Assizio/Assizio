@@ -75,8 +75,12 @@ def accounts_of(db: Session, person: User) -> list[DirectoryAccount]:
 
 
 def link(db: Session, person: User, tenant: str, object_id: str, actor: str) -> PersonDirectoryLink:
-    """Link a directory account to ``person`` by hand. Refused when the id is not an Entra object id, when it is
-    another person's sign-in identity, or when it is linked to someone already. Audited; flushes."""
+    """Link a directory account to ``person`` by hand. Refused when the person is erased, when the id is not an Entra
+    object id, when it is another person's sign-in identity, or when it is linked to someone already. Audited; flushes."""
+    from app.platform.services.pseudonymise import is_erased
+
+    if is_erased(person):
+        raise LinkError("This person has been erased and cannot be linked to a directory account.")
     oid = entra.object_id(object_id)
     tenant_id = (tenant or "").strip()  # as the import stores it (DirectoryAccount.tenant_id)
     if not oid or not tenant_id:

@@ -12,13 +12,22 @@ from decimal import Decimal, InvalidOperation
 MAX_MONEY = Decimal("999999999999.99")
 PLACES = 2
 _PLAIN = re.compile(r"[0-9]+(?:\.[0-9]+)?")  # how people write money: digits, at most one point
+_THOUSANDS = re.compile(r"^[+-]?[1-9][0-9]{0,2}(?:,[0-9]{3})+(?:\.[0-9]+)?$")  # strict English thousands grouping
 
 
 def parse_money(raw: object, label: str) -> tuple[Decimal | None, str | None]:
     """(amount, None), (None, None) for blank, or (None, a message naming ``label``)."""
-    text = str(raw if raw is not None else "").strip().replace(",", "")
-    if not text:
+    raw_text = str(raw if raw is not None else "").strip()
+    if not raw_text:
         return None, None
+    if "," in raw_text:
+        if not _THOUSANDS.fullmatch(raw_text):
+            return None, (
+                f"{label} must use a full stop for decimals (for example, 1,234.56 or 2.50), not a comma."
+            )
+        text = raw_text.replace(",", "")
+    else:
+        text = raw_text
     try:
         value = Decimal(text)
     except InvalidOperation:

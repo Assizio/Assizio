@@ -66,6 +66,7 @@ class Rule:
     label: str  # the kind, as the confirm page counts it
     keys: tuple[str, ...] | None = None
     on_conflict: str = "delete"
+    mover: object | None = None  # optional callable(db, source, target, user) -> int for extension-specific move rules
 
 
 RULES: tuple[Rule, ...] = (
@@ -256,11 +257,22 @@ def fills_for(source: Asset, target: Asset) -> tuple[list[tuple[str, str, object
     return fills, sorted(custom)
 
 
+def all_rules() -> tuple[Rule, ...]:
+    """Core merge rules plus any extension-registered rules for tables present in ``Base.metadata``."""
+    from app.platform import extensions
+
+    extra: list[Rule] = []
+    for provider in extensions.load().capabilities("asset_merge.rules"):
+        if callable(provider):
+            extra.extend(provider())
+    return RULES + tuple(rule for rule in extra if rule.table in Base.metadata.tables)
+
+
 def preview(db: Session, source: Asset, target: Asset, user: User | None = None) -> Preview:
     """What the merge would move and fill. ``problems`` lists every rule the pair breaks."""
     out = Preview(problems=problems(db, source, target, user))
     with access.unlimited(db):
-        for rule in RULES:
+        for rule in all_rules():
             count = _count(db, rule, source.id)
             if count:
                 out.counts[rule.label] = out.counts.get(rule.label, 0) + count
@@ -375,6 +387,10 @@ def _fill(source: Asset, target: Asset) -> dict[str, list]:
     for name, _label, value in fills:
         setattr(target, name, copy.deepcopy(value))
         changes[name] = [None, audit._as_storable(value)]
+    if "owner_id" in changes:
+        from app.register.services.assets import clear_synced_owner_marks
+
+        clear_synced_owner_marks(target)
     if custom:
         attributes = copy.deepcopy(target.attributes) if isinstance(target.attributes, dict) else {}
         merged = dict(attributes.get("custom") or {})
@@ -483,8 +499,8 @@ def merge(db: Session, source: Asset, target: Asset, user: User, *, expected: st
             raise ChangedPair()
         moved: dict[str, int] = {}
         with access.unlimited(db):
-            for rule in RULES:
-                count = _move(db, rule, source_id, target_id)
+            for rule in all_rules():
+                count = rule.mover(db, source, target, user) if callable(rule.mover) else _move(db, rule, source_id, target_id)
                 if count:
                     moved[rule.label] = moved.get(rule.label, 0) + count
             db.execute(delete(ObservedConnection).where(or_(ObservedConnection.source_asset_id == source_id,

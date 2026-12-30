@@ -427,3 +427,68 @@ def test_detail_page_shows_asset_facts(admin_client, make_asset):
 def test_unknown_asset_id_is_404(admin_client):
     assert admin_client.get("/assets/999999").status_code == 404
     assert admin_client.get("/assets/999999/edit").status_code == 404
+
+
+def test_asset_form_category_details_reachable_without_javascript(admin_client, db, make_asset):
+    """#1072 / F117: No-JS users can switch categories and reveal/enable category detail fields without saving."""
+    from lxml.html import document_fromstring
+
+    new_page = admin_client.get("/assets/new")
+    assert new_page.status_code == 200
+    assert 'name="_switch_category"' in new_page.text
+    assert 'class="btn secondary"' in new_page.text
+    # Primary submit button inside <noscript> precedes _switch_category so Enter submits normally without JS
+    assert new_page.text.index('type="submit" class="visually-hidden"') < new_page.text.index('name="_switch_category"')
+
+    # Tampered unknown category on _switch_category=1 falls back to default active category
+    bad_switch = admin_client.post(
+        "/assets/new",
+        data={
+            "csrf_token": admin_client.csrf_token,
+            "_switch_category": "1",
+            "name": "Bad Cat",
+            "category": "not_a_real_category",
+        },
+    )
+    assert bad_switch.status_code == 200
+    assert 'option value="hardware" selected' in bad_switch.text
+
+    # POST _switch_category=1 on /assets/new switches to certificate without creating an asset or validation errors
+    switched = admin_client.post(
+        "/assets/new",
+        data={
+            "csrf_token": admin_client.csrf_token,
+            "_switch_category": "1",
+            "name": "TLS Wildcard",
+            "category": "certificate",
+        },
+    )
+    assert switched.status_code == 200
+    doc = document_fromstring(switched.text)
+    issuer = doc.xpath("//input[@id='detail-certificate-issuer']")[0]
+    assert "disabled" not in issuer.attrib
+    cert_group = doc.xpath("//div[@data-detail-category='certificate']")[0]
+    assert "field-hidden" not in (cert_group.get("class") or "")
+    assert db.query(Asset).filter_by(name="TLS Wildcard").first() is None
+
+    # Same on /assets/{id}/edit (both GET ?category= and POST _switch_category=1)
+    hw = make_asset(name="Switchable Asset", category="hardware")
+    edit_get = admin_client.get(f"/assets/{hw.id}/edit", params={"category": "cloud_service"})
+    assert edit_get.status_code == 200
+    doc_get = document_fromstring(edit_get.text)
+    assert "disabled" not in doc_get.xpath("//input[@id='detail-cloud_service-service_url']")[0].attrib
+
+    edit_post = admin_client.post(
+        f"/assets/{hw.id}/edit",
+        data={
+            "csrf_token": admin_client.csrf_token,
+            "_switch_category": "1",
+            "name": "Switchable Asset Edited",
+            "category": "certificate",
+        },
+    )
+    assert edit_post.status_code == 200
+    doc_post = document_fromstring(edit_post.text)
+    assert "disabled" not in doc_post.xpath("//input[@id='detail-certificate-issuer']")[0].attrib
+    db.expire_all()
+    assert db.get(Asset, hw.id).category == "hardware"

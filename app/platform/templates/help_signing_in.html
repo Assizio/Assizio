@@ -55,11 +55,10 @@
 <p>After 100 wrong codes in a row the app is locked until an administrator uses Unlock on the Register users page. An administrator can also remove someone else's app from that person's page under Settings, People and sign-in, <a href="/admin/users">Register users</a>; the person sets it up again at their next sign-in if the requirement covers them.</p>
 <p>If the last admin has lost both the phone and the recovery codes and cannot sign in, {% if hosted %}contact our support team. Once they have checked that the request comes from your organisation, they clear{% else %}ask the person who looks after this register's server, who can clear{% endif %} the app from that account. The admin then signs in with the password and sets up a new app.</p>
 
-<h2>Who can see what: {{ "four" if entitled("intelligence") else "two" }} layers</h2>
-<p>{{ "Four" if entitled("intelligence") else "Two" }} separate things decide what a person can reach. They do different jobs, so it helps to keep them apart.</p>
+<h2>Who can see what: {{ "three" if entitled("intelligence") else "two" }} layers</h2>
+<p>{{ "Three" if entitled("intelligence") else "Two" }} separate things decide what a person can reach. They do different jobs, so it helps to keep them apart.</p>
 <ol>
 <li><strong>Your own server (isolation).</strong> {% if hosted %}In the hosted service every organisation has its own server and its own database. Another organisation's data is never in yours, and nothing in the register can reach across.{% else %}Your register runs on its own server with its own database, which your organisation controls.{% endif %} This is the only layer that separates one organisation from another.</li>
-{% if entitled("intelligence") %}<li><strong>Companies (whose records you can open).</strong> A company groups connections, assets and people inside one register, and keeps connector matching within it. You can open and change only the records of your own company. Lists, counts and exports can still include another company's records, and you can filter them by company. A company does not separate organisations: that is isolation.</li>{% endif %}
 <li><strong>Roles (which areas, and view or edit).</strong> Staff, Viewer, Editor, Admin and Owner{% if entitled("intelligence") %}, or a custom role,{% endif %} decide which parts of the register a person may open and whether they may change them. A role works on whole areas, such as assets, people, contracts or suppliers.</li>
 {% if entitled("intelligence") %}<li><strong>Tag limits (which assets).</strong> A limit on a person or a team narrows the assets they see to those that carry one of the limit's tags. It applies to assets and to the records that belong to an asset (its links, contract lines, check-outs, connector records and security details). People, suppliers, contracts, locations and software requests carry no tags, so they follow the person's role and are not narrowed by a tag limit. A contract page lists only the assets the person may see.</li>{% endif %}
 </ol>
@@ -68,9 +67,9 @@
 {% endif %}
 
 {% if entitled("intelligence") %}
-<h2>Companies and Microsoft tenants</h2>
-<p>A company is a part of the organisation that has its own connections, assets and people. Admins add companies and rename them under Settings, People and sign-in, <a href="/admin/companies">Companies</a>. Until there is a second company, the register shows nothing about companies. With two or more companies, people open and change only their own company's assets and people. A direct link to a record of another company answers that it was not found. An Owner can also open the people and accounts of every company, but not another company's assets. A new asset or person joins the company of whoever adds it, and only an Owner can choose another company for an asset.</p>
-<p>Each company lists the Microsoft tenants its people sign in from. To list a tenant, enter its directory (tenant) ID under the company. A person from a tenant that is not listed cannot sign in, and removing a tenant stops its people signing in at once. A tenant belongs to one company only.</p>
+<h2>Organisation and Microsoft tenants</h2>
+<p>An Assizio instance serves one organisation. Admins rename it and list the Microsoft tenants its people sign in from under Settings, People and sign-in, <a href="/admin/companies">Companies</a>. To separate different organisations, run separate Assizio instances; to scope internal IT teams within one organisation, use tag limits.</p>
+<p>To list a Microsoft tenant, enter its directory (tenant) ID under your organisation. A person from a tenant that is not listed cannot sign in, and removing a tenant stops its people signing in at once.</p>
 <p>Each listed tenant gives consent once. The Companies page shows an admin consent link beside each tenant; an administrator of that tenant opens it and approves the register for their organisation. The tenant value Microsoft sends back after consent is shown on the page, but the register never uses it to sign anyone in.</p>
 <p>Once a second tenant is listed, the app registration must be set to accept accounts in any organisational directory. Its redirect address is the register's address with <code>/admin/companies/consented</code> added to the end.</p>
 

@@ -78,23 +78,45 @@ def move_asset(request: Request, asset_id: int, db: Session = Depends(get_db), u
     return RedirectResponse(f"/assets/{asset.id}", status_code=303)
 
 
-@router.post("/moves/{move_id}/receive")
-def receive(request: Request, move_id: int, db: Session = Depends(get_db), user: User = Depends(user_dep("staff")),
-            _csrf: object = Depends(require_csrf), form: dict[str, str] = Depends(form_fields)) -> Response:
-    """Confirm receipt: an editor, or the person the asset is going to (the service decides)."""
+def _move_or_404(db: Session, move_id: int, user: User) -> tuple[AssetMove, Asset]:
     row = db.get(AssetMove, move_id)
     asset = db.get(Asset, row.asset_id) if row is not None else None
     if row is None or asset is None or asset.company_id != user.company_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Move not found")
+    return row, asset
+
+
+@router.post("/moves/{move_id}/receive")
+def receive(request: Request, move_id: int, db: Session = Depends(get_db), user: User = Depends(user_dep("staff")),
+            _csrf: object = Depends(require_csrf), form: dict[str, str] = Depends(form_fields)) -> Response:
+    """Confirm receipt: an editor, or the person the asset is going to (the service decides)."""
+    row, asset = _move_or_404(db, move_id, user)
     asset_id = asset.id
     try:
-        moves.confirm_receipt(db, row, user)
+        moves.confirm_receipt(db, row, user, override=form)
         db.commit()
     except moves.MoveError as exc:
         db.rollback()
         request.session["flash"] = str(exc)
     else:
         request.session["flash"] = "Receipt confirmed."
+    return RedirectResponse(_after_receipt(db, user, asset_id), status_code=303)
+
+
+@router.post("/moves/{move_id}/cancel")
+def cancel_move(request: Request, move_id: int, db: Session = Depends(get_db), user: User = Depends(user_dep("editor")),
+                _csrf: object = Depends(require_csrf), form: dict[str, str] = Depends(form_fields)) -> Response:
+    """Cancel an in-transit move (Editor/Admin only, #1069): restores the pre-transit stage and records the audit."""
+    row, asset = _move_or_404(db, move_id, user)
+    asset_id = asset.id
+    try:
+        moves.cancel_in_transit(db, row, user, reason=form.get("reason", ""))
+        db.commit()
+    except moves.MoveError as exc:
+        db.rollback()
+        request.session["flash"] = str(exc)
+    else:
+        request.session["flash"] = "In-transit move cancelled."
     return RedirectResponse(_after_receipt(db, user, asset_id), status_code=303)
 
 

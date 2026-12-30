@@ -87,7 +87,7 @@ def login(
         user = None
         return render(request, "login.html", error=LOGIN_ERROR, email=email.strip(), next=safe_next(next))
     if user is None:
-        audit.record(db, security_events.typed_actor(email), "login_failed", "user", None, "Failed sign-in attempt")
+        audit.record(db, security_events.typed_actor(email, db), "login_failed", "user", None, "Failed sign-in attempt")
         db.commit()
         return render(request, "login.html", error=LOGIN_ERROR, email=email.strip(), next=safe_next(next))
     throttle.release(client_ip, now)  # the password was right: not a failed guess

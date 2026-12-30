@@ -364,7 +364,7 @@ def _assets_foreign_keys() -> set[tuple[str, str]]:
 
 
 def test_every_foreign_key_to_assets_is_handled_by_the_merge():
-    handled = {(rule.table, rule.column) for rule in asset_merge.RULES} | set(asset_merge.SPECIAL)
+    handled = {(rule.table, rule.column) for rule in asset_merge.all_rules()} | set(asset_merge.SPECIAL)
     missing = _assets_foreign_keys() - handled
     assert not missing, f"asset_merge does not handle these foreign keys to assets.id: {sorted(missing)}"
     assert handled - _assets_foreign_keys() == set(), "a rule names a column that is not a foreign key to assets.id"

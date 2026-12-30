@@ -1147,7 +1147,11 @@ def _accept(db: Session, user: User, asset: Asset, owner: User | None, classific
     had_owner = bool(asset.owner_id is not None or (asset.owner_group or "").strip())
     asset.discovered = False
     if owner is not None:
-        asset.owner_id = owner.id
+        if asset.owner_id != owner.id:
+            asset.owner_id = owner.id
+            from app.register.services.assets import clear_synced_owner_marks
+
+            clear_synced_owner_marks(asset)
         if not had_owner:
             from app.collaboration.services import confirmations
 

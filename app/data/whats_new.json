@@ -1,5 +1,40 @@
 [
   {
+    "version": "4.7.0",
+    "date": "2026-12-30",
+    "summary": "Security and operational hardening release: in-transit move recovery, stricter SSO and audit-chain checks, preserved hand-set asset owners, SQL-backed Microsoft 365 KPI facets, collector and fleet recovery improvements, and accessibility fixes.",
+    "admin": [
+      "No new setting or permission is needed when upgrading from 4.6.0.",
+      "Assizio is now formally a single-organisation deployment per instance (multiple Microsoft 365 tenants remain supported). Creating additional companies is retired; existing multi-company setups keep rename, tenant, and cleanup controls."
+    ],
+    "changed": [
+      "Added in-transit asset move recovery: cancel an in-transit move back to its previous stage or adjust the destination location and person when confirming receipt.",
+      "Added a no-JavaScript Load category fields action on the asset form and improved keyboard focus contrast on the Explorer center node plus mobile bulk-bar scroll spacing.",
+      "Improved on-site collector recovery when a token expires, preserving stored connection passwords whenever the key file is intact."
+    ],
+    "fixed": [
+      "Fixed Customise Home failing when a pinned saved-view tile is present, stopped syncs from overwriting hand-set asset owners, and rejected malformed comma-decimal currency inputs.",
+      "Fixed Microsoft 365 directory KPI facets filtering before 50-row pagination and keeping counts, tabs, and pagination links aligned.",
+      "Fixed AI enrichment cooldown progression, Configuration Manager large software inventory paging, and Darktrace device re-matching after asset merges.",
+      "Hardened SSO tenant affinity, security-event logging of unknown sign-ins, audit-chain erasure verification, and erased-person edit locks."
+    ],
+    "core": {
+      "summary": "Security and reliability hardening: in-transit asset move recovery, stricter SSO and audit-chain verification, preserved hand-set asset owners, and no-JavaScript and accessibility improvements.",
+      "admin": [
+        "No new setting or permission is needed when upgrading from 4.6.0.",
+        "Assizio is documented as one organisation per instance; if you need separate organisations, run separate instances."
+      ],
+      "changed": [
+        "Added in-transit asset move recovery: cancel an in-transit move back to its previous stage or adjust the receiving location and person when confirming receipt.",
+        "Added a no-JavaScript Load category fields button on the asset form and improved keyboard focus visibility and mobile bulk-bar scroll spacing."
+      ],
+      "fixed": [
+        "Fixed Customise Home when a pinned saved-view tile is present, preserved hand-set asset owners across syncs, and rejected malformed comma-decimal currency values.",
+        "Hardened SSO tenant-affinity checks, unknown sign-in logging, hash-chained audit verification, and erased-person protections."
+      ]
+    }
+  },
+  {
     "version": "4.6.0",
     "date": "2026-12-30",
     "summary": "Versioned 4-bucket Coverage Policies with dated exceptions, fail-closed freshness safeguards, and unified parity across the register, exports, REST API, AI assistants, and Governance Inbox.",

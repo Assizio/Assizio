@@ -96,3 +96,27 @@ def test_audit_bookmark_and_group_are_both_required(admin_client, db):
     assert "Example review" not in admin_client.get("/audit", params=params).text
     page = admin_client.get("/audit", params={"expr": group(condition("changes", "not_empty"))})
     assert "View paused" in page.text and "Example review" not in page.text
+
+
+def test_admin_lists_export_applies_valid_predicate(db):
+    """#1072 / F066: export=True filters yielded rows through valid() identically to paged mode."""
+    from starlette.datastructures import QueryParams
+    from app.models import AuditEvent
+    from app.platform.services import admin_lists, audit
+    from app.register.services.list_filters import Column, Field
+
+    audit.record(db, "keep@example.test", "update", "asset", 1, "Keep me")
+    audit.record(db, "drop@example.test", "update", "asset", 2, "Drop me")
+    db.commit()
+
+    query = db.query(AuditEvent).order_by(AuditEvent.id.asc())
+    fields = [Field("actor", "Actor", "text", AuditEvent.actor)]
+    columns = [Column("actor", "Actor", True)]
+    rows, ctx = admin_lists.page(
+        query, "audit", "/audit", QueryParams(""), fields, columns, AuditEvent.id,
+        valid=lambda ev: ev.actor == "keep@example.test",
+        export=True,
+    )
+    exported = list(rows)
+    assert ctx["total"] == 1
+    assert [ev.actor for ev in exported] == ["keep@example.test"]

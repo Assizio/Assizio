@@ -26,6 +26,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from app.collaboration.services import checkouts, notifications
+from app.ids import parse_id
 from app.models import Asset, AssetMove, Location, User, utcnow
 from app.platform.services import audit, permissions
 from app.register.services import assets as asset_service, lifecycle
@@ -110,15 +111,55 @@ def can_confirm(db: Session, user: User, move: AssetMove) -> bool:
     return move.status == "in_transit" and bool(user.is_active) and (_is_editor(user) or move.to_user_id == user.id)
 
 
+def _destination_issues(db: Session, asset: Asset, move_row: AssetMove) -> tuple[bool, bool]:
+    """Return ``(recipient_blocked, location_blocked)`` for an in-transit move (#1069)."""
+    recipient_blocked = False
+    if move_row.to_user_id is not None:
+        eligible = db.scalar(select(User.id).where(User.id == move_row.to_user_id, User.is_active.is_(True),
+                                                   User.company_id == asset.company_id))
+        recipient_blocked = not bool(eligible)
+    elif move_row.to_user_name:
+        recipient_blocked = True
+    location_blocked = bool(move_row.to_location_id is None and move_row.to_location_name)
+    return recipient_blocked, location_blocked
+
+
+def destination_problem(db: Session, asset: Asset, move_row: AssetMove, *, can_see_people: bool = True) -> str | None:
+    """Return a plain-English reason if an in-transit move's destination/recipient is no longer valid (#1069)."""
+    recipient_blocked, location_blocked = _destination_issues(db, asset, move_row)
+    if recipient_blocked:
+        return ("The intended recipient is no longer available."
+                if can_see_people else "The destination is no longer available.")
+    if location_blocked:
+        return "The destination location has been deleted."
+    return None
+
+
 def card_context(db: Session, asset: Asset, user: User | None) -> dict[str, Any]:
     """What the asset page's Moves card shows."""
     current = in_transit(db, asset.id)
     editor = user is not None and _is_editor(user)
+    can_see_people = user is not None and permissions.can(db, user, "people")
+    recipient_blocked, location_blocked = (
+        _destination_issues(db, asset, current) if current is not None else (False, False)
+    )
+    blocked = destination_problem(db, asset, current, can_see_people=can_see_people) if current is not None else None
+    recovery = None
+    if current is not None and editor and blocked is not None and user is not None:
+        candidate = form_context(db, asset, user)
+        # Only offer recovery override when the editor can actually resolve the blocked field(s)
+        can_fix_recipient = (not recipient_blocked) or bool(candidate["people"])
+        can_fix_location = (not location_blocked) or bool(candidate["locations"])
+        if can_fix_recipient and can_fix_location and (candidate["locations"] or candidate["people"]):
+            recovery = candidate
     return {
         "open": current,
         "history": [m for m in history(db, asset.id) if current is None or m.id != current.id],
         "can_move": editor and asset.lifecycle_stage != "disposed",
         "can_confirm": current is not None and user is not None and can_confirm(db, user, current),
+        "can_cancel": current is not None and editor,
+        "destination_problem": blocked,
+        "recovery": recovery,
         "can_transit": can_transit(asset) and current is None,
     }
 
@@ -177,7 +218,8 @@ def move(db: Session, asset: Asset, actor: User, form: dict[str, Any], now: date
     to_location = None
     raw_location = str(form.get("to_location_id") or "").strip()
     if raw_location:
-        to_location = db.get(Location, int(raw_location)) if raw_location.isdigit() else None
+        loc_id = parse_id(raw_location)
+        to_location = db.get(Location, loc_id) if loc_id is not None else None
         if to_location is None:
             raise MoveError("Choose a location from the list.", "to_location_id")
         if "location_id" in hidden:
@@ -188,7 +230,8 @@ def move(db: Session, asset: Asset, actor: User, form: dict[str, Any], now: date
     if (raw_user or clear_user) and not permissions.can(db, actor, "people"):
         raise MoveError("People access is required to change the assigned person.")
     if raw_user:
-        to_user = db.get(User, int(raw_user)) if raw_user.isdigit() else None
+        uid = parse_id(raw_user)
+        to_user = db.get(User, uid) if uid is not None else None
         if to_user is None or not to_user.is_active or to_user.company_id != asset.company_id:
             raise MoveError("Choose an active person from the list.", "to_user_id")
         if "assigned_user_id" in hidden:
@@ -253,8 +296,27 @@ def _changes(row: AssetMove, old_stage: str, new_stage: str, transit: bool) -> d
     return changes
 
 
-def confirm_receipt(db: Session, move_row: AssetMove, actor: User, now: datetime | None = None) -> AssetMove:
-    """Confirm that an in-transit move arrived: apply the location and person, return the stage, record who and when."""
+def _restore_stage(db: Session, asset: Asset, move_row: AssetMove, actor: User, reason: str) -> str | None:
+    """Return ``asset`` from ``in_transit`` back to ``stage_before`` (or ``in_stock``). Returns new stage or None."""
+    if asset.lifecycle_stage != "in_transit":
+        return None
+    back = move_row.stage_before or "in_stock"
+    if lifecycle.transition_error("in_transit", back) is not None or back == "in_transit":
+        back = "in_stock"
+    with lifecycle.stage_context(db, actor.email, reason):
+        asset.lifecycle_stage = back
+        db.flush()
+    return back
+
+
+def confirm_receipt(db: Session, move_row: AssetMove, actor: User, now: datetime | None = None,
+                    override: dict[str, Any] | None = None) -> AssetMove:
+    """Confirm that an in-transit move arrived: apply the location and person, return the stage, record who and when.
+
+    When ``override`` is supplied by an Editor/Admin (``to_location_id``, ``to_user_id``, ``clear_user``) for a move
+    whose original recipient was deactivated or destination location deleted (#1069), completes receipt cleanly to the
+    replacement destination instead of deadlocking in transit.
+    """
     now = now or utcnow()
     # Follow the merge lock order. Reload both records even if the route has already read them.
     asset = db.scalar(select(Asset).where(Asset.id == move_row.asset_id).with_for_update()
@@ -263,40 +325,141 @@ def confirm_receipt(db: Session, move_row: AssetMove, actor: User, now: datetime
                         .execution_options(populate_existing=True))
     if asset is None or current is None or current.asset_id != asset.id or actor.company_id != asset.company_id:
         raise MoveError("The move is no longer available.")
-    if move_row.status != "in_transit":
+    if current.status != "in_transit":
         raise MoveError("This move is not in transit, so there is nothing to receive.")
-    if not can_confirm(db, actor, move_row):
+    if not can_confirm(db, actor, current):
         raise MoveError("Only an editor, or the person it is going to, can confirm receipt.")
     if (asset.lifecycle_stage != "in_transit" or asset.merged_into_asset_id is not None
-            or asset.assigned_user_id != move_row.from_user_id or asset.location_id != move_row.from_location_id):
+            or asset.assigned_user_id != current.from_user_id or asset.location_id != current.from_location_id):
         raise MoveError("The stage, person or location changed during transit. Ask an editor to review the move.")
-    if move_row.to_user_id is not None:
-        eligible = db.scalar(select(User.id).where(User.id == move_row.to_user_id, User.is_active.is_(True),
+
+    target_location_id = current.to_location_id
+    target_location_name = current.to_location_name
+    target_user_id = current.to_user_id
+    target_user_name = current.to_user_name
+    reassigned = False
+
+    raw_loc = str((override or {}).get("to_location_id") or "").strip()
+    raw_user = str((override or {}).get("to_user_id") or "").strip()
+    clear_user = _flag((override or {}).get("clear_user"))
+    if raw_loc or raw_user or clear_user:
+        if not _is_editor(actor):
+            raise MoveError("Only an editor or administrator can change the destination of an in-transit move.")
+        from app.collaboration.services import records
+
+        if not records.can_write(db, actor, "asset", asset.id):
+            raise MoveError("You do not have permission to edit this asset.")
+        hidden = set(asset_service.hidden_fields(asset.category, db))
+        if raw_loc:
+            if "location_id" in hidden:
+                raise MoveError("This kind of asset has no location.", "to_location_id")
+            loc_id = parse_id(raw_loc)
+            loc = db.get(Location, loc_id) if loc_id is not None else None
+            if loc is None:
+                raise MoveError("Choose a valid destination location.", "to_location_id")
+            target_location_id, target_location_name = loc.id, _location_name(loc)
+            reassigned = True
+        if raw_user or clear_user:
+            if not permissions.can(db, actor, "people"):
+                raise MoveError("People access is required to change the assigned person.", "to_user_id")
+            if "assigned_user_id" in hidden:
+                raise MoveError("This kind of asset is not assigned to a person.", "to_user_id")
+            if raw_user:
+                uid = parse_id(raw_user)
+                new_user = db.get(User, uid) if uid is not None else None
+                if new_user is None or not new_user.is_active or new_user.company_id != asset.company_id:
+                    raise MoveError("Choose an active person from the list.", "to_user_id")
+                target_user_id, target_user_name = new_user.id, person_name(new_user)
+            else:
+                target_user_id, target_user_name = None, ""
+            reassigned = True
+
+    if target_user_id is not None:
+        eligible = db.scalar(select(User.id).where(User.id == target_user_id, User.is_active.is_(True),
                                                    User.company_id == asset.company_id).with_for_update(read=True))
         if not eligible:
             raise MoveError("The intended recipient is no longer available.")
-    elif move_row.to_user_name:
+    elif target_user_name:
         raise MoveError("The intended recipient is no longer available.")
-    if move_row.to_location_id is None and move_row.to_location_name:
+    if target_location_id is None and target_location_name:
         raise MoveError("The destination is no longer available.")
-    if move_row.to_user_id != asset.assigned_user_id:
-        _check_person_rule(db, asset, move_row.to_user_id)
+    if target_user_id != asset.assigned_user_id:
+        _check_person_rule(db, asset, target_user_id)
+
     old_stage, old_location, old_user = asset.lifecycle_stage, asset.location_id, asset.assigned_user_id
-    asset.location_id, asset.assigned_user_id = move_row.to_location_id, move_row.to_user_id
-    move_row.status, move_row.received_by, move_row.received_at = "received", actor.email[:254], now
+    asset.location_id, asset.assigned_user_id = target_location_id, target_user_id
+    if reassigned:
+        current.to_location_id, current.to_location_name = target_location_id, target_location_name
+        current.to_user_id, current.to_user_name = target_user_id, target_user_name
+    current.status, current.received_by, current.received_at = "received", actor.email[:254], now
     changes: dict[str, list[Any]] = {}
     if old_location != asset.location_id:
         changes["location_id"] = [old_location, asset.location_id]
     if old_user != asset.assigned_user_id:
         changes["assigned_user_id"] = [old_user, asset.assigned_user_id]
-    if asset.lifecycle_stage == "in_transit":
-        back = move_row.stage_before or "in_stock"
-        if lifecycle.transition_error("in_transit", back) is not None or back == "in_transit":
-            back = "in_stock"
-        with lifecycle.stage_context(db, actor.email, "Received"):
-            asset.lifecycle_stage = back
-            db.flush()
+    back = _restore_stage(db, asset, current, actor, "Received")
+    if back is not None:
         changes["lifecycle_stage"] = [old_stage, back]
-    audit.record(db, actor.email, "receive", "asset", asset.id, f"Confirmed receipt of {asset.asset_tag}", changes)
+    summary = (f"Confirmed receipt of {asset.asset_tag} with updated destination"
+               if reassigned else f"Confirmed receipt of {asset.asset_tag}")
+    audit.record(db, actor.email, "receive", "asset", asset.id, summary, changes)
     db.flush()
-    return move_row
+    return current
+
+
+def cancel_in_transit(db: Session, move_row: AssetMove, actor: User, reason: str = "",
+                      now: datetime | None = None) -> AssetMove:
+    """Cancel an in-transit move (Editor/Admin only, #1069): restore the pre-transit stage, keep the original
+    location and assigned person intact, close the open move row cleanly, and record an audit event."""
+    now = now or utcnow()
+    if not _is_editor(actor):
+        raise MoveError("Only editors and admins can cancel an in-transit move.")
+    asset = db.scalar(select(Asset).where(Asset.id == move_row.asset_id).with_for_update()
+                      .execution_options(populate_existing=True))
+    current = db.scalar(select(AssetMove).where(AssetMove.id == move_row.id).with_for_update()
+                        .execution_options(populate_existing=True))
+    if asset is None or current is None or current.asset_id != asset.id or actor.company_id != asset.company_id:
+        raise MoveError("The move is no longer available.")
+    from app.collaboration.services import records
+
+    if not records.can_write(db, actor, "asset", asset.id):
+        raise MoveError("You do not have permission to edit this asset.")
+    if current.status != "in_transit":
+        raise MoveError("This move is not in transit, so it cannot be cancelled.")
+    if asset.merged_into_asset_id is not None:
+        raise MoveError("A merged asset's move cannot be cancelled.")
+
+    clean_reason = " ".join(str(reason or "").split())
+    if len(clean_reason) > MAX_REASON:
+        raise MoveError(f"The reason must be at most {MAX_REASON} characters.", "reason")
+
+    old_stage = asset.lifecycle_stage
+    intended_loc = current.to_location_name or ""
+    intended_user = current.to_user_name or ""
+    # Restore stage and keep pre-transit location/person untouched (they were never changed on send_in_transit).
+    back = _restore_stage(db, asset, current, actor, clean_reason or "Cancelled in-transit move")
+    current.status = "done"
+    current.to_location_id = current.from_location_id
+    current.to_location_name = current.from_location_name
+    current.to_user_id = current.from_user_id
+    current.to_user_name = current.from_user_name
+    current.received_by = actor.email[:254]
+    current.received_at = now
+    note = f"Cancelled: {clean_reason}" if clean_reason else "Cancelled in-transit move"
+    if current.reason:
+        note = f"{note} (was: {current.reason})"
+    current.reason = note[:MAX_REASON]
+
+    changes: dict[str, list[Any]] = {}
+    if back is not None and back != old_stage:
+        changes["lifecycle_stage"] = [old_stage, back]
+    if intended_loc and intended_loc != current.from_location_name:
+        changes["cancelled_to_location"] = [intended_loc, None]
+    if intended_user and intended_user != current.from_user_name:
+        changes["cancelled_to_user"] = [intended_user, None]
+    summary = f"Cancelled in-transit move of {asset.asset_tag}"
+    if clean_reason:
+        summary = f"{summary}: {clean_reason}"
+    audit.record(db, actor.email, "move_cancel", "asset", asset.id, summary[:500], changes)
+    db.flush()
+    return current

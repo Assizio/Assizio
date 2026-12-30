@@ -611,3 +611,28 @@ def test_a_broken_rule_withdrawing_its_tags_records_the_ids(db, make_asset):
     assert len(events) == 1
     assert events[0].changes["removed"] == sorted([one.id, two.id]) and events[0].changes["added"] == []
     assert _rows_of(db, rule) == set()
+
+
+def test_unlimited_expunges_newly_loaded_hidden_assets_from_identity_map(db, estate):
+    """#1072 / F065: Loading a hidden asset inside access.unlimited(db) must not leak it to a later db.get()."""
+    limited = _user(db, "viewer", email="cache.limited@example.test")
+    _limit(db, limited, estate["office"])
+    db.commit()
+
+    hidden_id = estate["server"].id
+    visible_id = estate["laptop"].id
+    limited_id = limited.id
+    db.expunge_all()
+    limited = db.get(User, limited_id)
+    access.install(db, limited)
+    assert db.get(Asset, hidden_id) is None
+    assert db.get(Asset, visible_id) is not None
+
+    with access.unlimited(db):
+        loaded = db.get(Asset, hidden_id)
+        assert loaded is not None and loaded.id == hidden_id
+
+    # After leaving access.unlimited(db), db.get(Asset, hidden_id) must NOT return the cached hidden asset!
+    assert db.get(Asset, hidden_id) is None
+    # Visible asset that was already loaded before unlimited() remains accessible
+    assert db.get(Asset, visible_id) is not None

@@ -27,8 +27,9 @@ from tests.test_reconcile import FakeConnector, dev  # noqa: F401
 
 # ------------------------------------------------------------------ money
 @pytest.mark.parametrize("raw,expected", [("", None), (None, None), ("12.5", Decimal("12.50")), ("0", Decimal("0.00")),
-                                          ("1,200.00", Decimal("1200.00")), ("12.340", Decimal("12.34")),
-                                          ("999999999999.99", money.MAX_MONEY)])
+                                          ("2.50", Decimal("2.50")), ("1,200.00", Decimal("1200.00")),
+                                          ("1,234.56", Decimal("1234.56")), ("10,000", Decimal("10000.00")),
+                                          ("12.340", Decimal("12.34")), ("999999999999.99", money.MAX_MONEY)])
 def test_parse_money_accepts(raw, expected):
     assert money.parse_money(raw, "Cost") == (expected, None)
 
@@ -36,7 +37,11 @@ def test_parse_money_accepts(raw, expected):
 @pytest.mark.parametrize("raw,message", [("12.345", "at most 2 decimal places"), ("-1", "zero or more"),
                                          ("NaN", "ordinary number"), ("Infinity", "ordinary number"),
                                          ("1e999", "ordinary number"), ("abc", "must be a number"),
-                                         ("1000000000000", "at most")])
+                                         ("1000000000000", "at most"),
+                                         ("2,50", "full stop"), ("12,5", "full stop"),
+                                         ("1,23", "full stop"), ("1,23,4", "full stop"),
+                                         ("0,500", "full stop"), ("0,050", "full stop"), ("0,000", "full stop"),
+                                         (",500", "full stop"), ("1000,000", "full stop")])
 def test_parse_money_refuses(raw, message):
     value, problem = money.parse_money(raw, "Cost")
     assert value is None and problem.startswith("Cost") and message in problem

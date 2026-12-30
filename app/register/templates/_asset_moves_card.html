@@ -26,10 +26,51 @@
     <dd>{{ m.reason }}</dd>
     {% endif %}
   </dl>
-  {% if moves_card.can_confirm %}
+  {% if moves_card.destination_problem %}
+  <p class="help" role="status">{{ moves_card.destination_problem }}{% if moves_card.can_cancel %} Cancel the move to return the asset to its prior stage, or complete receipt with a replacement destination below.{% endif %}</p>
+  {% endif %}
+  {% if moves_card.can_confirm and not moves_card.destination_problem %}
   <form method="post" action="/moves/{{ m.id }}/receive" data-confirm="Confirm that this asset has arrived?">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <p class="actions"><button type="submit" class="btn secondary">Confirm receipt</button></p>
+  </form>
+  {% endif %}
+  {% if moves_card.recovery %}
+  <details class="details-block">
+    <summary>Complete receipt with another destination</summary>
+    <form method="post" action="/moves/{{ m.id }}/receive" class="filters">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      {% if moves_card.recovery.locations %}
+      <div class="field">
+        <label for="recover-location-{{ m.id }}">Destination location</label>
+        <select id="recover-location-{{ m.id }}" name="to_location_id">
+          <option value="">Keep unchanged</option>
+          {% for loc in moves_card.recovery.locations %}
+          <option value="{{ loc.id }}">{{ loc.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% endif %}
+      {% if moves_card.recovery.people %}
+      <div class="field">
+        <label for="recover-user-{{ m.id }}">Recipient</label>
+        <select id="recover-user-{{ m.id }}" name="to_user_id">
+          <option value="">Keep unchanged</option>
+          {% for person in moves_card.recovery.people %}
+          <option value="{{ person.id }}">{{ person.display_name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <label class="check"><input type="checkbox" name="clear_user" value="1"> Leave unassigned</label>
+      {% endif %}
+      <p class="actions"><button type="submit" class="btn secondary">Complete receipt</button></p>
+    </form>
+  </details>
+  {% endif %}
+  {% if moves_card.can_cancel %}
+  <form method="post" action="/moves/{{ m.id }}/cancel" data-confirm="Cancel this in-transit move and return the asset to its previous stage?">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <p class="actions"><button type="submit" class="btn danger small">Cancel move</button></p>
   </form>
   {% endif %}
   {% elif moves_card.can_move %}

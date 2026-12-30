@@ -851,6 +851,20 @@ def create_asset(
     values: dict[str, list[str]] = Depends(form_values),
 ) -> Response:
     form = _join_tags(form, values)
+    if form.get("_switch_category") == "1":
+        reg = category_service.registry(db)
+        if not reg.is_active(form.get("category") or ""):
+            form.pop("category", None)
+        return render(
+            request,
+            "asset_form.html",
+            nav="assets",
+            title="New asset",
+            form_action="/assets/new",
+            back_url="/assets",
+            submit_label="Create asset",
+            **_form_context(db, user, form, []),
+        )
     settings = request.app.state.settings
     asset = Asset(company_id=user.company_id)  # #851: the person's own company, never the first one
     errors = _apply_editor_form(db, user, asset, form, settings)
@@ -1300,13 +1314,14 @@ def quick_assign_owner(
     if new_owner is not None:
         field_sources["owner_id"] = "manual"
         attrs["field_sources"] = field_sources
-        attrs.pop("owner_from_directory", None)
     else:
         field_sources.pop("owner_id", None)
         if field_sources:
             attrs["field_sources"] = field_sources
         else:
             attrs.pop("field_sources", None)
+    for mark_key in asset_service.SYNCED_OWNER_MARKS:
+        attrs.pop(mark_key, None)
     asset.attributes = attrs or None
     changes = audit.diff(old, asset_service.asset_snapshot(asset))
     if changes:
@@ -1385,10 +1400,14 @@ def save_asset_layout(
 def edit_asset_page(
     request: Request,
     asset_id: int,
+    category: str | None = None,
     db: Session = Depends(get_db),
     user: User = Depends(user_dep("editor")),
 ) -> Response:
     asset = _get_asset_or_404(db, asset_id, user)
+    initial = _with_rendered(_asset_to_form(asset, db))
+    if category and (category_service.registry(db).is_active(category) or category == asset.category):
+        initial["category"] = category
     return render(
         request,
         "asset_form.html",
@@ -1397,7 +1416,7 @@ def edit_asset_page(
         form_action=f"/assets/{asset.id}/edit",
         back_url=f"/assets/{asset.id}",
         submit_label="Save changes",
-        **_form_context(db, user, _with_rendered(_asset_to_form(asset, db)), [], asset_id=asset.id),
+        **_form_context(db, user, initial, [], asset_id=asset.id),
     )
 
 
@@ -1412,6 +1431,22 @@ def update_asset(
     values: dict[str, list[str]] = Depends(form_values),
 ) -> Response:
     form = _join_tags(form, values)
+    if form.get("_switch_category") == "1":
+        asset = _get_asset_or_404(db, asset_id, user)
+        reg = category_service.registry(db)
+        chosen_cat = form.get("category") or ""
+        if not (reg.is_active(chosen_cat) or chosen_cat == asset.category):
+            form["category"] = asset.category
+        return render(
+            request,
+            "asset_form.html",
+            nav="assets",
+            title=f"Edit {asset.asset_tag}",
+            form_action=f"/assets/{asset.id}/edit",
+            back_url=f"/assets/{asset.id}",
+            submit_label="Save changes",
+            **_form_context(db, user, form, [], asset_id=asset.id),
+        )
     asset = register_conflicts.lock_asset(db, asset_id, user.company_id)
     if form.get("revision") != register_conflicts.asset_etag(asset).strip('"'):
         current = _asset_to_form(asset, db)

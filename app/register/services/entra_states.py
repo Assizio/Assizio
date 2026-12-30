@@ -238,7 +238,7 @@ def held_by_leavers(db: Session) -> list[tuple[User, str, datetime | None, list[
         .all()
     )
     for row in checkouts:
-        if row.user_id is None:
+        if row.user_id is None or row.asset is None:
             continue
         entry = held[row.user_id].setdefault(row.asset_id, HeldAsset(row.asset))
         entry.roles.append(ROLE_CHECKED_OUT)

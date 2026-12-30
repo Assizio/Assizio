@@ -13,6 +13,7 @@
 {{ form_errors(errors) }}
 
 <form method="post" action="{{ form_action }}" class="form-sheet" data-hidden-fields='{{ CATEGORY_HIDDEN_FIELDS|tojson }}' data-field-labels='{{ CATEGORY_FIELD_LABELS|tojson }}' data-category-subtypes='{{ category_registry.categories|tojson }}'>
+  <noscript><button type="submit" class="visually-hidden" tabindex="-1" aria-hidden="true">{{ submit_label }}</button></noscript>
   {% if revision %}<input type="hidden" name="revision" value="{{ revision }}">{% endif %}
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   {% for field, rendered_value in rendered.items() %}<input type="hidden" name="rendered_{{ field }}" value="{{ rendered_value }}">
@@ -35,6 +36,11 @@
           {% endfor %}
         </select>
         {{ field_error(errors, 'category') }}
+        <noscript>
+          <div class="help">Without JavaScript, select a category and reload its fields:
+            <button type="submit" name="_switch_category" value="1" formnovalidate class="btn secondary">Load category fields</button>
+          </div>
+        </noscript>
       </div>
       {% if several_companies %}
       <div class="col-3">
@@ -97,53 +103,56 @@
   </fieldset>
 
   {% if custom_fields_all %}
-  {# The fieldset is visible whenever a field exists; asset-form.js hides it when the chosen
-     category leaves no field to show (same job as the Details fieldset). #}
-  <fieldset data-custom-fieldset>
+  {# The fieldset is hidden server-side when no custom field applies to the chosen category,
+     and asset-form.js mirrors that state when the user switches category client-side. #}
+  {% set cf_ns = namespace(any_visible=false) %}
+  {% for f in custom_fields_all %}{% if f.applies_to(cat) %}{% set cf_ns.any_visible = true %}{% endif %}{% endfor %}
+  <fieldset data-custom-fieldset{% if not cf_ns.any_visible %} class="field-hidden"{% endif %}>
     <legend>Additional fields</legend>
     <p class="form-purpose">Fields your organisation added for this category.</p>
     <div class="form-grid">
       {% for field in custom_fields_all %}
       {% set current = values.get(field.form_key, '') %}
-      {# An empty category list means every category. Hidden wrappers keep their controls in
-         the page and asset-form.js disables them, so the field shows again when the user
-         switches category. No HTML required attribute here: a required input hidden for this
-         category would block the form with an error nobody can see (the server checks it). #}
-      <div data-custom-categories='{{ field.categories | list | tojson }}' class="custom-field{% if field.type in ('long_text', 'checkbox') %} wide{% endif %}{% if not field.applies_to(cat) %} field-hidden{% endif %}">
+      {% set cf_hidden = not field.applies_to(cat) %}
+      {% set cf_dis = ' disabled data-cat-disabled' if cf_hidden else '' %}
+      {# An empty category list means every category. Hidden wrappers disable their controls
+         server-side with data-cat-disabled so no-JS submits skip them and asset-form.js can
+         re-enable them when the user switches category. No HTML required attribute here. #}
+      <div data-custom-categories='{{ field.categories | list | tojson }}' class="custom-field{% if field.type in ('long_text', 'checkbox') %} wide{% endif %}{% if cf_hidden %} field-hidden{% endif %}">
         <label for="custom-{{ field.key }}">{{ field.label }}{% if field.required %} (required){% endif %}</label>
         {% if field.type == 'text' %}
-        <input type="text" id="custom-{{ field.key }}" name="{{ field.form_key }}" value="{{ current }}" maxlength="500"{{ invalid(errors, 'custom-' ~ field.key) }}>
+        <input type="text" id="custom-{{ field.key }}" name="{{ field.form_key }}" value="{{ current }}" maxlength="500"{{ cf_dis }}{{ invalid(errors, 'custom-' ~ field.key) }}>
         {% elif field.type == 'long_text' %}
-        <textarea id="custom-{{ field.key }}" name="{{ field.form_key }}" maxlength="5000"{{ invalid(errors, 'custom-' ~ field.key) }}>{{ current }}</textarea>
+        <textarea id="custom-{{ field.key }}" name="{{ field.form_key }}" maxlength="5000"{{ cf_dis }}{{ invalid(errors, 'custom-' ~ field.key) }}>{{ current }}</textarea>
         {% elif field.type == 'number' %}
-        <input type="number" id="custom-{{ field.key }}" name="{{ field.form_key }}" value="{{ current }}" step="any"{{ invalid(errors, 'custom-' ~ field.key) }}>
+        <input type="number" id="custom-{{ field.key }}" name="{{ field.form_key }}" value="{{ current }}" step="any"{{ cf_dis }}{{ invalid(errors, 'custom-' ~ field.key) }}>
         {% elif field.type == 'date' %}
-        <input type="date" id="custom-{{ field.key }}" name="{{ field.form_key }}" value="{{ current }}"{{ invalid(errors, 'custom-' ~ field.key) }}>
+        <input type="date" id="custom-{{ field.key }}" name="{{ field.form_key }}" value="{{ current }}"{{ cf_dis }}{{ invalid(errors, 'custom-' ~ field.key) }}>
         {% elif field.type == 'yes_no_unknown' %}
-        <select id="custom-{{ field.key }}" name="{{ field.form_key }}"{{ invalid(errors, 'custom-' ~ field.key) }}>
+        <select id="custom-{{ field.key }}" name="{{ field.form_key }}"{{ cf_dis }}{{ invalid(errors, 'custom-' ~ field.key) }}>
           <option value="">Not set</option>
           {% for opt_value, opt_label in YES_NO_UNKNOWN.items() %}
           <option value="{{ opt_value }}" {% if current == opt_value %}selected{% endif %}>{{ opt_label }}</option>
           {% endfor %}
         </select>
         {% elif field.type == 'checkbox' %}
-        <input type="checkbox" id="custom-{{ field.key }}" name="{{ field.form_key }}" value="on" {% if current == 'on' %}checked{% endif %}{{ invalid(errors, 'custom-' ~ field.key) }}>
+        <input type="checkbox" id="custom-{{ field.key }}" name="{{ field.form_key }}" value="on" {% if current == 'on' %}checked{% endif %}{{ cf_dis }}{{ invalid(errors, 'custom-' ~ field.key) }}>
         {% elif field.type == 'choice' %}
-        <select id="custom-{{ field.key }}" name="{{ field.form_key }}"{{ invalid(errors, 'custom-' ~ field.key) }}>
+        <select id="custom-{{ field.key }}" name="{{ field.form_key }}"{{ cf_dis }}{{ invalid(errors, 'custom-' ~ field.key) }}>
           <option value="">Not set</option>
           {% for opt_value, opt_label in custom_choice_options(field, current) %}
           <option value="{{ opt_value }}" {% if current == opt_value %}selected{% endif %}>{{ opt_label }}</option>
           {% endfor %}
         </select>
         {% elif field.type == 'person' %}
-        <select id="custom-{{ field.key }}" name="{{ field.form_key }}"{{ invalid(errors, 'custom-' ~ field.key) }}>
+        <select id="custom-{{ field.key }}" name="{{ field.form_key }}"{{ cf_dis }}{{ invalid(errors, 'custom-' ~ field.key) }}>
           <option value="">Not set</option>
           {% for person in custom_people.get(field.key, []) %}
           <option value="{{ person.id }}" {% if current == person.id | string %}selected{% endif %}>{{ person.display_name }}{% if not person.is_active %} (deactivated){% endif %}</option>
           {% endfor %}
         </select>
         {% elif field.type == 'url' %}
-        <input type="url" id="custom-{{ field.key }}" name="{{ field.form_key }}" value="{{ current }}" maxlength="500"{{ invalid(errors, 'custom-' ~ field.key) }}>
+        <input type="url" id="custom-{{ field.key }}" name="{{ field.form_key }}" value="{{ current }}" maxlength="500"{{ cf_dis }}{{ invalid(errors, 'custom-' ~ field.key) }}>
         {% endif %}
         {{ field_error(errors, 'custom-' ~ field.key) }}
         {% if field.help_text %}

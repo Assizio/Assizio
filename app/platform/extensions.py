@@ -283,6 +283,15 @@ class ExtensionRegistry:
                     return value
         return None
 
+    def capabilities(self, name: str) -> list[Any]:
+        """Return every extension capability registered under ``name`` (in registration order)."""
+        return [
+            value
+            for ext in self._extensions
+            for key, value in ext.capabilities
+            if key == name
+        ]
+
     def forget_secret(self, row_key: str, db: Any, actor: str) -> bool:
         """Run an extension-registered secret cleanup hook for ``app_settings.key == row_key``."""
         for ext in self._extensions:

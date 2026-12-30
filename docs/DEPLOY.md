@@ -1,6 +1,6 @@
 # Deploying Assizio Core
 
-Core 4.6.0 ships as source only. Build it on the host with the included
+Core 4.7.0 ships as source only. Build it on the host with the included
 [installer](../install.sh) and [Compose file](../compose.yaml). This guide
 uses one Linux host, the bundled PostgreSQL 18 database and a reverse proxy
 on the same machine. You can use Core without connecting any other service.
@@ -22,13 +22,13 @@ on the same machine. You can use Core without connecting any other service.
 
 Check the server version and fetch the release tag from the
 [Core releases](https://github.com/assizio/assizio/releases). Run the
-remaining commands from the checkout, for example `/opt/asset-register-4.6.0`.
+remaining commands from the checkout, for example `/opt/asset-register-4.7.0`.
 
 ```bash
 docker version --format '{{.Server.Version}}'
 docker compose version
-git clone --branch v4.6.0 https://github.com/assizio/assizio.git asset-register-4.6.0
-cd asset-register-4.6.0
+git clone --branch v4.7.0 https://github.com/assizio/assizio.git asset-register-4.7.0
+cd asset-register-4.7.0
 ```
 
 ## Install
@@ -40,7 +40,7 @@ instead of this step. For the bundled database, run once in a private terminal.
 ./install.sh --admin-email admin@example.org
 ```
 
-The installer creates `.env` with mode 600, builds the local image `asset-register:4.6.0`,
+The installer creates `.env` with mode 600, builds the local image `asset-register:4.7.0`,
 starts the database, web app and background worker and waits up to five minutes
 for health checks. Store the printed first password and a copy of `.env` in
 your vault. The password appears only once. If startup fails, check the
@@ -95,7 +95,7 @@ curl -fsS http://127.0.0.1:8000/readyz
 curl -fsS https://register.example.org/readyz
 ```
 
-The version command should print `app 4.6.0; database schema …; this build expects …`
+The version command should print `app 4.7.0; database schema …; this build expects …`
 with both revisions equal. Both requests should return HTTP 200 and `ok`.
 Monitor `/readyz` through TLS. A 503 means the database, schema or stored
 encryption check failed. If only the HTTPS request fails, check DNS, the
@@ -183,7 +183,7 @@ Leave these build overrides unset for normal upgrades.
 | Variable | Purpose |
 | --- | --- |
 | `ASSET_REGISTER_IMAGE` | Local image name, default `asset-register` |
-| `ASSET_REGISTER_TAG` | Image tag to run, `4.6.0` by default |
+| `ASSET_REGISTER_TAG` | Image tag to run, `4.7.0` by default |
 
 ### Web workers
 
@@ -314,8 +314,16 @@ directing users to the recovered host. Keep rehearsal copies isolated.
 
 Read the target [release notes](../CHANGELOG.md), check prerequisites
 and take a [backup](#backups). Leave the app and worker stopped. Keep
-the same checkout, project name, volumes and `.env`. Set `release` to the
-published tag you intend to deploy, then run in Bash.
+the same checkout, project name, volumes and `.env`.
+
+> **PostgreSQL 17 to 18:** If your bundled database was created on PostgreSQL 17
+> (releases before 4.3.0), never point the PostgreSQL 18 container at the existing
+> PostgreSQL 17 data directory. Take a logical `pg_dump` backup first and restore
+> it onto a fresh PostgreSQL 18 volume during a maintenance window (see
+> [Using your own PostgreSQL server](#using-your-own-postgresql-server) and
+> [Restore](#restore)).
+
+Set `release` to the published tag you intend to deploy, then run in Bash.
 
 ```bash
 set -e

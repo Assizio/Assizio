@@ -109,6 +109,12 @@ MSG_NO_USERNAME = "Microsoft did not send a usable email address or user name fo
 MSG_THROTTLED = "Too many sign-in attempts from your network. Wait a few minutes and try again."
 MSG_GUEST = ("Guest accounts from other organisations are not given an account in the register automatically. "
              "Ask an administrator to add you.")
+MSG_MULTI_TENANT_LINK = ("More than one Microsoft tenant is listed on this register, so accounts are not linked "
+                         "automatically by email address. Sign in with your password and connect Microsoft from "
+                         "the Account page, or ask an administrator.")
+MSG_TENANT_AFFINITY_LINK = ("Your email address belongs to an account associated with a different Microsoft tenant or "
+                            "company. Sign in with your password and connect Microsoft from the Account page, "
+                            "or ask an administrator.")
 
 # The callback cannot write to the session: Entra's cross-site POST arrives without the session
 # cookie, so a write would replace it and sign the person out. Failures travel as one of these
@@ -118,6 +124,7 @@ ERROR_CODES: dict[str, str] = {
     "mfa": MSG_NO_MFA, "amr": MSG_NO_AMR, "deactivated": MSG_DEACTIVATED, "no-account": MSG_NO_ACCOUNT,
     "admin-link": MSG_ADMIN_LINK, "other-link": MSG_OTHER_LINK, "taken": MSG_TAKEN,
     "no-username": MSG_NO_USERNAME, "throttled": MSG_THROTTLED, "guest": MSG_GUEST,
+    "multi-tenant-link": MSG_MULTI_TENANT_LINK, "tenant-affinity-link": MSG_TENANT_AFFINITY_LINK,
 }
 _CODE_FOR = {message: code for code, message in ERROR_CODES.items()}
 
@@ -135,12 +142,14 @@ def error_message(code: str | None) -> str | None:
 class SsoError(Exception):
     """A sign-in that must not go ahead; ``message`` is safe to show, ``detail`` is for the log."""
 
-    def __init__(self, message: str, detail: str = "", intent: str = INTENT_SIGN_IN) -> None:
+    def __init__(self, message: str, detail: str = "", intent: str = INTENT_SIGN_IN,
+                 user_id: int | None = None) -> None:
         super().__init__(message)
         self.message = message
         # For the log only, on one line: Microsoft's error text could otherwise start a forged log entry.
         self.detail = "".join(ch if ch.isprintable() else " " for ch in str(detail))
         self.intent = intent  # where to send the person: the sign-in page or their Account page
+        self.user_id = user_id
 
 
 # --------------------------------------------------------------------------- settings
@@ -632,6 +641,42 @@ def person_for_identity(db: Session, tid: str, oid: str) -> User | None:
             .filter(SignInAccount.entra_tenant_id == tid, SignInAccount.entra_object_id == oid).one_or_none())
 
 
+def _check_email_link_tenant_affinity(db: Session, config: SsoConfig, user: User, tid: str) -> None:
+    """Refuse email-based auto-linking across tenants (#1064 / RC-04).
+
+    Never reads PersonDirectoryLink or DirectoryAccount to *grant* access (docs/PEOPLE-AREAS-SPEC.md call 5).
+    Instead, fail-closed: refuse automatic email-based linking whenever multiple Microsoft 365 tenants are
+    listed on the register, whenever the person belongs to another company (resolving unlisted primary
+    tenants via ``tenant_company`` to the first company), or whenever the person is already associated with
+    a different tenant. Users on multi-tenant instances link Microsoft explicitly from /account.
+    """
+    from app.models import Company, DirectoryAccount, PersonDirectoryLink
+    from app.platform.services.companies import tenant_company
+
+    if len(config.tenants) > 1:
+        raise SsoError(MSG_MULTI_TENANT_LINK,
+                       f"user {user.id} email auto-link refused: {len(config.tenants)} Microsoft tenants listed",
+                       user_id=user.id)
+    if user.company_id is not None and db.query(Company.id).first() is not None:
+        resolved_company = tenant_company(db, tid)
+        if user.company_id != resolved_company:
+            raise SsoError(MSG_TENANT_AFFINITY_LINK,
+                           f"user {user.id} email auto-link refused: company {user.company_id} != tenant company {resolved_company}",
+                           user_id=user.id)
+    other_dir_links = db.query(PersonDirectoryLink.tenant_id).filter(
+        PersonDirectoryLink.person_id == user.id,
+        PersonDirectoryLink.tenant_id != tid,
+    ).first()
+    other_dir_accounts = db.query(DirectoryAccount.tenant_id).filter(
+        DirectoryAccount.user_id == user.id,
+        DirectoryAccount.tenant_id != tid,
+    ).first()
+    if other_dir_links is not None or other_dir_accounts is not None:
+        raise SsoError(MSG_TENANT_AFFINITY_LINK,
+                       f"user {user.id} email auto-link refused: associated with another Microsoft tenant",
+                       user_id=user.id)
+
+
 def resolve_sign_in(db: Session, config: SsoConfig, claims: dict) -> Completed:
     """Find, link or create the account for a checked sign-in. Flushes; the caller commits."""
     tid, oid = check_claims(config, claims)
@@ -652,6 +697,7 @@ def resolve_sign_in(db: Session, config: SsoConfig, claims: dict) -> Completed:
             raise SsoError(MSG_GUEST, f"guest of the tenant (acct {claims.get('acct')!r}, idp {claims.get('idp')!r})")
         if not user.is_active:
             raise SsoError(MSG_DEACTIVATED, f"person {user.id} deactivated")
+        _check_email_link_tenant_affinity(db, config, user, tid)
         user.account = SignInAccount(role=constants.DEFAULT_NEW_ROLE, password_hash=None, entra_tenant_id=tid,
                                      entra_object_id=oid)
         audit.record(db, user.email, "create", "user", user.id,
@@ -670,6 +716,7 @@ def resolve_sign_in(db: Session, config: SsoConfig, claims: dict) -> Completed:
             raise SsoError(MSG_ADMIN_LINK, f"user {user.id} is an admin; automatic linking refused")
         if not user.is_active:
             raise SsoError(MSG_DEACTIVATED, f"user {user.id} deactivated")
+        _check_email_link_tenant_affinity(db, config, user, tid)
         user.entra_tenant_id, user.entra_object_id = tid, oid
         audit.record(db, user.email, "entra_link", "user", user.id,
                      "Connected a Microsoft account on first Microsoft sign-in (matched by email address)")
