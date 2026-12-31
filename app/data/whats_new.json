@@ -1,5 +1,29 @@
 [
   {
+    "version": "4.21.1",
+    "date": "2026-12-31",
+    "summary": "Refreshed public release notes and documentation so every Core release reads clearly and includes all changes since the previous public release.",
+    "admin": [
+      "No setup or permission changes are required when upgrading from 4.21.0."
+    ],
+    "changed": [
+      "Rewrote the public Assizio Core changelog in plain, readable language and updated the public README to highlight recent Core capabilities.",
+      "Updated public release notes to roll up every unreleased Core version since the previous published release."
+    ],
+    "fixed": [],
+    "core": {
+      "summary": "Refreshed public release notes and documentation so every Core release reads clearly and includes all changes since the previous public release.",
+      "admin": [
+        "No setup or permission changes are required when upgrading Assizio Core from 4.21.0."
+      ],
+      "changed": [
+        "Rewrote the public changelog in plain, readable language and updated the public README to highlight recent Core capabilities.",
+        "Updated public release notes to include every unreleased Core version since the previous published release."
+      ],
+      "fixed": []
+    }
+  },
+  {
     "version": "4.21.0",
     "date": "2026-12-31",
     "summary": "Guided Setup Mode now walks administrators through seven skippable onboarding stages with selective Day-1 finding handling, a live notification preview before go-live, and a First-Discovery Report tracking progress from onboarding.",

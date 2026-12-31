@@ -41,7 +41,7 @@ Assizio puts those records in one place, on your own server:
 - **Self-hosted and private.** Assizio runs under Docker Compose with a read-only container filesystem and includes no in-app usage telemetry.
 
 > [!NOTE]
-> **Assizio Core 4.21.0** is free and open source under Apache 2.0. You build it locally from source with Docker Compose; a signed public Core Docker image is planned for a later release. The commercial modules, Assizio Intelligence and Assizio Identity, are delivered separately. For availability and pricing, email `licensing@assizio.com`.
+> **Assizio Core 4.21.1** is free and open source under Apache 2.0. You build it locally from source with Docker Compose; a signed public Core Docker image is planned for a later release. The commercial modules, Assizio Intelligence and Assizio Identity, are delivered separately. For availability and pricing, email `licensing@assizio.com`.
 
 ## How Assizio works
 
@@ -117,19 +117,20 @@ Assizio Core is a complete, production-ready register of IT assets, applications
 
 | Area | Included free in Assizio Core |
 | --- | --- |
-| Register | Hardware, software, cloud services, suppliers, contracts, renewals, locations, people and teams, with custom categories, custom fields, classification levels and basic tag management. |
-| Asset lifecycle | Owner confirmations (*My items*), laptop check-outs and loan agreements, asset moves and delivery receipts, repair tracking, and WEEE disposal batches with evidence. |
-| Governance and compliance | ISO/IEC 27002:2022 control mapping and printable Annex A 5.9 asset register, tamper-evident hash-chained audit log, basic Access Reviews, and built-in GDPR person data export and erasure. |
-| Sign-in and access control | Local passwords with authenticator-app TOTP MFA and recovery codes, Microsoft Entra ID SSO, and Viewer, Editor, Admin and Staff (*My items*) roles. |
-| Connectors and automation | Microsoft Entra ID people import, Microsoft Intune managed devices, basic Microsoft 365 licences, CSV import and export, REST API v1, saved views, global search (`Ctrl+K`), email notifications and service desk hand-off. |
-| Hardened operations | PostgreSQL `JSONB` with GIN indexes, read-only container root filesystems, hash-verified Python dependency locks and automated database migrations. |
+| Register & discovery | Hardware, software, cloud services, suppliers, contracts, renewals, locations, people and teams, with custom categories, custom fields, classification levels, Personal Views, and basic tag management. |
+| Guided onboarding & reconciliation | Seven-stage Guided Setup Mode, Go-Live notification preview, First-Discovery Report with baseline snapshots, Reconciliation workspace with Do Not Merge protection, and a duplicate-free CSV import wizard supporting up to 100,000 rows. |
+| Asset lifecycle | **My items** Action Hub, owner confirmations, laptop check-outs and loan agreements, in-transit asset moves and recovery, repair tracking, and WEEE disposal batches with evidence. |
+| Governance & compliance | Unified Governance Inbox (with Compact triage and Three-Valued Evidence States), pre-installation Software Catalogue decisions, ISO/IEC 27002:2022 control mapping and printable Annex A 5.9 register, tamper-evident hash-chained audit log, basic Access Reviews, and built-in GDPR personal data export and erasure. |
+| Sign-in & access control | Local passwords with authenticator-app TOTP MFA and recovery codes, single or multi-tenant Microsoft Entra ID SSO, and Viewer, Editor, Admin and Staff (*My items*) roles. |
+| Connectors & automation | Microsoft Entra ID people import, Microsoft Intune managed devices, basic Microsoft 365 licences, CSV import and export, REST API v1, global search (`Ctrl+K`), email notifications and service desk hand-off. |
+| Hardened operations | Fast PostgreSQL 18 search and filtering, read-only container root filesystems, hash-verified dependency locks, zero telemetry, and automatic upgrades. |
 
 ## Try it in a few minutes
 
 You'll need Linux with Docker Engine 28.0.0 or later and the Docker Compose plugin.
 
 ```bash
-git clone --branch v4.21.0 https://github.com/assizio/assizio.git
+git clone --branch v4.21.1 https://github.com/assizio/assizio.git
 cd assizio
 ./install.sh --admin-email admin@example.org --plain-http --demo
 ```
@@ -144,7 +145,7 @@ Assizio Core opens with the fictional [Harbourside demo](docs/HARBOURSIDE.md) co
 ### Use it for real
 
 ```bash
-git clone --branch v4.21.0 https://github.com/assizio/assizio.git
+git clone --branch v4.21.1 https://github.com/assizio/assizio.git
 cd assizio
 ./install.sh --admin-email you@yourcompany.com
 ```
@@ -165,11 +166,11 @@ The [Deployment Guide](docs/DEPLOY.md) covers proxy headers, backups and bringin
 ```bash
 cd assizio
 git fetch --tags origin
-git checkout v4.21.0   # use the release you want
+git checkout v4.21.1   # use the release you want
 docker compose up -d --build --wait
 ```
 
-Your data and `.env` stay as they are, and database migrations run on startup. Every version is listed under [Releases](https://github.com/Assizio/Assizio/releases).
+Your data and `.env` stay as they are, and updates apply automatically on startup. Every version is listed under [Releases](https://github.com/Assizio/Assizio/releases).
 
 ## Core vs Intelligence vs Identity
 
@@ -177,17 +178,19 @@ Core is free forever under Apache 2.0. Assizio Intelligence and Assizio Identity
 
 | Capability | Core (Apache 2.0) | Intelligence (Paid) | Identity (Paid) |
 | --- | :---: | :---: | :---: |
-| Hardware, software, cloud, suppliers, contracts, locations, people & custom fields | ✓ | ✓ | ✓ |
-| Password + TOTP MFA (authenticator app & recovery codes) and Microsoft Entra ID SSO | ✓ | ✓ | ✓ |
+| Hardware, software, cloud, suppliers, contracts, locations, people, custom fields & Personal Views | ✓ | ✓ | ✓ |
+| Guided Setup Mode, First-Discovery Report, Reconciliation workspace & 100k-row CSV import wizard | ✓ | ✓ | ✓ |
+| Unified Governance Inbox, Software Catalogue decisions & My items Action Hub | ✓ | ✓ | ✓ |
+| Password + TOTP MFA (authenticator app & recovery codes) and Microsoft Entra ID SSO (multi-tenant) | ✓ | ✓ | ✓ |
 | Viewer, Editor, Admin, and Staff (*My items*) roles | ✓ | ✓ | ✓ |
-| Owner confirmations, check-outs, moves, repairs & WEEE disposals | ✓ | ✓ | ✓ |
+| Owner confirmations, check-outs, moves & recovery, repairs & WEEE disposals | ✓ | ✓ | ✓ |
 | ISO/IEC 27002:2022 control mapping, printable Annex A 5.9 register, GDPR export/erasure, CSV & REST API v1 | ✓ | ✓ | ✓ |
 | Tamper-evident hash-chained audit log, basic Access Reviews & basic tag management | ✓ | ✓ | ✓ |
 | Entra ID people import, Microsoft Intune & basic M365 licences | ✓ | ✓ | ✓ |
 | Defender, Tenable, vCenter, ConfigMgr, Azure, Snow, Freshservice & On-Site Collector | | ✓ | |
 | Business services, interactive Explorer blast-radius map, observed connections & software sources | | ✓ | |
 | Inventory differences matrix, ISO 27001 audit pack, coverage & staleness alerts, report builder & trends | | ✓ | |
-| Multiple Microsoft 365 tenants & connectors, custom roles, tag-based access restrictions, service accounts & AI/MCP Hub | | ✓ | |
+| Custom roles, tag-based access restrictions, service accounts & AI/MCP Hub | | ✓ | |
 | Entra ID directory, enterprise apps, service accounts & AI agent governance workspace | | | ✓ |
 | Exchange Online mailbox delegation, SharePoint sites & Leavers report | | | ✓ |
 | Per-person access blast-radius view, dormant admin, risky app & guest privilege checks | | | ✓ |

@@ -28,7 +28,7 @@ This policy covers Assizio Core, its Compose bundle (`compose.yaml`, `install.sh
 An Assizio instance serves **one organisation** (and can connect multiple Microsoft 365 tenants and multiple connectors per kind under that organisation).
 
 - **Hard isolation between separate organisations or MSP customers:** deploy separate Assizio instances with separate databases (the hosted fleet uses one dedicated instance per organisation).
-- **Scoped access for internal IT teams within one organisation:** use Tag-Based Access Restrictions (enforced at the ORM query layer) together with built-in or custom roles.
+- **Scoped access for internal IT teams within one organisation:** use Tag-Based Access Restrictions (enforced at the data query layer) together with built-in or custom roles.
 - **Multi-company mode is retired (since v4.7.0):** creating a second `Company` row is disabled. Do not treat multiple `Company` rows inside one shared database as a tenant security boundary.
 
 For anything that is not a security problem, open an issue. Licensing questions go to `licensing@assizio.com`.
