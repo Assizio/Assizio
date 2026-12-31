@@ -527,8 +527,23 @@ def _apply(db: Session, run: Run, company_id: int, rule_keys: list[str], found: 
         evidence = _evidence(run, c)
         policy = getattr(every.get(c.rule_key), "auto_close_policy", "safe_when_complete")
         if row is None or row.status == "auto_resolved":
-            db.add(_new_row(company_id, c, evidence, now, auto_close_policy=policy))
+            new_row = _new_row(company_id, c, evidence, now, auto_close_policy=policy)
+            db.add(new_row)
+            db.flush()
             result.created += 1
+            from app.platform.services import webhook_events
+
+            ev_data = {
+                "suggestion_id": new_row.id,
+                "rule_key": new_row.rule_key,
+                "severity": new_row.severity,
+                "title": new_row.title,
+                "entity_type": new_row.entity_type,
+                "entity_id": new_row.entity_id,
+            }
+            webhook_events.emit(db, company_id, "finding.opened", ev_data)
+            if new_row.rule_key.startswith("coverage_policy"):
+                webhook_events.emit(db, company_id, "coverage.gap_opened", ev_data)
         elif row.status == "pending":
             _refresh(row, c, evidence, now)
             result.updated += 1
@@ -731,6 +746,19 @@ def _apply(db: Session, run: Run, company_id: int, rule_keys: list[str], found: 
                 row.investigating = False
                 operational_cases.record(db, row, EVALUATOR, now, "auto_resolve",
                                          "The rule no longer found this exception during evaluation.")
+            from app.platform.services import webhook_events
+
+            webhook_events.emit(
+                db,
+                company_id,
+                "finding.resolved",
+                {
+                    "suggestion_id": row.id,
+                    "rule_key": row.rule_key,
+                    "severity": row.severity,
+                    "resolution": "auto_resolved",
+                },
+            )
             result.auto_resolved += 1
         elif row.status in ("dismissed", "accepted") and not (row.evidence_json or {}).get("cleared_at"):
             row.evidence_json = {**(row.evidence_json or {}), "cleared_at": today.isoformat()}

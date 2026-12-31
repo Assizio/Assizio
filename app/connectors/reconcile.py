@@ -719,29 +719,42 @@ def _enqueue_connector_reconciliation(
             db.flush()
         return
 
-    db.add(
-        ReconciliationQueueItem(
-            company_id=company_id,
-            source_kind=kind[:30],
-            integration_id=integration.id,
-            status="open",
-            reason=q_reason[:40],
-            incoming_label=(dev.hostname or dev.serial_number or dev.external_id or created_asset.asset_tag)[:300],
-            incoming_payload={
-                "source": kind,
-                "external_id": dev.external_id,
-                "hostname": dev.hostname,
-                "serial_number": dev.serial_number,
-                "entra_device_id": dev.entra_device_id,
-                "bios_uuid": dev.bios_uuid,
-                "cloud_instance_id": dev.cloud_instance_id,
-                "edr_agent_id": dev.edr_agent_id,
-                "detail": reason,
-            },
-            candidate_asset_ids=sorted(set(cand_ids)),
-            match_key=match_key[:60],
-            match_value=match_value,
-        )
+    item = ReconciliationQueueItem(
+        company_id=company_id,
+        source_kind=kind[:30],
+        integration_id=integration.id,
+        status="open",
+        reason=q_reason[:40],
+        incoming_label=(dev.hostname or dev.serial_number or dev.external_id or created_asset.asset_tag)[:300],
+        incoming_payload={
+            "source": kind,
+            "external_id": dev.external_id,
+            "hostname": dev.hostname,
+            "serial_number": dev.serial_number,
+            "entra_device_id": dev.entra_device_id,
+            "bios_uuid": dev.bios_uuid,
+            "cloud_instance_id": dev.cloud_instance_id,
+            "edr_agent_id": dev.edr_agent_id,
+            "detail": reason,
+        },
+        candidate_asset_ids=sorted(set(cand_ids)),
+        match_key=match_key[:60],
+        match_value=match_value,
+    )
+    db.add(item)
+    db.flush()
+    from app.platform.services import webhook_events
+
+    webhook_events.emit(
+        db,
+        company_id,
+        "reconciliation.dispute_opened",
+        {
+            "queue_item_id": item.id,
+            "source_kind": item.source_kind,
+            "reason": item.reason,
+            "candidate_asset_ids": list(item.candidate_asset_ids or []),
+        },
     )
     db.flush()
 

@@ -26,7 +26,7 @@ from app import constants
 from app.models import Asset, User
 from app.register.services import assets as asset_service, register_conflicts
 from app.register.services import asset_api_fields, custom_fields, lifecycle
-from app.platform.services import audit, companies
+from app.platform.services import audit, companies, webhook_events
 from app.collaboration.services import checkouts
 from app.connectors.services import sightings
 from app.register.services.categories import registry
@@ -144,6 +144,12 @@ def create_asset(request: Request, db: Session = Depends(get_db), user=Depends(a
     db.flush()
     audit.record(db, api_actor(request), "create", "asset", asset.id, f"Created {asset.asset_tag} ({asset.name})",
                  changes=audit.diff({}, asset_service.asset_snapshot(asset)))
+    webhook_events.emit(
+        db,
+        asset.company_id,
+        "asset.created",
+        {"asset_id": asset.id, "asset_tag": asset.asset_tag, "name": asset.name, "category": asset.category},
+    )
     db.commit()
     return JSONResponse(_detail(db, asset, user), status_code=201, headers={
         "Location": f"/api/v1/assets/{asset.id}", "ETag": register_conflicts.asset_etag(asset)})
@@ -185,6 +191,12 @@ def update_asset(asset_id: int, request: Request, db: Session = Depends(get_db),
     if changes:
         audit.record(db, api_actor(request), "update", "asset", asset.id, f"Updated {asset.asset_tag}",
                      changes=changes)
+        webhook_events.emit(
+            db,
+            asset.company_id,
+            "asset.updated",
+            {"asset_id": asset.id, "asset_tag": asset.asset_tag, "changed_fields": sorted(changes.keys())},
+        )
     db.commit()
     return JSONResponse(_detail(db, asset, user), headers={"ETag": register_conflicts.asset_etag(asset)})
 

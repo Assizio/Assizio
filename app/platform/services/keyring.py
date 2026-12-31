@@ -182,6 +182,12 @@ def inventory(db: Session) -> Inventory:
         if account.mfa_secret:
             out.locations.append((Location("users", "mfa_secret", str(account.person_id)), account,
                                   account.mfa_secret))
+    from app.platform import extensions
+
+    extra_fn = extensions.load().capability("keyring.extra_locations")
+    if callable(extra_fn):
+        for loc, row, token in extra_fn(db):
+            out.locations.append((loc, row, token))
     return out
 
 
@@ -253,6 +259,13 @@ def describe(db: Session, where: Location, row: object) -> Forgotten:
         return Forgotten(label, f"the authenticator app of {who}",
                          "they set up a new app at their next sign-in, or an admin resets it under Settings, "
                          "People and sign-in, Register users")
+    from app.platform import extensions
+
+    desc_fn = extensions.load().capability("keyring.describe_location")
+    if callable(desc_fn):
+        found = desc_fn(db, where, row)
+        if found is not None:
+            return found
     return Forgotten(label, f"the stored secret {label}", "enter it again")
 
 
@@ -288,6 +301,12 @@ def _forget(db: Session, encryption_key: str, where: Location, row: object) -> N
         user = db.get(User, int(where.row_key))
         if user is not None:
             local_mfa.remove(db, user, "cli", "no key could read the authenticator secret (rotate-encryption-key)")
+    else:
+        from app.platform import extensions
+
+        forget_fn = extensions.load().capability("keyring.forget_location")
+        if callable(forget_fn):
+            forget_fn(db, encryption_key, where, row, what)
 
 
 def rotate(db: Session, encryption_key: str, forget_unreadable: bool = False) -> RotationResult:

@@ -41,7 +41,7 @@ Assizio puts those records in one place, on your own server:
 - **Self-hosted and private.** Assizio runs under Docker Compose with a read-only container filesystem and includes no in-app usage telemetry.
 
 > [!NOTE]
-> **Assizio Core 4.22.0** is free and open source under Apache 2.0. You build it locally from source with Docker Compose; a signed public Core Docker image is planned for a later release. The commercial modules, Assizio Intelligence and Assizio Identity, are delivered separately. For availability and pricing, email `licensing@assizio.com`.
+> **Assizio Core 4.23.0** is free and open source under Apache 2.0. You build it locally from source with Docker Compose; a signed public Core Docker image is planned for a later release. The commercial modules, Assizio Intelligence and Assizio Identity, are delivered separately. For availability and pricing, email `licensing@assizio.com`.
 
 ## How Assizio works
 
@@ -130,7 +130,7 @@ Assizio Core is a complete, production-ready register of IT assets, applications
 You'll need Linux with Docker Engine 28.0.0 or later and the Docker Compose plugin.
 
 ```bash
-git clone --branch v4.22.0 https://github.com/assizio/assizio.git
+git clone --branch v4.23.0 https://github.com/assizio/assizio.git
 cd assizio
 ./install.sh --admin-email admin@example.org --plain-http --demo
 ```
@@ -145,7 +145,7 @@ Assizio Core opens with the fictional [Harbourside demo](docs/HARBOURSIDE.md) co
 ### Use it for real
 
 ```bash
-git clone --branch v4.22.0 https://github.com/assizio/assizio.git
+git clone --branch v4.23.0 https://github.com/assizio/assizio.git
 cd assizio
 ./install.sh --admin-email you@yourcompany.com
 ```
@@ -166,7 +166,7 @@ The [Deployment Guide](docs/DEPLOY.md) covers proxy headers, backups and bringin
 ```bash
 cd assizio
 git fetch --tags origin
-git checkout v4.22.0   # use the release you want
+git checkout v4.23.0   # use the release you want
 docker compose up -d --build --wait
 ```
 

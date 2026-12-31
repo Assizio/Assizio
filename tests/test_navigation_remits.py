@@ -40,7 +40,7 @@ TASKS = {
     },
     "account": {"configuration": {"/account"}},
     "People and access": {
-        "configuration": {"/admin/sign-in", "/admin/ai"},
+        "configuration": {"/admin/sign-in", "/admin/ai", "/admin/webhooks"},
         "record-list": {"/admin/users", "/admin/users/end-users", "/admin/tokens",
                         "/admin/service-accounts"},
         "policy": {"/admin/roles"},

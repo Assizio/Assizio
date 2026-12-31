@@ -5788,6 +5788,32 @@ tr:hover .ctx-trigger, tr:focus-within .ctx-trigger, .sugg-row:hover .ctx-trigge
 }
 /* ==== end Wave 22 ==== */
 
+/* ==== Wave 23 (v4.23.0): Outbound Webhooks Admin & Delivery Log (DDR-047) ==== */
+.webhook-card-title { margin: 0 0 var(--s3); font-size: var(--t-md); }
+.webhook-event-fieldset { border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--s3); margin: 0; }
+.webhook-event-fieldset legend { font-weight: 600; font-size: var(--t-sm); padding: 0 var(--s1); }
+.webhook-event-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--s3); }
+.webhook-event-group { display: grid; gap: var(--s1); align-content: start; }
+.webhook-event-group__title { font-size: var(--t-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); }
+.webhook-check { display: flex; align-items: center; gap: var(--s2); font-size: var(--t-sm); font-weight: 400; }
+.webhook-code-inline { font-size: var(--t-xs); background: var(--surface-2); padding: 1px 6px; border-radius: var(--r-sm); }
+.webhook-ev-pills { display: flex; flex-wrap: wrap; gap: var(--s1); align-items: center; }
+.webhook-secret-banner { border-left: 4px solid var(--ok); background: var(--ok-bg); margin-bottom: var(--s4); }
+.webhook-secret-code { margin: var(--s2) 0 0; padding: var(--s2) var(--s3); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); overflow-x: auto; font-size: var(--t-sm); }
+.webhook-rail-card { display: grid; gap: var(--s3); }
+.webhook-kv { display: grid; gap: var(--s2); margin: 0; font-size: var(--t-sm); }
+.webhook-kv > div { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s2); border-bottom: 1px solid var(--line); padding-bottom: var(--s1); }
+.webhook-kv dt { color: var(--ink-2); }
+.webhook-kv dd { margin: 0; font-weight: 600; text-align: right; }
+.webhook-rail-actions { display: grid; gap: var(--s2); }
+.webhook-btn-full { width: 100%; justify-content: center; text-align: center; }
+.webhook-disclosure { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); padding: var(--s1) var(--s2); font-size: var(--t-xs); }
+.webhook-disclosure summary { cursor: pointer; font-weight: 600; color: var(--ink); }
+.webhook-inspect-body { margin-top: var(--s2); display: grid; gap: var(--s2); }
+.webhook-pre { margin: 0; padding: var(--s2); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); overflow-x: auto; max-width: 520px; font-size: var(--t-xs); white-space: pre-wrap; word-break: break-word; }
+.webhook-error-line { margin: 0; color: var(--crit); }
+/* ==== end Wave 23 ==== */
+
 
 
 

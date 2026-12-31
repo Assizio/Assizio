@@ -486,16 +486,24 @@ def check_base_url(url: str, allow_http: bool = False) -> str:
     return url.strip().rstrip("/")
 
 
+_NAT64_WELL_KNOWN = ipaddress.IPv6Network("64:ff9b::/96")
+_NAT64_LOCAL = ipaddress.IPv6Network("64:ff9b:1::/48")
+_IPV4_COMPAT = ipaddress.IPv6Network("::/96")
+
+
 def address_problem(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     """True for an address a connector must never reach: loopback, link-local (cloud metadata at
-    169.254.169.254), unspecified or multicast, also when written as an IPv4-mapped IPv6 address.
-    Private ranges are allowed outside hosted mode: on-premises servers live in them.
+    169.254.169.254), unspecified or multicast, also when written as an IPv4-mapped, IPv4-compatible,
+    or NAT64 IPv6 address. Private ranges are allowed outside hosted mode: on-premises servers live in them.
 
     2.50.0 (#111): in hosted mode every address that is not globally routable is refused as well (private, shared
     100.64.0.0/10, reserved, documentation and the rest), so an admin cannot point a connector at our own network.
     On-site systems reach a hosted register through the on-site collector instead."""
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        ip = ip.ipv4_mapped  # ::ffff:127.0.0.1 is a loopback address wearing IPv6 clothing
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped  # ::ffff:127.0.0.1 is a loopback address wearing IPv6 clothing
+        elif ip in _NAT64_WELL_KNOWN or ip in _NAT64_LOCAL or ip in _IPV4_COMPAT:
+            return True
     if hosting.hosted() and not ip.is_global:
         return True
     return ip.is_link_local or ip.is_loopback or ip.is_unspecified or ip.is_multicast

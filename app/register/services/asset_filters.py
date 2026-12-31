@@ -81,7 +81,7 @@ DATE_FIELDS: dict[str, object] = {
 DATE_PARAMS = filter_ops.date_param_names(DATE_FIELDS)
 NEW_PARAMS = (sightings.SEEN_ANY_PARAM, sightings.EXPECTED_PARAM, *NOT_PARAMS, *CONTAINS_PARAMS, *DATE_PARAMS)
 # Parameters the API takes besides the filter (anything else is refused there, design call 17).
-API_PAGING_PARAMS = ("page", "limit")
+API_PAGING_PARAMS = ("page", "limit", "cursor")
 
 # The AssetFilter attribute behind each repeatable parameter ("filter" is held as ``named``).
 _ATTR = {"category": "category", "subtype": "subtype", "stage": "stage", "owner": "owner",
@@ -392,8 +392,8 @@ def apply(query: Query, flt: AssetFilter, db: Session, today: date | None = None
 
 
 def asset_query(db: Session, flt: AssetFilter, today: date | None = None) -> Query:
-    """Every asset matching ``flt``, ordered by tag: what the list, the export and the API start from."""
-    return apply(db.query(Asset), flt, db, today).order_by(Asset.asset_tag.asc())
+    """Every asset matching ``flt``, ordered by tag then id: what the list, the export and the API start from."""
+    return apply(db.query(Asset), flt, db, today).order_by(Asset.asset_tag.asc(), Asset.id.asc())
 
 
 def from_mapping(db: Session, values: Mapping[str, object], strict: bool = False) -> AssetFilter:

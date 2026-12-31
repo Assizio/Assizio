@@ -1,5 +1,31 @@
 [
   {
+    "version": "4.23.0",
+    "date": "2026-12-31",
+    "summary": "Expanded REST API v1 with signed cursor pagination, People, Governance Inbox, and Non-Human Identity endpoints, plus HMAC-signed outbound webhooks for Assizio Intelligence.",
+    "admin": [
+      "Built-in Admins on Assizio Intelligence can configure HTTPS outbound webhooks under Settings -> People and access -> Outbound webhooks with one-time signing secrets, test deliveries, automatic retries, and a 30-day delivery log.",
+      "Integrations can now switch from page numbers to signed cursor pagination for reliable large-scale syncing across assets, contracts, people, suggestions, and identities."
+    ],
+    "changed": [
+      "Added signed cursor pagination across API list endpoints with deterministic ordering across undated contracts and strict caller-scope verification.",
+      "Added read endpoints for People, Governance Inbox findings, and Non-Human Identities with full role, tag-limit, and privacy redaction enforcement.",
+      "Added outbound HTTPS webhooks supporting nine register, governance, coverage, offboarding, and reconciliation events with HMAC-SHA256 signatures and private-network protection."
+    ],
+    "fixed": [],
+    "core": {
+      "summary": "Expanded the REST API with signed cursor pagination plus new People and Governance Inbox endpoints.",
+      "admin": [
+        "No setup or permission changes are required when upgrading Assizio Core from 4.22.0."
+      ],
+      "changed": [
+        "Added signed cursor pagination for large lists of assets, contracts, people, and Governance Inbox findings.",
+        "Added read endpoints for people and Governance Inbox findings that respect role permissions and tag limits."
+      ],
+      "fixed": []
+    }
+  },
+  {
     "version": "4.22.0",
     "date": "2026-12-31",
     "summary": "Tracked offboarding cases now guide departures end to end with Services-at-Risk warnings, My items handover confirmations, automatic sync verification, and dated audit Evidence Packs.",

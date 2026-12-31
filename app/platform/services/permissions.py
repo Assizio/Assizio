@@ -113,6 +113,7 @@ _RULES: list[tuple[frozenset[str] | None, str, tuple]] = [
     (frozenset({"POST"}), r"/admin/people-import/entra/run", _action("run_connectors")),
     (None, r"/admin/email-alerts(/.*)?", _action("manage_alerts")),
     (None, r"/admin/field-priorities(/.*)?", BUILT_IN),
+    (None, r"/admin/webhooks(/.*)?", BUILT_IN),
     (None, r"/admin/tags(/.*)?", _action("manage_tags")),
     # Wave 6 (#632) + Wave 16: Coverage policy deletion & migration notice stay built-in only; creating/editing policies, running notifications & managing exceptions need assets:edit.
     (None, r"/reports/coverage-policies/\{policy_id\}/delete", BUILT_IN),
@@ -131,6 +132,9 @@ _RULES: list[tuple[frozenset[str] | None, str, tuple]] = [
     # page, the API route and the assistant tool also ask for view on People (services/identity.can_view).
     (frozenset(READ_METHODS), r"/people/\{person_id\}/access", _area("apps", "view")),
     (frozenset(READ_METHODS), r"/api/v1/people/\{person_id\}/access", _area("apps", "view")),
+    (frozenset(READ_METHODS), r"/api/v1/people(/\{person_id\})?", _area("people", "view")),
+    (frozenset(READ_METHODS), r"/api/v1/suggestions(/\{suggestion_id\})?", _area("assets", "view")),
+    (frozenset(READ_METHODS), r"/api/v1/identities(/\{identity_id\})?", _area("apps", "view")),
     # Areas.
     (None, r"/(assets|discovered)(/.*)?", _area("assets")),
     (None, r"/import/assets(/.*)?", _area("assets", "edit")),

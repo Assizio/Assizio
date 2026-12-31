@@ -8,9 +8,15 @@ response as scoped to the caller. Never combine results from different identitie
 
 | Route | Use | Credential | Permission needed |
 | --- | --- | --- | --- |
-| `GET /assets` | List assets | Session or token | `read` |
+| `GET /assets` | List assets (page or cursor) | Session or token | `read` |
 | `GET /assets/{asset_id}` | One asset, with its `ETag` | Session or token | `read` |
-| `GET /contracts` | List open contracts and renewals | Session or token | `read` |
+| `GET /contracts` | List open contracts and renewals (page or cursor) | Session or token | `read` |
+| `GET /people` | List people (page or cursor) | Session or token | `read` |
+| `GET /people/{person_id}` | One person | Session or token | `read` |
+| `GET /suggestions` | List Governance Inbox findings (page or cursor) | Session or token | `read` |
+| `GET /suggestions/{suggestion_id}` | One Governance Inbox finding | Session or token | `read` |
+| `GET /identities` | List Non-Human Identities (Assizio Identity; page or cursor) | Session or token | `read` |
+| `GET /identities/{identity_id}` | One Non-Human Identity with credentials & permissions (Assizio Identity) | Session or token | `read` |
 | `GET /summary` | The counts Home shows | Session or token | `read` |
 | `GET /people/{person_id}/access` | What one person's accounts can reach | Session or token | `read` |
 | `GET /software` | Software catalogue products | Session or personal token | `read` |
@@ -35,8 +41,9 @@ Reads:
   service account all return 401, even with a valid session cookie.
 - The token must hold the `read` permission. A token made only to make changes returns 403 on reads.
 - Staff accounts return 403. Viewer, Editor and Admin may read. A custom role needs the area of the route:
-  Assets for assets, summary and software, Contracts for contracts, and both Apps and agents and People and teams
-  for account access. A service account is a Viewer or an Editor and has no tag limit.
+  Assets for assets, summary, suggestions and software, Contracts for contracts, People and teams for `/people`,
+  Apps and agents (and Editor/Admin or custom `apps:view`) for `/identities`, and both Apps and agents and
+  People and teams for account access. A service account is a Viewer or an Editor and has no tag limit.
 - A token keeps to its owner's tag limit and role, read at each call. An asset outside the limit answers 404.
 
 Changes:
@@ -59,7 +66,7 @@ Changes:
   company reads no assets: its lists are empty, its totals are zero and an asset's id returns 404, also in a register with one company
   (#1008). It returns 403 on `POST /assets` once the register has two companies. An Owner allocates it to a company.
 
-## Lists
+## Lists and Cursor Pagination
 
 Send `GET /assets?page=1&limit=2` or `GET /contracts?page=1&limit=2`. The defaults are page 1 and
 100 items. The server raises smaller values to 1 and caps the limit at 500. Use the returned values.
@@ -72,6 +79,22 @@ For example, a projection of a first page with three matches looks like this.
 The HTTP response includes `X-Next-Page: 2`. Repeat the same filters, including repeated keys,
 with that page number. Stop when the header is absent. Direct callers can check `page * limit < total`.
 An empty page has `items: []` and retains the filtered total, even beyond the last page.
+
+### Cursor pagination (Wave 23, `v4.23.0`)
+
+`/assets`, `/contracts`, `/people`, `/suggestions`, and `/identities` also support opaque HMAC-SHA256-signed
+keyset cursor pagination. Start with `?cursor=&limit=100` (do not combine `page` and `cursor` — combining them
+returns `400`).
+
+```json
+{"items":[{"id":17},{"id":42}],"limit":2,"next_cursor":"eyJ...","has_more":true}
+```
+
+Pass the returned `next_cursor` (also echoed in the `X-Next-Cursor` header) with the **exact same filter
+parameters** to continue. Cursors bind the endpoint, sort specification, filter fingerprint, and caller scope
+(user, company, and tag limit) under an HMAC-SHA256 signature; tampered, cross-endpoint, cross-caller, or
+filter-mismatched cursors return `400`. Nullable sort keys (such as contract `end_date ASC NULLS LAST`)
+paginate deterministically without skipping or duplicating rows.
 These are live reads. Changes between requests can move records across page boundaries.
 
 Assets sort by unique asset tag ascending. Contracts sort by end date ascending (undated last),
@@ -116,6 +139,26 @@ holds. It changes nothing in Microsoft 365.
 - `state` is `known`, `partial` or `not_collected`. An empty section means none only when its state is `known`.
   A section is cut at 200 rows and then has `truncated: true`.
 - The assistant tools `person_access` and `get_person_access` answer for the same readers.
+
+## Outbound Webhooks (Assizio Intelligence, `v4.23.0`)
+
+Built-in Admins configure outbound HTTPS webhook subscriptions under **Settings → People and access → Outbound webhooks** (`/admin/webhooks`).
+
+### Subscribed event types
+- `asset.created`, `asset.updated`, `asset.merged`
+- `finding.opened`, `finding.resolved`, `coverage.gap_opened`
+- `offboarding.started`, `offboarding.completed`
+- `reconciliation.dispute_opened`
+- `webhook.test` (sent by the **Send test event** button)
+
+### Delivery headers & HMAC-SHA256 verification
+Every POST carries:
+- `X-Assizio-Event`: event type string
+- `X-Assizio-Delivery`: unique event ID (`evt_...`)
+- `X-Assizio-Timestamp`: Unix epoch seconds string
+- `X-Assizio-Signature-256`: `sha256=<hex>` computed as `HMAC_SHA256(signing_secret, f"{timestamp}.{raw_body}")`
+
+Verify signatures using a constant-time comparison against the raw request bytes and reject stale timestamps (e.g. older than 5 minutes). Endpoints must use `https://` on publicly routable hosts; private/loopback/metadata IPs and HTTP 3xx redirects are refused. Failed deliveries retry with exponential backoff up to 5 attempts and delivery logs are pruned after 30 days.
 
 ## Making changes
 

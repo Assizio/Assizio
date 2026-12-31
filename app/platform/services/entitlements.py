@@ -72,6 +72,7 @@ COMMERCIAL_PATHS: dict[str, tuple[str, ...]] = {
     "/admin/service-accounts": (INTELLIGENCE,),
     "/admin/software-sources": (INTELLIGENCE,),
     "/admin/tags/rules": (INTELLIGENCE,),
+    "/admin/webhooks": (INTELLIGENCE,),
     "/ai/changes": (INTELLIGENCE,),
     "/api/explorer": (INTELLIGENCE,),
     "/directory": (IDENTITY,),

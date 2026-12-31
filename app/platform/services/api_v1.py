@@ -14,6 +14,13 @@ class Page(TypedDict, Generic[T]):
     total: int
 
 
+class CursorPage(TypedDict, Generic[T]):
+    items: list[T]
+    limit: int
+    next_cursor: str | None
+    has_more: bool
+
+
 class Error(TypedDict):
     # HTTP errors use text. FastAPI validation errors retain their location and type.
     detail: str | list[dict]
@@ -28,3 +35,17 @@ def page_response(response: Response | None, items: list[T], *, page: int, limit
     if response is not None and page * limit < total:
         response.headers["X-Next-Page"] = str(page + 1)
     return {"items": items, "page": page, "limit": limit, "total": total}
+
+
+def cursor_page_response(
+    response: Response | None,
+    items: list[T],
+    *,
+    limit: int,
+    next_cursor: str | None,
+    has_more: bool,
+) -> CursorPage[T]:
+    """Keyset cursor response matching ``Page`` conventions with ``X-Next-Cursor`` header."""
+    if response is not None and next_cursor:
+        response.headers["X-Next-Cursor"] = next_cursor
+    return {"items": items, "limit": limit, "next_cursor": next_cursor, "has_more": has_more}

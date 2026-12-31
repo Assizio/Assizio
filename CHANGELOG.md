@@ -2,6 +2,21 @@
 
 All notable changes to **Assizio Core** are listed below, newest first. Upgrading is automatic — back up your database, check out the release tag, and rebuild with Docker Compose.
 
+## 4.23.0 (31 December 2026)
+
+A stronger, more reliable REST API for connecting Assizio Core with your scripts, reporting tools, and external workflows.
+
+### New
+
+- **Signed cursor pagination:** Step reliably through large lists of assets, contracts, people, and Governance Inbox findings without skipped or duplicated records when items change mid-sync.
+- **People API:** Read directory people and individual person records programmatically with department, active status, and leaver filters, respecting your role permissions.
+- **Governance Inbox API:** Query open and resolved findings programmatically with severity, status, and rule filters while respecting access tags and role limits.
+
+### Security
+
+- Bound pagination cursors cryptographically to the signed-in caller, organisation, endpoint, and filter set so replayed or tampered cursors are rejected cleanly.
+- Enforced strict single-value parameter checks across API endpoints to prevent ambiguous or conflicting filter queries.
+
 ## 4.22.0 (31 December 2026)
 
 Stronger post-sync verification hooks, clearer offboarding notifications, and cleaner styling across Core's register and Action Hub.

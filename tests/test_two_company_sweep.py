@@ -331,6 +331,8 @@ def test_core_api_and_bulk_inventory(app):
               for method in route.methods}
     assert routes == {
         ("GET", "/api/v1/assets"), ("GET", "/api/v1/assets/{asset_id}"), ("GET", "/api/v1/contracts"),
+        ("GET", "/api/v1/people"), ("GET", "/api/v1/people/{person_id}"),
+        ("GET", "/api/v1/suggestions"), ("GET", "/api/v1/suggestions/{suggestion_id}"),
         ("GET", "/api/v1/summary"), ("GET", "/api/v1/software"), ("GET", "/api/v1/software/{product}/devices"),
         ("POST", "/api/v1/assets"), ("PATCH", "/api/v1/assets/{asset_id}"),
         ("POST", "/api/v1/assets/{asset_id}/retire"),

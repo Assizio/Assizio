@@ -572,6 +572,19 @@ def merge(db: Session, source: Asset, target: Asset, user: User, *, expected: st
                                                                    "graph links": graph_dropped,
                                                                    "suggestions resolved": suggestions_resolved}]})
             _note_graph_refresh(db, source)
+            from app.platform.services import webhook_events
+
+            webhook_events.emit(
+                db,
+                target.company_id,
+                "asset.merged",
+                {
+                    "source_asset_id": source_id,
+                    "source_asset_tag": source_tag,
+                    "target_asset_id": target_id,
+                    "target_asset_tag": target_tag,
+                },
+            )
         if commit:
             db.commit()
         return moved
