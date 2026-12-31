@@ -120,6 +120,7 @@ _RULES: list[tuple[frozenset[str] | None, str, tuple]] = [
     (frozenset(READ_METHODS), r"/reports/coverage-policies/(new|\{policy_id\}/edit)", _area("assets", "edit")),
     (frozenset({"POST"}), r"/reports/coverage-policies(/\{policy_id\}(/notify|/exceptions(/\{exception_id\}/revoke)?)?)?", _area("assets", "edit")),
     (frozenset({"POST"}), r"/reports/first-discovery/snapshot", BUILT_IN),
+    (frozenset({"POST"}), r"/reports/leavers/\{person_id\}/case/(start|\{case_id\}/(actions/\{action_id\}/(handover|ticket|exception|reopen)|verify|complete|evidence-pack))", _area("assets", "edit")),
     (None, r"/reports(/.*)?", _action("see_reports")),
     (frozenset({"POST"}), r"/api/v1/queries/run", _action("see_reports")),
     (frozenset(READ_METHODS), r"/api/v1/coverage-policies(/\{policy_id\})?", _action("see_reports")),
@@ -174,6 +175,7 @@ _RULES: list[tuple[frozenset[str] | None, str, tuple]] = [
     (frozenset({"POST"}), r"/identities/\{identity_id\}/owner", _area("apps", "edit")),
     (frozenset({"POST"}), r"/identities/\{identity_id\}/owner-suggestion/ask", _area("apps", "edit")),
     (frozenset({"POST"}), r"/my-assets/nhi-ownership/\{suggestion_id\}", SIGNED_IN),
+    (frozenset({"POST"}), r"/my-assets/offboarding-handover/\{action_id\}", SIGNED_IN),
     (frozenset({"POST"}), r"/my-assets/ai-proposals/\{proposal_id\}", SIGNED_IN),
     (frozenset(READ_METHODS), r"/mailboxes(/.*)?", _area("apps", "view")),  # #271: as the Microsoft 365 page
 ]

@@ -2,6 +2,20 @@
 
 All notable changes to **Assizio Core** are listed below, newest first. Upgrading is automatic — back up your database, check out the release tag, and rebuild with Docker Compose.
 
+## 4.22.0 (31 December 2026)
+
+Stronger post-sync verification hooks, clearer offboarding notifications, and cleaner styling across Core's register and Action Hub.
+
+### Changed
+
+- Extended routine connector sync hooks so optional identity and offboarding checks can verify access revocation immediately after clean Microsoft Intune and Microsoft 365 licence syncs complete.
+- Added dedicated notification descriptions for offboarding handover declines and ticket-vs-sync discrepancies.
+- Added print-friendly audit layout and risk-banner styles for accessible light, dark, and printed views.
+
+### Security
+
+- Added signed-in access rules for personal offboarding handover confirmations in **My items** and tightened multi-organisation audit log scoping.
+
 ## 4.21.1 (31 December 2026)
 
 A documentation and release-notes refresh to keep Assizio Core easy to evaluate, adopt, and upgrade.

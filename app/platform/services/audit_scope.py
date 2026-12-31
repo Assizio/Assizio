@@ -79,6 +79,14 @@ def _coverage_policy_exceptions(mine: int) -> Select[int]:
     return fn(mine) if callable(fn) else select(literal(None, Integer)).where(false())
 
 
+def _offboarding_cases(mine: int) -> Select[int]:
+    """Tracked offboarding cases held by company ``mine``; fail closed when Identity is absent."""
+    from app.platform import extensions
+
+    fn = extensions.load().capability("identity.offboarding_case_ids_for")
+    return fn(mine) if callable(fn) else select(literal(None, Integer)).where(false())
+
+
 def _records(mine: int, first: bool) -> dict[str, Select[int]]:
     """entity_type -> the ids of that type's records belonging to company ``mine``; ``first`` when it is the register's
     first company, which holds the licences of a tenant nobody lists (listing_guard.tenant)."""
@@ -97,6 +105,7 @@ def _records(mine: int, first: bool) -> dict[str, Select[int]]:
         "saved_query": _saved_queries(mine),
         "coverage_policy": _coverage_policies(mine),
         "coverage_policy_exception": _coverage_policy_exceptions(mine),
+        "offboarding_case": _offboarding_cases(mine),
         "entity_link": select(EntityLink.id).where(EntityLink.company_id == mine),
         "licence": select(LicenceProduct.id).where(
             LicenceProduct.tenant_id.not_in(tenants.where(CompanyTenant.company_id != mine)) if first

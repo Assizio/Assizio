@@ -36,6 +36,7 @@ STAFF_ROUTES = {
     ("POST", "/list-views/column-preference/reset"),
     ("GET", "/my-assets"), ("POST", "/my-assets/confirm-all"),
     ("POST", "/my-assets/nhi-ownership/{suggestion_id}"),  # 4.9.0 (#966): confirm/decline own NHI ownership request
+    ("POST", "/my-assets/offboarding-handover/{action_id}"),  # 4.22.0 (Wave 22): confirm/decline own offboarding handover
     # #95: a label's short link; Staff may confirm their own device there (services/confirmations decides)
     ("GET", "/a/{tag}"), ("POST", "/a/{tag}/confirm"),
     # #268: everyone's own notification centre (services/notifications re-checks what Staff may see)
@@ -128,7 +129,11 @@ def test_only_the_listed_routes_are_open_to_staff(app):
     if not extensions.load().has("ee.intelligence"):
         expected = {(m, p) for m, p in expected if not p.startswith("/account/assistants")}
     if not extensions.load().has("ee.identity"):
-        expected = {(m, p) for m, p in expected if p != "/my-assets/nhi-ownership/{suggestion_id}"}
+        expected = {
+            (m, p)
+            for m, p in expected
+            if p not in ("/my-assets/nhi-ownership/{suggestion_id}", "/my-assets/offboarding-handover/{action_id}")
+        }
     reachable = _staff_reachable(app)
     assert reachable == expected, (
         f"open to staff but not listed: {sorted(reachable - expected)}; "

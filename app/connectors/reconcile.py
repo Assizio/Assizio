@@ -1226,9 +1226,36 @@ def execute_sync(db: Session, integration: Integration, connector: Connector, ac
             except Exception as exc:  # noqa: BLE001 - the sync is already recorded ok; this hook must not undo that
                 db.rollback()
                 log.warning("Service desk check after the %s sync failed (%s)", integration.kind, type(exc).__name__)
+        if finished is not None and integration.kind == "intune":
+            _offboarding_after(db, integration, finished)
         return finished
     finally:
         _release_run_lock(lock_conn, run_id)
+
+
+def _offboarding_after(db: Session, integration: Integration, run: IntegrationRun) -> None:
+    """Wave 22 (Item 31): trigger closed-loop offboarding sync verification after an Intune sync."""
+    from app.platform import extensions
+
+    after = extensions.load().capability("offboarding.after_sync")
+    if not callable(after):
+        return
+    sync_ok = run.status == "ok" and run.finished_at is not None
+    reason = "" if sync_ok else f"sync finished with status '{run.status}'"
+    try:
+        after(
+            db,
+            source="intune",
+            run_id=str(run.id),
+            synced_at=run.finished_at,
+            sync_ok=sync_ok,
+            company_id=integration.company_id,
+            incomplete_reason=reason,
+        )
+        db.commit()
+    except Exception as exc:  # noqa: BLE001 - never fail a completed sync
+        db.rollback()
+        log.warning("Offboarding sync verification after %s sync failed (%s)", integration.kind, type(exc).__name__)
 
 
 def _link_rules_after(db: Session, run: IntegrationRun) -> None:

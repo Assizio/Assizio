@@ -1,5 +1,32 @@
 [
   {
+    "version": "4.22.0",
+    "date": "2026-12-31",
+    "summary": "Tracked offboarding cases now guide departures end to end with Services-at-Risk warnings, My items handover confirmations, automatic sync verification, and dated audit Evidence Packs.",
+    "admin": [
+      "Upgrading from 4.21.1 adds tracked offboarding case, action, and evidence-pack tracking for Assizio Identity with no new settings or connector permissions required.",
+      "Closed tickets that still show active access on the next clean sync now alert the assigned reviewer automatically as a discrepancy."
+    ],
+    "changed": [
+      "Added tracked offboarding cases on each person's offboarding page with a named reviewer, target due date, seven-domain progress tracking, and My items handover confirmation cards for proposed new owners.",
+      "Added a Services at risk banner highlighting sole-owned business services, applications, and service identities alongside upcoming credential expiries, clearly stating when business service data is unavailable.",
+      "Added automatic post-sync verification recording confirming sync timestamps and holding incomplete or failed syncs unverified instead of closing actions early.",
+      "Added printable, downloadable Offboarding Evidence Packs (HTML, CSV, and JSON) with an integrity digest and prominent exception and discrepancy summaries."
+    ],
+    "fixed": [],
+    "core": {
+      "summary": "Added post-sync verification hooks, clearer offboarding notifications, and print-friendly audit styling.",
+      "admin": [
+        "No setup or permission changes are required when upgrading Assizio Core from 4.21.1."
+      ],
+      "changed": [
+        "Added clean post-sync notification hooks for Microsoft Intune and Microsoft 365 licence syncs.",
+        "Added accessible print-friendly styles and clearer handover notification text."
+      ],
+      "fixed": []
+    }
+  },
+  {
     "version": "4.21.1",
     "date": "2026-12-31",
     "summary": "Refreshed public release notes and documentation so every Core release reads clearly and includes all changes since the previous public release.",

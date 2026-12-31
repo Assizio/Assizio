@@ -233,7 +233,41 @@ def import_licences(db: Session, encryption_key: str, actor: str,
     _auto_links(db)  # 3.11.0 (#521 Slice 2B): the graph rules this import feeds, never fatal
     total.ok = bool(outcomes) and all(outcomes)
     total.message = " ".join(messages)[:2000]
-    return _finish(db, total, actor)
+    done = _finish(db, total, actor)
+    _offboarding_after(db, done, now or utcnow(), list(teams.import_tenants(db)))
+    return done
+
+
+def _offboarding_after(db: Session, result: ImportResult, synced_at: datetime, tenants: list[str]) -> None:
+    """Wave 22 (Item 31): notify closed-loop offboarding sync verification after M365 licences import."""
+    import logging
+    from app.platform import extensions
+    from app.platform.services import companies
+
+    after = extensions.load().capability("offboarding.after_sync")
+    if not callable(after):
+        return
+    try:
+        seen_companies: set[int] = set()
+        for tenant_id in tenants:
+            cid = companies.tenant_company(db, tenant_id)
+            if cid in seen_companies:
+                continue
+            seen_companies.add(cid)
+            with db.begin_nested():
+                after(
+                    db,
+                    source="m365_licences",
+                    run_id=f"licences-{synced_at.strftime('%Y%m%d%H%M%S')}",
+                    synced_at=synced_at,
+                    sync_ok=bool(result.ok),
+                    company_id=cid,
+                    incomplete_reason="" if result.ok else "licence import did not complete cleanly",
+                )
+    except Exception as exc:  # noqa: BLE001 - never break licence import
+        logging.getLogger(__name__).warning(
+            "Offboarding sync verification after licence import failed (%s)", type(exc).__name__
+        )
 
 
 def _import_tenant(db: Session, encryption_key: str, actor: str, client_factory: Callable[[], HttpClient],

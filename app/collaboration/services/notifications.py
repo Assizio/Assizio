@@ -62,6 +62,8 @@ EVENTS = {  # event -> words shown (with the actor and the record name added by 
     "request_closed": "closed the service desk request for",
     "request_confirmed": "The next sync confirmed the change to",
     "request_present": "The next sync still lists",
+    "offboarding_discrepancy": "Offboarding discrepancy — closed ticket still active for",
+    "offboarding_declined": "declined an offboarding handover for",
     "due": "needs attention:",
     "return_due": "Due back soon:",  # 3.13.0 (#202): the loan reminder
     "return_overdue": "Overdue for return:",  # 3.13.0 (#202): the overdue notice
@@ -80,7 +82,7 @@ STANDALONE = {
     ("token_expiry", "expiring"): ("An API token expires within 14 days. Rotate it or replace it.", "/admin/tokens",
                                    "API tokens"),
 }
-NO_ACTOR = ("due", "request_confirmed", "request_present", "return_due", "return_overdue")  # the register speaks, not a person
+NO_ACTOR = ("due", "request_confirmed", "request_present", "offboarding_discrepancy", "return_due", "return_overdue")  # the register speaks, not a person
 
 
 def sentence(event: str, actor: str, record: str) -> str:
