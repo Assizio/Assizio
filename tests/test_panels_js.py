@@ -33,21 +33,20 @@ def _run(cases: list) -> list:
     return json.loads(done.stdout)
 
 
-def test_record_paths_are_exactly_one_of_the_five_kinds_on_the_same_origin():
-    good = ["/assets/12", "/people/3", "/contracts/9", "/suppliers/4", "/requests/77", f"{ORIGIN}/assets/12"]
+def test_record_paths_are_exactly_one_of_the_four_kinds_on_the_same_origin():
+    good = ["/assets/12", "/people/3", "/contracts/9", "/suppliers/4", f"{ORIGIN}/assets/12"]
     bad = ["/assets/12/edit", "/assets/12?tab=history", "/assets/12#top", "/assets/new", "/assets/", "/assets",
            "/teams/2", "/licences/1", "/locations/1", "https://evil.example/assets/1", "//evil.example/assets/1",
            "javascript:alert(1)", "/assets/1%2F..%2F..", "/assets/12345678901", "", "/ASSETS/1",
            "https://u" + ":p@register.example.test/assets/1", "/assets/1/", "/people?q=x"]
     results = _run([["recordPath", [href, ORIGIN]] for href in good + bad])
-    assert results[:len(good)] == ["/assets/12", "/people/3", "/contracts/9", "/suppliers/4", "/requests/77",
-                                   "/assets/12"]
+    assert results[:len(good)] == ["/assets/12", "/people/3", "/contracts/9", "/suppliers/4", "/assets/12"]
     assert results[len(good):] == [None] * len(bad)
 
 
 def test_kinds():
     assert _run([["kindOf", ["/people/1"]], ["kindOf", ["/teams/1"]], ["KINDS", []]]) == [
-        "people", None, ["assets", "people", "contracts", "suppliers", "requests"]]
+        "people", None, ["assets", "people", "contracts", "suppliers"]]
 
 
 def test_only_the_same_records_edit_page_is_copied_into_the_foot():

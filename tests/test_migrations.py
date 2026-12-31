@@ -11,16 +11,25 @@ from sqlalchemy import inspect, text
 from app import migrate
 from app.db import Base
 
-HEAD = "0007"  # 0007_entity_links_identity_support: extension-contributed identity nodes & NHI edge types (#965)
+HEAD = "0015"  # 0015_guided_setup_and_discovery: 7-stage setup states, finding triage decisions & first-discovery snapshots
 
 
 def test_fresh_database_reaches_head_with_no_drift(empty_engine):
     engine = empty_engine
     migrate.upgrade(engine)
     tables = set(inspect(engine).get_table_names())
-    assert {"assets", "suppliers", "software_requests", "software_reviews", "api_tokens", "alembic_version",
-            "categories", "custom_fields", "classification_levels", "app_settings"} <= tables
+    assert {"assets", "suppliers", "software_decisions", "software_decision_history", "api_tokens", "alembic_version",
+            "categories", "custom_fields", "classification_levels", "app_settings",
+            "setup_stage_states", "finding_triage_decisions", "first_discovery_snapshots"} <= tables
     assert "licence_subscriptions" not in tables
+    assert "software_requests" not in tables
+    assert "software_reviews" not in tables
+    assert "coverage_alerts" not in tables
+    assert "coverage_gaps" not in tables
+    assert "coverage_alert_exclusions" not in tables
+    assert "coverage_alert_people" not in tables
+    assert "coverage_alert_teams" not in tables
+    assert "suggestion_dismissals" not in tables
     assert migrate.current_revision(engine) == HEAD
     # The ORM models and the migration scripts must describe the same schema.
     assert migrate.pending_model_changes(engine) == []

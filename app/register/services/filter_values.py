@@ -37,7 +37,7 @@ from app.register.services.search_scope import SearchScope
 
 MAX_OPTIONS = 300
 MAX_SEARCH = 100
-LISTS = ("assets", "contracts", "requests")
+LISTS = ("assets", "contracts")
 
 # Proper names for the builder (2 Dec 2026). The list's tool marks keep sightings.TOOL_LABELS (#168).
 TOOL_NAMES = {
@@ -51,7 +51,6 @@ SOURCE_LABELS = {"manual": "Added in the register", "import": "CSV import", **TO
 SCOPE_KINDS: dict[str, dict[str, str]] = {
     "assets": {"owner": "person", "not_owner": "person"},
     "contracts": {"owner": "person", "not_owner": "person", "supplier": "supplier", "not_supplier": "supplier"},
-    "requests": {},
 }
 # Value sources that name records of a search kind.
 SOURCE_KINDS = {"owner": "person", "supplier": "supplier"}
@@ -252,11 +251,6 @@ def static_pairs(db: Session, list_name: str, source: str, context: Mapping[str,
             return list(constants.RENEWAL_STATUSES.items())
         if source == "due":
             return list(context.get("due_options") or ())
-    if list_name == "requests":
-        if source == "decision":
-            return list(constants.REQUEST_DECISIONS.items())
-        if source == "application_type":
-            return list(constants.APPLICATION_TYPES.items())
     return None
 
 

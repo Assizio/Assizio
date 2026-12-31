@@ -206,7 +206,7 @@ def _eos_software(db: Session, ids: dict[str, list[int]], today: date) -> list[G
         select(
             DeviceSoftwarePosture.asset_id.label("asset_id"),
             DeviceSoftwarePosture.company_id.label("company_id"),
-            func.max(DeviceSoftwarePosture.eos_software_count).label("eos"),
+            func.sum(DeviceSoftwarePosture.eos_software_count).label("eos"),
             func.bool_or(DeviceSoftwarePosture.sync_status != "active").label("posture_stale"),
         )
         .where(_id_in(DeviceSoftwarePosture.asset_id, asset_ids))
@@ -216,7 +216,7 @@ def _eos_software(db: Session, ids: dict[str, list[int]], today: date) -> list[G
     security_sq = (
         select(
             DeviceSecurity.asset_id.label("asset_id"),
-            func.max(DeviceSecurity.eos).label("eos"),
+            func.sum(DeviceSecurity.eos).label("eos"),
         )
         .where(_id_in(DeviceSecurity.asset_id, asset_ids))
         .group_by(DeviceSecurity.asset_id)
@@ -312,9 +312,11 @@ def _eos_software(db: Session, ids: dict[str, list[int]], today: date) -> list[G
 
 
 def _coverage_gap(db: Session, ids: dict[str, list[int]], today: date) -> list[GovernanceSignal]:
+    from datetime import datetime
     from app.connectors import registry
     from app.connectors.services import sightings
-    from app.models import Asset
+    from app.models import Asset, today_utc, utcnow
+    from app.platform import extensions
     from app.platform.services import entitlements
 
     refs = _asset_ids(ids, "asset")
@@ -326,6 +328,9 @@ def _coverage_gap(db: Session, ids: dict[str, list[int]], today: date) -> list[G
     for cid, k in synced_by_company:
         if ent is None or entitlements.connector_allowed(ent, k, write=False):
             by_company[cid].add(k)
+    exempt_fn = extensions.load().capability("coverage.exempt_asset_ids")
+    is_historical = today < today_utc()
+    ref_now = datetime(today.year, today.month, today.day, 23, 59, 59, 999999) if is_historical else utcnow()
     company_clauses = []
     company_sec_map: dict[int, list[str]] = {}
     for cid, on in sorted(by_company.items()):
@@ -342,12 +347,24 @@ def _coverage_gap(db: Session, ids: dict[str, list[int]], today: date) -> list[G
     rows = db.execute(select(Asset.id, Asset.company_id).where(
         _id_in(Asset.id, [i for _, i in refs]), Asset.lifecycle_stage.not_in(constants.INACTIVE_STAGES),
         or_(*company_clauses))).all()
+    exempt_by_company: dict[int, dict[str, set[int]]] = {}
+    if callable(exempt_fn) and rows:
+        for cid in sorted({int(c) for _, c in rows}):
+            exempt_by_company[cid] = exempt_fn(
+                db, company_id=cid, tool_kinds=company_sec_map.get(cid, ()), now=ref_now, historical=is_historical
+            )
     out: list[GovernanceSignal] = []
     for asset_id, company_id in sorted(rows):
-        tools = ", ".join(sightings.TOOL_LABELS.get(k, k) for k in company_sec_map[int(company_id)])
+        cid = int(company_id)
+        sec_tools = company_sec_map[cid]
+        co_exempt = exempt_by_company.get(cid, {})
+        unexempted = [k for k in sec_tools if int(asset_id) not in co_exempt.get(k, ())]
+        if not unexempted:
+            continue  # Accounted for by active dated Coverage Policy exception(s) on all missing security tools
+        tools = ", ".join(sightings.TOOL_LABELS.get(k, k) for k in unexempted)
         out.append(_signal("coverage_gap", "medium", ("asset", asset_id),
                            f"Not seen by any security tool ({tools}).",
-                           [_link("Inventory differences", "/reports/coverage-gaps")]))
+                           [_link("Coverage policies", "/reports/coverage-policies")]))
     return out
 
 

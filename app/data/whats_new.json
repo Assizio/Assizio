@@ -1,5 +1,397 @@
 [
   {
+    "version": "4.21.0",
+    "date": "2026-12-31",
+    "summary": "Guided Setup Mode now walks administrators through seven skippable onboarding stages with selective Day-1 finding handling, a live notification preview before go-live, and a First-Discovery Report tracking progress from onboarding.",
+    "admin": [
+      "Upgrading from 4.20.0 adds guided setup stage tracking, selective finding triage records, and first-discovery baseline snapshots.",
+      "Administrators can now preview exact notification recipients on Setup mode before going live and triage Day-1 findings by group instead of dismissing everything at once."
+    ],
+    "changed": [
+      "Upgraded Setup mode to a seven-stage guided rollout covering connecting sources, reviewing first discovery, comparing coverage, reconciling duplicates, assigning owners and grace, triaging Day-1 findings, and previewing go-live notifications.",
+      "Added selective per-group Day-1 finding handling so critical and high findings stay highlighted by default while groups can be marked for investigation, assigned to an authorised team, deferred to a future date, or accepted with a recorded justification.",
+      "Added a Go-live notification preview listing every channel and recipient that will activate when Setup mode ends.",
+      "Added the First-Discovery Report showing unique devices, protection gaps, suspected duplicates, missing owners, leaver-owned applications and identities, and expiring credentials, clearly separating confirmed zeroes from incomplete collection and tracking change since onboarding."
+    ],
+    "fixed": [
+      "Excluded active future snoozed findings from open Day-1 finding counts on Setup mode so deferred groups stay clear until their review date."
+    ],
+    "core": {
+      "summary": "Guided seven-stage Setup mode with selective Day-1 finding handling, a go-live notification preview, and the First-Discovery Report.",
+      "admin": [
+        "Upgrading Assizio Core from 4.20.0 adds guided setup stage tracking, selective finding triage decisions, and first-discovery baseline snapshots."
+      ],
+      "changed": [
+        "Upgraded Setup mode to a seven-stage skippable onboarding flow with live readiness indicators and a dedicated initial confirmation grace action.",
+        "Added selective per-group Day-1 finding handling writing audited decisions directly onto Governance inbox cases.",
+        "Added a Go-live notification preview and the First-Discovery Report with three-valued evidence badges and onboarding comparison deltas."
+      ],
+      "fixed": [
+        "Excluded active future snoozed findings from open Day-1 finding counts on Setup mode."
+      ]
+    }
+  },
+  {
+    "version": "4.20.0",
+    "date": "2026-12-31",
+    "summary": "AI assistants can now read non-human identities and credential expiry dates, run unattended through read-only service accounts, and queue owner assignments or finding resolutions in My items for human approval.",
+    "admin": [
+      "Upgrading from 4.19.0 adds My items approval support for assistant-proposed changes and safe service-account activity tracking for Assizio Intelligence.",
+      "Five older assistant read aliases have been retired in favour of the unified search, detail, query, and person-access assistant tools."
+    ],
+    "changed": [
+      "Added owner-assignment and finding-resolution proposal actions for AI assistants that queue suggested changes directly in the responsible reviewer's My items inbox, with clear current and proposed values, rationale, a 7-day expiry, and automatic stale-record protection.",
+      "Exposed non-human identities, non-secret credentials, and credential expiry dates to assistant search, detail, and register query tools when Assizio Identity is enabled.",
+      "Allowed active, organisation-assigned service accounts with read permission to query the assistant endpoint within their role while refusing direct writes or approval actions.",
+      "Retired the five legacy assistant read aliases so assistants use the unified, permission-scoped governance tools."
+    ],
+    "fixed": [
+      "Prevented stale assistant proposals from overwriting newer human edits by verifying the record's current state immediately before applying an approved proposal.",
+      "Allowed custom roles with Apps and agents view access to query non-human identities through assistants without exposing restricted people details."
+    ],
+    "core": {
+      "summary": "Maintenance release enhancing the My items action hub with structured change summaries and stale-item alerts.",
+      "admin": [
+        "Upgrading Assizio Core from 4.19.0 requires no new setting or connector permission change."
+      ],
+      "changed": [
+        "Enhanced My items action cards with optional inline current and proposed summaries, expiry badges, and stale-state alerts.",
+        "Updated in-app help wording to match the current assistant tool names."
+      ],
+      "fixed": [
+        "Allowed organisation-assigned service accounts with read access to read software catalogue summaries consistently."
+      ]
+    }
+  },
+  {
+    "version": "4.19.0",
+    "date": "2026-12-31",
+    "summary": "Hardened local-key Exchange worker with zero private keys sent over HTTP and batched streaming permission uploads, plus Darktrace NETWORK API re-homed under Observed connections with an explicit incident handling policy.",
+    "admin": [
+      "Upgrading from 4.18.0 adds local Exchange worker certificate thumbprint settings and batched upload staging for Assizio Identity, and explicit Darktrace incident handling summaries for Assizio Intelligence. Existing Darktrace connections keep their current behaviour automatically.",
+      "Administrators using the Exchange worker should mount their certificate and private key read-only on the worker host and register its SHA-1 thumbprint under Mailbox settings."
+    ],
+    "changed": [
+      "Stripped private keys completely from Exchange worker job claims: the worker now loads its certificate locally, verifies the SHA-1 thumbprint and expiry before signing in, and streams permissions in bounded idempotent batches.",
+      "Added a Local Exchange worker certificate panel on Mailbox settings to register or clear the expected SHA-1 thumbprint, optional expiry date, and label, alongside batched worker job status.",
+      "Moved Darktrace NETWORK API configuration out of Software sources into Observed connections, updating collector detail links and keeping Software sources focused on file-based discovery sources.",
+      "Replaced the Darktrace model breach tick box with an explicit three-option incident handling policy (Ignore explicitly, Record summary counts, or Ingest signals for review) showing accepted and intentionally skipped counts on every sync run."
+    ],
+    "fixed": [
+      "Eliminated silent discarding of accepted Darktrace model breach records by persisting explicit per-run incident summaries and surfacing Governance inbox review signals when configured.",
+      "Fixed Governance inbox visibility and owner selection for non-asset Intelligence findings when Assizio Identity is not enabled."
+    ],
+    "core": {
+      "summary": "Maintenance release refining Suggestions inbox permission routing for non-asset findings and adding accessible policy radio styling.",
+      "admin": [
+        "Upgrading Assizio Core from 4.18.0 requires no new setting or connector permission change."
+      ],
+      "changed": [
+        "Refined Suggestions inbox visibility and owner-picker routing so findings without a single asset record follow consistent asset permission rules.",
+        "Added accessible checked-state contrast and heading styling for configuration option groups."
+      ],
+      "fixed": [
+        "Preserved organisation context when filtering or paging connection lists."
+      ]
+    }
+  },
+  {
+    "version": "4.18.0",
+    "date": "2026-12-31",
+    "summary": "One unified Core and Enterprise SQL query engine with consistent blank-field handling across all nine custom field types, full personal view management (rename, default toggle, delete, and reset column order), and Report Builder consolidation preserving attached reusable queries.",
+    "admin": [
+      "Upgrading from 4.17.0 adds custom-field query indexing and personal view timestamps, migrates existing saved reports onto unified query specs automatically, and drops the retired suggestion dismissals table from 4.17.0. No new connector permission or environment setting is required."
+    ],
+    "changed": [
+      "Moved the unified SQL query engine and Core field registry into Assizio Core with declarative extension hooks for commercial entities, connector payload queries, and identity records, retiring the legacy standalone report engine.",
+      "Unified blank and missing value handling across register lists, exports, Query Builder, and Report Builder so empty strings and unset values match identically and negative comparisons include blank records consistently.",
+      "Exposed all nine custom asset field types (including tick boxes, numbers, dates, URLs, long text, and people) in both grouped asset filters and Query Builder, treating unticked checkboxes omitted from storage safely as false.",
+      "Added Manage views on every list (in-place sheet with JavaScript and a full management page without JavaScript) to rename, set or clear default, adjust team sharing, delete personal views, and reset saved column order.",
+      "Added an explicit Attached reusable query panel in Report Builder (Keep linked, Switch, Copy filters and detach, or Remove) and a Create report shortcut from saved asset queries in Query Builder."
+    ],
+    "fixed": [
+      "Fixed Report Builder edits silently dropping an attached saved query when saving changes.",
+      "Fixed unticked custom checkbox fields returning no rows when filtered as false.",
+      "Fixed personal views reaching the per-list limit with no way to edit or delete existing views."
+    ],
+    "core": {
+      "summary": "One unified SQL query engine in Assizio Core with consistent blank-field handling across all nine custom asset field types and full personal view management on every register list.",
+      "admin": [
+        "Upgrading Assizio Core from 4.17.0 adds custom-field query indexing and personal view timestamps, and removes the retired suggestion dismissals table from 4.17.0. No new connector permission or environment setting is required."
+      ],
+      "changed": [
+        "Unified SQL query compilation and Core field registration in Assizio Core with consistent blank and missing value rules across register lists, exports, and saved views.",
+        "Exposed all nine custom asset field types (text, long text, web address, number, date, yes or no or unknown, tick box, choice list, and person) in grouped asset filters, safely treating unticked boxes as false.",
+        "Added Manage views on every list (sheet with JavaScript and a dedicated page without JavaScript) so people can rename, set or clear a default, adjust sharing, delete personal views, and reset saved column order.",
+        "Added rename support alongside delete for personal saved asset filters."
+      ],
+      "fixed": [
+        "Fixed unticked custom tick box fields returning zero rows when filtered as false.",
+        "Fixed personal list views reaching the per-list limit with no way to edit or remove older views."
+      ]
+    }
+  },
+  {
+    "version": "4.17.0",
+    "date": "2026-12-31",
+    "summary": "One unified Governance Inbox storing every finding as a single case, with a Detailed list and Compact triage layout toggle, an authorised owner picker, inline per-finding Recheck now, and three-valued incomplete or stale feed safeguards.",
+    "admin": [
+      "Upgrading from 4.16.0 moves active dismissals and snoozes into the unified Suggestions inbox automatically and drops the retired coverage alert tables from 4.16.0. No new connector permission or environment setting is required.",
+      "A daily scheduled evaluation now keeps stored findings up to date automatically, alongside weekly notifications, Refresh all findings, and per-finding Recheck now."
+    ],
+    "changed": [
+      "Unified the eight asset and identity checks (leavers, warranties, unseen devices, end of support, dormant admins, leaver access, risky apps, and guest privilege) into the same stored case model as security, coverage policy, compound risk, and lifecycle findings.",
+      "Replaced the Cases and Live checks split on Suggestions with a layout toggle between Detailed list and Compact triage (compact queue plus persistent side inspector), both working with or without JavaScript.",
+      "Added an authorised owner picker on every case (including Assign to me and Unassign) restricted strictly to active non-staff users permitted to view and act on that subject.",
+      "Added inline Recheck now on every rule-based finding and enforced three-valued feed completeness so open findings stay open with a clear warning whenever a relevant sync or Microsoft 365 import is incomplete, partial, failed, or stale.",
+      "Unified Home, Asset details, and the Asset list Health column to read from the same stored findings."
+    ],
+    "fixed": [
+      "Fixed a double revision increment when baselining Day-1 findings in Setup Mode.",
+      "Removed the leftover multi-company filter picker on Suggestions."
+    ],
+    "core": {
+      "summary": "One unified Suggestions inbox storing every finding as a single case, with a Detailed list and Compact triage layout toggle, an authorised owner picker, inline Recheck now, and incomplete or stale sync safeguards.",
+      "admin": [
+        "Upgrading Assizio Core from 4.16.0 moves active dismissals and snoozes into the unified Suggestions inbox automatically and drops retired alert storage from 4.16.0. No new connector permission or environment setting is required.",
+        "A daily scheduled evaluation now refreshes stored findings automatically, alongside weekly notifications, Refresh all findings, and per-finding Recheck now."
+      ],
+      "changed": [
+        "Unified departed-owner, warranty, unseen device, and end of support checks into the same stored case model as lifecycle and compound risk findings, with single ownership, timeline history, snooze, dismiss, reopen, and resolve controls.",
+        "Replaced the Cases and Live checks split on Suggestions with a toggle between Detailed list and Compact triage, both usable without JavaScript.",
+        "Added an authorised owner picker (plus Assign to me and Unassign) listing only active non-staff users permitted to view and act on the finding.",
+        "Added inline Recheck now on every finding with three-valued sync completeness checks that keep open findings open with a warning whenever a relevant connector sync is incomplete, partial, failed, or stale.",
+        "Aligned Home, Asset details, and the Asset list Health column with the unified stored findings."
+      ],
+      "fixed": [
+        "Fixed a double revision increment when baselining findings in Setup Mode.",
+        "Removed the retired company filter picker on Suggestions."
+      ]
+    }
+  },
+  {
+    "version": "4.16.0",
+    "date": "2026-12-31",
+    "summary": "Per-policy coverage notifications inside Coverage policies, one unified coverage assessment and dated-exception model across every screen and export, faster database-computed daily trend snapshots, and missing-from-source queues moved under Inventory.",
+    "admin": [
+      "Upgrading from 4.15.0 moves existing coverage alerts, recipients, open gaps, and tool exclusions into Coverage policies and dated exceptions automatically, and cleans up the retired software request records from 4.15.0. No new connector permission or environment setting is required.",
+      "Settings -> Coverage gap alerts has been retired; configure schedules, recipients, and on-demand runs directly on each policy under Governance -> Coverage policies."
+    ],
+    "changed": [
+      "Added per-policy notification schedules (daily, weekly, or when new Review Now gaps appear), people, team, and email recipients, open-gap deduplication, delivery history, and Run notification now directly on Coverage policies.",
+      "Unified dated Coverage Policy exceptions across Home tiles, Device activity, Inventory differences and its Asset List drill-downs, ISO 27001 audit packs, Governance Inbox, Asset List filters, Report Builder, Query Builder, REST API, assistant tools, daily trend snapshots, and policy emails, while keeping underlying sighting dates inspectable on every device.",
+      "Daily trend snapshots now compute directly in the database in one query without loading every asset into memory, keeping large estates fast while honouring non-retired sightings and dated exceptions.",
+      "Moved Missing from vCenter, Missing from Configuration Manager, and Missing from Azure from Governance into Inventory under Missing from a source."
+    ],
+    "fixed": [
+      "Fixed partial multi-tool security exemptions so exempting one security tool never hides an unexempted gap on another tool in Governance signals or drift checks.",
+      "Fixed Device activity so an exempted device with an old import-only sighting displays Exempted rather than Import used, and excluded exempted devices from tool target bar totals.",
+      "Fixed assistant tool metadata when evaluating coverage policies."
+    ],
+    "core": {
+      "summary": "Automatic clean-up of retired software request records, consistent multi-tool gap evaluation across signals, inbox checks, and asset filters, and updated connector help.",
+      "admin": [
+        "Upgrading Assizio Core from 4.15.0 removes the retired software request storage whose records were moved into the Software Catalogue in 4.15.0. No new connector permission or environment setting is required."
+      ],
+      "changed": [
+        "Unified asset list gap filtering, sightings expected-only filtering, and inbox drift checks on shared extension hooks.",
+        "Updated connector help pages and role descriptions to remove retired alert references."
+      ],
+      "fixed": [
+        "Fixed multi-tool security gap evaluation so an exemption on one tool never silences an unexempted gap on another enabled tool.",
+        "Hardened the asset list gap filter with explicit same-company, non-retired device checks and accurate date handling."
+      ]
+    }
+  },
+  {
+    "version": "4.15.0",
+    "date": "2026-12-31",
+    "summary": "One Software Catalogue for both pre-install and discovered software approvals, unified software ingestion without duplicate software assets, and cleaner Freshservice settings.",
+    "admin": [
+      "Upgrading from 4.14.0 moves existing software requests, review histories, and service desk links into the Software Catalogue automatically. No new connector permission or environment setting is required.",
+      "The separate Requests section has been retired; use Software under Inventory to add pre-install approvals or review discovered software in one place."
+    ],
+    "changed": [
+      "Added Add decision in the Software Catalogue so whole-register editors and administrators can approve or deny software before anyone installs it, record conditions, review dates, personal data and AI use answers, HTTPS reference links, suppliers, and linked business applications, and view the full immutable decision and review history on each product page.",
+      "Pre-install decisions now converge automatically with discovered installations as soon as connected tools report the same title, so approvals and unapproved-software reports always agree.",
+      "Consolidated connector software imports onto the Software Catalogue and device summaries, retiring connector-created generic software assets while keeping manual ISO 27002 software assets untouched.",
+      "Aligned the Freshservice page with Software Catalogue decisions and removed offline simulation and disabled asset-replication controls."
+    ],
+    "fixed": [
+      "Aligned unapproved software counts on Home with the Software Catalogue and Unapproved software report across conditional supplier policies and product-level decisions, and scoped connector refusal lists strictly by company."
+    ],
+    "core": {
+      "summary": "One Software Catalogue for both pre-install and discovered software approvals, with unified software imports and no duplicate connector-created software assets.",
+      "admin": [
+        "Upgrading Assizio Core from 4.14.0 moves existing software requests and review histories into the Software Catalogue automatically. No new connector permission or environment setting is required.",
+        "The separate Requests section has been retired; use Software under Inventory to record pre-install approvals and review discovered titles in one place."
+      ],
+      "changed": [
+        "Added Add decision in the Software Catalogue so whole-register editors and administrators can approve or deny software before installation, record conditions, review dates, personal data answers, HTTPS reference links, suppliers, and linked business applications, and view the full immutable decision and review history on each product page.",
+        "Pre-install decisions converge automatically with discovered installations when connected tools report matching software.",
+        "Consolidated connector software imports onto the Software Catalogue and device summaries, retiring connector-created generic software assets while keeping manual ISO 27002 software assets untouched."
+      ],
+      "fixed": [
+        "Aligned Home software exception counts with the Software Catalogue across supplier policies and product-level decisions, and scoped connector refusal checks strictly by company."
+      ]
+    }
+  },
+  {
+    "version": "4.14.0",
+    "date": "2026-12-31",
+    "summary": "Five-area asset reliability assessments, per-field source evidence with manual override release, and configurable connector priority per field with dry-run previews.",
+    "admin": [
+      "Upgrading from 4.13.0 updates the database automatically. No new connector permission or environment setting is required.",
+      "Administrators can now open Settings -> Field priorities to choose which connector is authoritative for each technical field, preview the exact effect on existing records before applying, and keep every manual edit protected."
+    ],
+    "changed": [
+      "Added a five-area Record reliability strip on every asset overview showing Identity, Ownership, Operating system, Coverage, and Freshness separately in plain English instead of hiding conflicts behind a single percentage.",
+      "Added expandable per-field source evidence in Asset Details showing each tool's reported value, timestamp, active priority order, and an inline Release manual override control.",
+      "Added one-click routing of conflicting multi-source field values straight into the Reconciliation workspace for review, and extended untouched-field tracking across all connector-managed fields so unrelated edits never accidentally lock them."
+    ],
+    "fixed": [
+      "Protected pre-existing human-entered values on manual assets and manually cleared fields from being silently overwritten by connector syncs unless explicitly released."
+    ],
+    "core": {
+      "summary": "Safer manual override protection across all connector-managed fields and an inline Release manual override control on asset pages.",
+      "admin": [
+        "Upgrading Assizio Core from 4.13.0 requires no database changes, new connector permissions, or environment settings."
+      ],
+      "changed": [
+        "Extended untouched-field tracking across all eight connector-managed technical fields so editing notes or ownership on an asset never accidentally pins untouched fields as manual overrides.",
+        "Added an audited Release manual override action directly inside Asset Details so editors can intentionally hand a manually pinned field back to connected tools."
+      ],
+      "fixed": [
+        "Protected pre-existing human-entered values on manual assets and manually cleared fields from being silently overwritten by connector syncs unless explicitly released."
+      ]
+    }
+  },
+  {
+    "version": "4.13.0",
+    "date": "2026-12-31",
+    "summary": "A dedicated Reconciliation workspace with expanded hardware and cloud matching, permanent Do not merge rules, immutable decision history, and match and relationship explanations.",
+    "admin": [
+      "Upgrading from 4.12.0 updates the database automatically. No new connector permission or environment setting is required.",
+      "Whole-register editors and administrators now see Reconciliation under Governance with a live count of open duplicate and conflict reviews."
+    ],
+    "changed": [
+      "Expanded device matching to use hardware BIOS UUIDs, cloud instance IDs, and endpoint security agent IDs alongside Entra IDs, serial numbers, MAC addresses, and host names, keeping cloned machines with differing BIOS UUIDs separate.",
+      "Added the Reconciliation workspace to compare suspected duplicates and identifier conflicts side by side, merge verified duplicates in one step, record permanent Do not merge rules, and review an immutable decision history.",
+      "Added Explain Match and Relationship Provenance so reviewers can see rule by rule why any two assets match or stay separate, preview surviving fields before merging, inspect where Explorer links came from, and diagnose why expected links are missing."
+    ],
+    "fixed": [
+      "Prevented accidental merges of pairs protected by a Do not merge rule and kept manual relationship removals in sync across Explorer and asset pages."
+    ],
+    "core": {
+      "summary": "A dedicated Reconciliation workspace with expanded device matching, permanent Do not merge rules, and immutable decision history.",
+      "admin": [
+        "Upgrading Assizio Core from 4.12.0 updates the database automatically. No new connector permission or environment setting is required.",
+        "Whole-register editors and administrators now see Reconciliation under Governance with a live count of open duplicate and conflict reviews."
+      ],
+      "changed": [
+        "Expanded device matching to use hardware BIOS UUIDs, cloud instance IDs, and security agent IDs alongside Entra IDs, serial numbers, MAC addresses, and host names, keeping cloned machines with differing BIOS UUIDs separate.",
+        "Added the Reconciliation workspace to compare suspected duplicates and identifier conflicts side by side, merge verified duplicates in one step, record permanent Do not merge rules, and review an immutable decision history."
+      ],
+      "fixed": [
+        "Prevented accidental merges of pairs protected by a Do not merge rule and recorded every reconciliation decision independently of editable asset notes."
+      ]
+    }
+  },
+  {
+    "version": "4.12.0",
+    "date": "2026-12-30",
+    "summary": "Duplicate-free spreadsheet imports with remembered column mapping, background processing for large files, and faster concurrent connector syncs.",
+    "admin": [
+      "Upgrading from 4.11.0 updates the database automatically and removes the tables retired in 4.11.0. No new connector permission or environment setting is required.",
+      "Large spreadsheet imports (over 500 rows, up to 100,000 rows) now run in the background worker with live progress tracking, and upload files are stored cleanly in the database and cleared automatically once finished."
+    ],
+    "changed": [
+      "Upgraded CSV asset imports to match existing devices by asset tag, serial number, and hostname so re-importing the same spreadsheet or syncing connectors converges onto one asset instead of creating duplicates.",
+      "Added interactive column mapping that remembers your spreadsheet layout for future uploads, opt-in creation of missing suppliers and locations, and a review queue for possible duplicates or serial conflicts.",
+      "Upgraded connector syncs to run different connections in parallel using indexed lookups and finer-grained locking, and stopped Microsoft 365 SharePoint and mailbox imports from holding database connections open while fetching pages."
+    ],
+    "fixed": [
+      "Removed the retired stockroom, label preference, and warranty lookup tables from the database and added automatic clean-up for expired or unfinished import uploads."
+    ],
+    "core": {
+      "summary": "Duplicate-free spreadsheet imports with remembered column mapping, background processing for large files, and faster concurrent connector syncs.",
+      "admin": [
+        "Upgrading Assizio Core from 4.11.0 updates the database automatically and removes the tables retired in 4.11.0. No new connector permission or environment setting is required.",
+        "Large spreadsheet imports (over 500 rows, up to 100,000 rows) now run in the background worker with live progress tracking, and upload files are stored cleanly in the database and cleared automatically once finished."
+      ],
+      "changed": [
+        "Upgraded CSV asset imports to match existing devices by asset tag, serial number, and hostname so re-importing the same spreadsheet or syncing connectors converges onto one asset instead of creating duplicates.",
+        "Added interactive column mapping that remembers your spreadsheet layout for future uploads, opt-in creation of missing suppliers and locations, and a review queue for possible duplicates or serial conflicts.",
+        "Upgraded connector syncs to run different connections in parallel using indexed lookups and finer-grained locking."
+      ],
+      "fixed": [
+        "Removed the retired stockroom, label preference, and warranty lookup tables from the database and added automatic clean-up for expired or unfinished import uploads."
+      ]
+    }
+  },
+  {
+    "version": "4.11.0",
+    "date": "2026-12-30",
+    "summary": "Cleaner single-organisation Microsoft 365 tenant settings, hardened multi-connector support, and retirement of stock-takes, stockrooms, label printing, and Lenovo warranty lookups.",
+    "admin": [
+      "Upgrading from 4.10.0 updates the database automatically and removes the tables retired in 4.10.0. No new connector permission or environment setting is required.",
+      "Organisation name and listed Microsoft 365 sign-in tenants now live under Settings, People and sign-in, Sign-in. If you list more than one Microsoft tenant, register the admin consent redirect address shown on the Sign-in page in Microsoft Entra."
+    ],
+    "changed": [
+      "Moved organisation renaming and Microsoft 365 sign-in tenant management into Settings, People and sign-in, Sign-in and retired the separate Companies screen.",
+      "Hardened multi-connector support so running more than one connection of the same security or software tool keeps each connection's counts, history, and links separate without overwriting or double-counting.",
+      "Retired active stock-takes, stockrooms, label printing, and Lenovo warranty lookups while keeping short asset links working and preserving past stock-take counts read-only (linked from any asset with a historical missing mark)."
+    ],
+    "fixed": [
+      "Removed the retired support and usage recording tables from the database and tightened multi-connection aggregation across security cards, reports, trends, and asset merges."
+    ],
+    "core": {
+      "summary": "Built-in organisation and Microsoft 365 tenant management, hardened multi-connector support, and retirement of stock-takes, stockrooms, label printing, and Lenovo warranty lookups.",
+      "admin": [
+        "Upgrading Assizio Core from 4.10.0 updates the database automatically and removes the tables retired in 4.10.0. No new connector permission or environment setting is required.",
+        "Rename your organisation and list Microsoft 365 sign-in tenants under Settings, People and sign-in, Sign-in. When listing more than one Microsoft tenant, register the admin consent redirect address shown on the Sign-in page in Microsoft Entra."
+      ],
+      "changed": [
+        "Added organisation renaming and Microsoft 365 sign-in tenant listing directly in Settings, People and sign-in, Sign-in with admin consent links.",
+        "Hardened multi-connector support so running more than one connection of the same security or software tool keeps each connection's counts, history, and links separate without overwriting or double-counting.",
+        "Retired active stock-takes, stockrooms, label printing, and Lenovo warranty lookups while keeping short asset links working and preserving past stock-take counts read-only (linked from any asset with a historical missing mark)."
+      ],
+      "fixed": [
+        "Removed the retired support and usage recording tables from the database and tightened multi-connection aggregation across security cards, asset merges, and missing-device views."
+      ]
+    }
+  },
+  {
+    "version": "4.10.0",
+    "date": "2026-12-30",
+    "summary": "Simpler, leaner Assizio: retired the in-app support console, problem reports, usage recording, and quick-answer drafts in favour of clean external support links and a lighter service.",
+    "admin": [
+      "No new permission is required when upgrading from 4.9.0. Server administrators can optionally configure a private support web address and support email address so Help and guidance links to your own support channel and failed scheduled jobs alert that address.",
+      "Settings, Backups and usage is now Settings, Backups, and the administrator backup guide has moved to Help, Backups."
+    ],
+    "changed": [
+      "Replaced the in-app problem report forms and support console with a Support and feedback section on the Help index linking to public bug and feature forms plus any private support channel your organisation configures.",
+      "Removed all in-app usage recording, early warnings, and quick-answer draft generation while keeping backups, AI enrichment, and connected AI assistants working as before."
+    ],
+    "fixed": [
+      "Moved stale sign-in rate-limit clean-up into regular notification housekeeping and gave AI housekeeping its own hourly schedule."
+    ],
+    "core": {
+      "summary": "Simpler, leaner Assizio Core: retired the in-app support console, problem reports, and usage recording in favour of clean external support links and a lighter service.",
+      "admin": [
+        "No new permission is required when upgrading Assizio Core from 4.9.0. Server administrators can optionally configure a private support web address and support email address so Help and guidance links to your own support channel and failed scheduled jobs alert that address.",
+        "Settings, Backups and usage is now Settings, Backups, and the administrator backup guide has moved to Help, Backups."
+      ],
+      "changed": [
+        "Replaced the in-app problem report forms and support console with a Support and feedback section on the Help index linking to public bug and feature forms plus any private support channel your organisation configures.",
+        "Removed all in-app usage recording and early warnings while keeping administrator backup status and guidance intact."
+      ],
+      "fixed": [
+        "Added stale sign-in rate-limit clean-up to notification housekeeping and hardened checks on configured external support links."
+      ]
+    }
+  },
+  {
     "version": "4.9.0",
     "date": "2026-12-30",
     "summary": "Tabbed My items Action Hub, Non-Human Identity ownership attribution with employee confirmation, unified person offboarding review, and cleaner two-line directory rows with lead-driver risk badges.",

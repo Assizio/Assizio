@@ -134,8 +134,9 @@ def _load_existing_scalars(
     db: Session,
     source: str,
     asset_ids: list[int],
+    integration_id: int | None = None,
 ) -> dict[int, tuple[datetime, datetime | None, str, dict[str, int | None]]]:
-    """Load existing ``device_security`` rows as plain scalars (bypasses ORM identity-map staleness)."""
+    """Load existing ``device_security`` rows for one connection (or legacy NULL-integration rows) as plain scalars."""
     cols = [
         DeviceSecurity.asset_id,
         DeviceSecurity.synced_at,
@@ -146,9 +147,12 @@ def _load_existing_scalars(
     out: dict[int, tuple[datetime, datetime | None, str, dict[str, int | None]]] = {}
     for start in range(0, len(asset_ids), 5000):
         batch = asset_ids[start:start + 5000]
-        for row in db.execute(
-            select(*cols).where(DeviceSecurity.source == source, DeviceSecurity.asset_id.in_(batch))
-        ).all():
+        conds = [DeviceSecurity.source == source, DeviceSecurity.asset_id.in_(batch)]
+        if integration_id is not None:
+            conds.append(DeviceSecurity.integration_id == integration_id)
+        else:
+            conds.append(DeviceSecurity.integration_id.is_(None))
+        for row in db.execute(select(*cols).where(*conds)).all():
             aid = int(row[0])
             synced_at = row[1]
             last_measured = row[2]
@@ -239,7 +243,7 @@ def store(
         need_existing = sorted(listed_assets)
     else:
         need_existing = sorted((listed_assets - set(per_asset_measured)) | assets_with_missing)
-    existing_by_asset = _load_existing_scalars(db, source, need_existing) if need_existing else {}
+    existing_by_asset = _load_existing_scalars(db, source, need_existing, integration_id=integration_id) if need_existing else {}
 
     # 4. Build upsert rows in deterministic asset_id order
     rows: list[dict] = []
@@ -264,6 +268,7 @@ def store(
                 last_measured = None
             rows.append({
                 "asset_id": asset_id,
+                "integration_id": integration_id,
                 "source": source,
                 "synced_at": now,
                 "evidence_state": STATE_INCOMPLETE_IMPORT,
@@ -275,6 +280,7 @@ def store(
             state = STATE_MEASURED_ZERO if _is_all_zero(source, measured) else STATE_MEASURED
             rows.append({
                 "asset_id": asset_id,
+                "integration_id": integration_id,
                 "source": source,
                 "synced_at": now,
                 "evidence_state": state,
@@ -302,6 +308,7 @@ def store(
                 last_measured = None
             rows.append({
                 "asset_id": asset_id,
+                "integration_id": integration_id,
                 "source": source,
                 "synced_at": now,
                 "evidence_state": STATE_MISSING_ROW,
@@ -309,21 +316,41 @@ def store(
                 **preserved,
             })
 
-    # 5. Batched PostgreSQL ON CONFLICT DO UPDATE upserts + batched history writes (#166)
+    # 5. Batched PostgreSQL ON CONFLICT DO UPDATE upserts + batched history writes (#166, Wave 11 multi-connector)
     for start in range(0, len(rows), UPSERT_BATCH_SIZE):
         batch_rows = rows[start:start + UPSERT_BATCH_SIZE]
         stmt = pg_insert(DeviceSecurity).values(batch_rows)
-        stmt = stmt.on_conflict_do_update(
-            constraint="uq_device_security_asset_source",
-            set_={
-                "synced_at": stmt.excluded.synced_at,
-                "evidence_state": stmt.excluded.evidence_state,
-                "last_measured_at": stmt.excluded.last_measured_at,
-                **{name: getattr(stmt.excluded, name) for name in COUNT_FIELDS},
-            },
-        )
+        update_cols = {
+            "source": stmt.excluded.source,
+            "synced_at": stmt.excluded.synced_at,
+            "evidence_state": stmt.excluded.evidence_state,
+            "last_measured_at": stmt.excluded.last_measured_at,
+            **{name: getattr(stmt.excluded, name) for name in COUNT_FIELDS},
+        }
+        if integration_id is not None:
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["asset_id", "integration_id"],
+                index_where=DeviceSecurity.integration_id.is_not(None),
+                set_=update_cols,
+            )
+        else:
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["asset_id", "source"],
+                index_where=DeviceSecurity.integration_id.is_(None),
+                set_=update_cols,
+            )
         db.execute(stmt)
         db.execute(insert(DeviceSecurityHistory), batch_rows)
+        if integration_id is not None:
+            # Retire any pre-0008 legacy NULL row for these assets so multi-instance sums never double-count.
+            batch_asset_ids = [r["asset_id"] for r in batch_rows]
+            db.execute(
+                delete(DeviceSecurity).where(
+                    DeviceSecurity.asset_id.in_(batch_asset_ids),
+                    DeviceSecurity.source == source,
+                    DeviceSecurity.integration_id.is_(None),
+                )
+            )
 
     db.execute(delete(DeviceSecurityHistory).where(DeviceSecurityHistory.synced_at < now - timedelta(days=HISTORY_DAYS)))
     db.flush()
@@ -376,7 +403,7 @@ class Summary:
 
 def for_asset(db: Session, asset_id: int, now: datetime | None = None) -> dict[str, Summary]:
     """The latest counts and effective evidence state per tool for one asset, keyed by source, in one statement.
-    Reads scalar columns directly so same-transaction Core upserts are always visible."""
+    Aggregates safely across multiple connector instances of the same source kind (Wave 11)."""
     now = now or utcnow()
     cols = [
         DeviceSecurity.source,
@@ -386,7 +413,7 @@ def for_asset(db: Session, asset_id: int, now: datetime | None = None) -> dict[s
         *(getattr(DeviceSecurity, n) for n in COUNT_FIELDS),
     ]
     rows = db.execute(select(*cols).where(DeviceSecurity.asset_id == int(asset_id))).all()
-    out: dict[str, Summary] = {}
+    grouped: dict[str, list[tuple[datetime, str, datetime | None, dict[str, int | None]]]] = defaultdict(list)
     for row in rows:
         source = str(row[0])
         if source not in LINKS:
@@ -394,13 +421,61 @@ def for_asset(db: Session, asset_id: int, now: datetime | None = None) -> dict[s
         synced_at, stored_state, last_measured = row[1], row[2], row[3]
         counts = {name: row[4 + i] for i, name in enumerate(COUNT_FIELDS)}
         state = effective_state(stored_state, synced_at, last_measured, now=now)
+        grouped[source].append((synced_at, state, last_measured, counts))
+
+    out: dict[str, Summary] = {}
+    for source, items in grouped.items():
+        if len(items) == 1:
+            synced_at, state, last_measured, counts = items[0]
+            out[source] = Summary(
+                source=source,
+                synced_at=synced_at,
+                counts=counts,
+                link=LINKS[source],
+                evidence_state=state,
+                last_measured_at=last_measured,
+            )
+            continue
+        merged_counts: dict[str, int | None] = {name: None for name in COUNT_FIELDS}
+        latest_sync = items[0][0]
+        latest_measured: datetime | None = None
+        oldest_unverified_measured: datetime | None = None
+        worst_unverified: str | None = None
+        all_measured_zero = True
+        for synced_at, state, last_measured, counts in items:
+            if synced_at > latest_sync:
+                latest_sync = synced_at
+            if last_measured is not None and (latest_measured is None or last_measured > latest_measured):
+                latest_measured = last_measured
+            if state != STATE_MEASURED_ZERO:
+                all_measured_zero = False
+            if state in UNVERIFIED_STATES:
+                if worst_unverified is None or UNVERIFIED_RANK[state] > UNVERIFIED_RANK[worst_unverified]:
+                    worst_unverified = state
+                if last_measured is not None and (
+                    oldest_unverified_measured is None or last_measured < oldest_unverified_measured
+                ):
+                    oldest_unverified_measured = last_measured
+            for name in COUNT_FIELDS:
+                val = counts[name]
+                if val is not None:
+                    merged_counts[name] = min(MAX_COUNT, (merged_counts[name] or 0) + val)
+        if worst_unverified is not None:
+            combined_state = worst_unverified
+            combined_measured = oldest_unverified_measured
+        elif all_measured_zero:
+            combined_state = STATE_MEASURED_ZERO
+            combined_measured = latest_measured
+        else:
+            combined_state = STATE_MEASURED
+            combined_measured = latest_measured
         out[source] = Summary(
             source=source,
-            synced_at=synced_at,
-            counts=counts,
+            synced_at=latest_sync,
+            counts=merged_counts,
             link=LINKS[source],
-            evidence_state=state,
-            last_measured_at=last_measured,
+            evidence_state=combined_state,
+            last_measured_at=combined_measured,
         )
     return out
 
@@ -506,7 +581,11 @@ def unverified_by_asset(
             continue
         state = effective_state(stored_state, synced_at, last_measured_at, now=now)
         if state in UNVERIFIED_STATES:
-            out[int(asset_id)][str(source)] = state
+            aid = int(asset_id)
+            src = str(source)
+            prev = out[aid].get(src)
+            if prev is None or UNVERIFIED_RANK[state] > UNVERIFIED_RANK[prev]:
+                out[aid][src] = state
     return dict(out)
 
 
@@ -529,12 +608,18 @@ def has_unverified_evidence(
     return worst
 
 
-def history(db: Session, asset_id: int, source: str, limit: int = 60) -> list[DeviceSecurityHistory]:
-    """The asset's history for one tool, newest first."""
-    return (
-        db.query(DeviceSecurityHistory)
-        .filter(DeviceSecurityHistory.asset_id == asset_id, DeviceSecurityHistory.source == source)
-        .order_by(DeviceSecurityHistory.synced_at.desc())
-        .limit(limit)
-        .all()
+def history(
+    db: Session,
+    asset_id: int,
+    source: str,
+    limit: int = 60,
+    integration_id: int | None = None,
+) -> list[DeviceSecurityHistory]:
+    """The asset's history for one tool (optionally scoped to one connector instance), newest first."""
+    query = db.query(DeviceSecurityHistory).filter(
+        DeviceSecurityHistory.asset_id == asset_id,
+        DeviceSecurityHistory.source == source,
     )
+    if integration_id is not None:
+        query = query.filter(DeviceSecurityHistory.integration_id == integration_id)
+    return query.order_by(DeviceSecurityHistory.synced_at.desc()).limit(limit).all()

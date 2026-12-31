@@ -176,7 +176,7 @@ def test_the_aurora_fonts_are_self_hosted_with_their_licences():
 CORE_PAGES = """/ /account /assets /contracts /renewals /people /suppliers /locations /integrations /audit /export/register
     /admin/users /admin/tokens /admin/branding /admin/classification /admin/categories /admin/fields /admin/sign-in
     /help/signing-in /admin/email /admin/email/templates /admin/email/templates/test /admin/email/log /help/email
-    /requests /requests/new /help /help/getting-started /help/iso27001 /assets/new?category=cloud_service
+    /software /software/decisions/new /help /help/getting-started /help/iso27001 /assets/new?category=cloud_service
     /suppliers/new""".split()
 
 

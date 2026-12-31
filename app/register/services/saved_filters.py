@@ -139,6 +139,25 @@ def get_own(db: Session, user: User, raw_id: object) -> SavedFilter | None:
     return saved if saved is not None and saved.user_id == user.id else None
 
 
+def rename_own(db: Session, user: User, raw_id: object, name: str) -> SavedFilter:
+    """Rename the person's own saved filter; its query stays unchanged. Flushes; caller commits."""
+    saved = get_own(db, user, raw_id)
+    if saved is None:
+        raise SavedFilterError("Saved filter not found.")
+    name = clean_name(name)
+    key = name.lower()
+    clash = (
+        db.query(SavedFilter)
+        .filter(SavedFilter.user_id == user.id, SavedFilter.name_key == key, SavedFilter.id != saved.id)
+        .first()
+    )
+    if clash is not None:
+        raise SavedFilterError("You already have a saved filter with that name.")
+    saved.name, saved.name_key, saved.updated_at = name, key, utcnow()
+    db.flush()
+    return saved
+
+
 def delete(db: Session, user: User, raw_id: object) -> SavedFilter | None:
     """Delete the person's own saved filter; returns it, or None when there is none to delete."""
     saved = get_own(db, user, raw_id)

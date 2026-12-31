@@ -87,7 +87,7 @@ class Product:
     explanation: str = "Publisher unverified"
     new: bool = False
     rows: list[Observation | Tally] = field(default_factory=list)
-    requests: list[int] = field(default_factory=list)
+    pre_install: bool = False
 
     @property
     def devices(self):
@@ -107,8 +107,8 @@ class Product:
 
 
 def reader(db, user, params):
-    if (not isinstance(user, User) or not user.id or user.id < 0 or not user.is_active
-            or not permissions.can(db, user, "assets")):
+    if (not isinstance(user, User) or not user.id or (user.id < 0 and user.company_id is None)
+            or not user.is_active or not permissions.can(db, user, "assets")):
         raise HTTPException(403, "An authorised asset reader is required.")
     scope = supplier_directory.scope_for_user(db, user, params.get("company_id", user.company_id),
                                               require_supplier=False)
@@ -184,8 +184,7 @@ def products(db, scope, context="internal", delivery="installed", *, people=Fals
         for product in profile.products:
             p = result.setdefault(product.key, Product(product.key, product.title, profile.name, profile.key,
                                                        profile.supplier_id, category(product.title, True),
-                                                       product.outcome, product.explanation, product.new,
-                                                       requests=product.requests))
+                                                       product.outcome, product.explanation, product.new))
             if p.profile != profile.key:
                 p.profile = p.supplier_id = None
                 p.publisher = "Multiple publishers"
@@ -194,10 +193,29 @@ def products(db, scope, context="internal", delivery="installed", *, people=Fals
     if only is not None:
         result = {key: product for key, product in result.items() if key == only}
     # The company's own recorded decision on a product outranks the supplier policy outcome.
-    for d in db.scalars(select(SoftwareDecision).where(SoftwareDecision.company_id == scope.company,
-                                                       SoftwareDecision.product.in_(list(result)))):
-        result[d.product].outcome = "review" if d.needs_review else d.decision
-        result[d.product].explanation = "Needs review" if d.needs_review else "Recorded company decision"
+    # Pre-install decisions (recorded before any device reports the software) also appear in the catalogue
+    # for unrestricted company readers so approvals and refusals exist before installation.
+    dec_query = select(SoftwareDecision).where(SoftwareDecision.company_id == scope.company)
+    if only is not None:
+        dec_query = dec_query.where(SoftwareDecision.product == only)
+    for d in db.scalars(dec_query):
+        if d.product in result:
+            result[d.product].outcome = "review" if d.needs_review else d.decision
+            result[d.product].explanation = "Needs review" if d.needs_review else "Recorded company decision"
+            if d.supplier_id and not result[d.product].supplier_id:
+                result[d.product].supplier_id = d.supplier_id
+        elif d.pre_install and delivery != "saas" and scope.unrestricted and d.title:
+            result[d.product] = Product(
+                d.product,
+                d.title,
+                d.publisher or "Pre-install catalogue",
+                None,
+                d.supplier_id,
+                category(d.title, True),
+                "review" if d.needs_review else d.decision,
+                "Needs review" if d.needs_review else "Pre-installation catalogue decision",
+                pre_install=True,
+            )
     sources = _sources(db, scope, evidence, now)
     ids = set().union(*(item.asset_ids for item in evidence))
     query = select(Asset.id, Asset.asset_tag, Asset.hostname, Asset.assigned_user_id, Asset.owner_id,
@@ -299,7 +317,11 @@ def filtered(items, params, *, report=False):
                 and (not state or r.state == state or state == "stale" and r.state != "current")
                 and (not device_id or str(r.asset_id) == device_id)
                 and device in catalogue.normal(f"{r.tag} {r.hostname}")]
-        if not rows and (report or tab != "approved" or any((version, missing, source, state, device_id, device))):
+        if not rows and (
+            report
+            or any((version, missing, source, state, device_id, device))
+            or (tab != "approved" and not p.pre_install)
+        ):
             continue
         if kind and p.kind != kind:
             omitted += 1

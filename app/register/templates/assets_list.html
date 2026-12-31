@@ -71,7 +71,7 @@
 {% set toolbar_views = [] %}
 {%- for f in saved_filters or () %}{% set _ = toolbar_views.append({"label": f.name, "href": "/assets?" ~ f.query, "current": current_query and f.query == current_query, "shared": false}) %}{% endfor %}
 {%- for f in shared_filters or () %}{% set _ = toolbar_views.append({"label": f.name, "href": "/assets?" ~ f.query, "current": current_query and f.query == current_query, "shared": true}) %}{% endfor %}
-{%- for v in controls.views or () %}{% set _ = toolbar_views.append({"label": v.label, "href": v.href, "current": false, "shared": false}) %}{% endfor %}
+{%- for v in controls.views or () %}{% set _ = toolbar_views.append({"label": v.label, "href": v.href, "current": false, "shared": v.shared|default(false), "is_default": v.is_default|default(false)}) %}{% endfor %}
 {% set toolbar_other = [] %}
 {%- for chip in builder.chips if not (area_baseline and chip.field_label == "Category") %}{% set _ = toolbar_other.append({"label": chip.sentence, "remove_href": chip.remove_href}) %}{% endfor %}
 {% set rule_href = "/admin/tags/rules/new?query=" ~ (current_query | urlencode) if (toolbar_other or q) and current_query and not controls.expr and user.role == "admin" and not access_limited and entitled("intelligence") else none %}
@@ -141,9 +141,6 @@
 {% endif %}
 {% if alert_filter_link %}
 <div class="notice"><a href="{{ alert_filter_link }}">Use this filter for an alert</a></div>
-{% endif %}
-{% if coverage_filter_link %}
-<div class="notice"><a href="{{ coverage_filter_link }}">Use this filter for a coverage gap alert</a></div>
 {% endif %}
 
 {% if type_strip and (type_strip[0].count or filtered) %}
@@ -285,6 +282,17 @@
     {% for f in saved_filters %}
     <li class="cell-forms">
       <a href="/assets?{{ f.query }}">{{ f.name }}</a>
+      <details class="menu">
+        <summary class="btn ghost small" aria-label="Rename saved filter {{ f.name }}">Rename</summary>
+        <div class="menu__list save-view__panel">
+          <form method="post" action="/assets/saved-filters/{{ f.id }}/rename">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <label for="sf-rename-{{ f.id }}">New name</label>
+            <input id="sf-rename-{{ f.id }}" type="text" name="name" value="{{ f.name }}" maxlength="100" required>
+            <button type="submit" class="btn small">Save</button>
+          </form>
+        </div>
+      </details>
       <form method="post" action="/assets/saved-filters/{{ f.id }}/delete" data-confirm="Delete the saved filter {{ f.name }}?">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <button type="submit" class="btn secondary small" aria-label="Delete saved filter {{ f.name }}">Delete</button>

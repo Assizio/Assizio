@@ -16,8 +16,12 @@ def exception_count(db, scope):
             corrected[product] = item.id
     links = dict(db.execute(select(PublisherLink.publisher, PublisherLink.supplier_id).filter_by(
         company_id=scope.company, role="publisher")).all())
-    decisions = dict(db.execute(select(SoftwareDecision.product, SoftwareDecision.decision).filter_by(
-        company_id=scope.company, needs_review=False)).all())
+    all_decisions = db.execute(
+        select(SoftwareDecision.product, SoftwareDecision.decision, SoftwareDecision.needs_review).filter_by(
+            company_id=scope.company
+        )
+    ).all()
+    decisions = {prod: dec for prod, dec, needs_rev in all_decisions if not needs_rev}
 
     # Leave installed scope, tag limits and company joins in the membership query.
     # Device, version and observation timestamps do not distinguish a product here.
@@ -49,4 +53,8 @@ def exception_count(db, scope):
         for item in profile.products:
             if outcomes.setdefault(item.key, item.outcome) != item.outcome:
                 outcomes[item.key] = "review"
+    # Match software_query.products(): a company's direct SoftwareDecision takes precedence over supplier revisions.
+    for prod, dec, needs_rev in all_decisions:
+        if prod in outcomes:
+            outcomes[prod] = "review" if needs_rev else dec
     return len(unknown - outcomes.keys()) + sum(value in software_query.EXCEPTIONS for value in outcomes.values())

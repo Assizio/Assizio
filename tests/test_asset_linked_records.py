@@ -15,10 +15,10 @@ from lxml.html import document_fromstring
 from sqlalchemy import event
 
 from app.models import (AssetLink, AssetMove, AssetRepair, AssetTag, AuditEvent, Contract, ContractAsset, Location,
-                        Mailbox, SoftwareRequest, Supplier, User)
+                        Mailbox, Supplier, User)
 from app.collaboration.services import suggestion_actions
 from app.platform import extensions
-from app.platform.services import access, audit, companies, modules
+from app.platform.services import access, audit, companies
 from app.register.routes import assets as asset_routes
 from app.register.services import asset_merge, linked_records, moves, repairs, tags
 from tests import paid_rows
@@ -28,8 +28,8 @@ pytestmark = pytest.mark.usefixtures("modules_on")
 TENANT_A = "11111111-1111-1111-1111-111111111111"
 TENANT_B = "22222222-2222-2222-2222-222222222222"
 VIEWS = ("", "?layout=timeline", "?tab=contracts", "?tab=relationships", "?tab=history", "?tab=discovery", "?tab=checkout")
-CONTRACT, REQUEST, REPAIR, MOVE, MAILBOX = "Zzcontract", "ZZ-REQ-7", "Zzfault", "Zzreason", "zzbox@example.test"
-EVERYTHING = (CONTRACT, REQUEST, REPAIR, MOVE)
+CONTRACT, REPAIR, MOVE, MAILBOX = "Zzcontract", "Zzfault", "Zzreason", "zzbox@example.test"
+EVERYTHING = (CONTRACT, REPAIR, MOVE)
 
 
 def _add(db, *rows):
@@ -52,13 +52,11 @@ def _link(db, asset, mark=""):
     contract = _add(db, Contract(name=CONTRACT + mark, kind="subscription", status="upcoming", company_id=asset.company_id,
                                  end_date=date(2027, 5, 1)))
     supplier = _add(db, Supplier(name="Zzsupplier" + mark))
-    request = _add(db, SoftwareRequest(application_name="Zzapplication" + mark, fs_ticket=REQUEST + mark,
-                                       decision="approved", asset_id=asset.id))
     _add(db, ContractAsset(contract_id=contract.id, asset_id=asset.id),
          AssetRepair(asset_id=asset.id, fault=REPAIR + mark, supplier_id=supplier.id, opened_by="zzopener@example.test"),
          AssetMove(asset_id=asset.id, reason=MOVE + mark, moved_on=date(2026, 12, 1), from_user_id=None,
                    to_user_id=db.query(User.id).filter_by(email="admin@example.test").scalar(), to_user_name="Zzperson", moved_by="zzmover@example.test", status="done"))
-    return SimpleNamespace(contract=contract, request=request, supplier=supplier)
+    return SimpleNamespace(contract=contract, supplier=supplier)
 
 
 def _mailbox(db, asset, tenant):
@@ -124,7 +122,7 @@ def _seen(text, *words):
 def test_built_in_roles_see_the_kinds_their_lists_show(world, role):
     text = world.read(world.people[role])
     assert _seen(text, *EVERYTHING, "Zzsupplier", "zzmover@example.test") == {*EVERYTHING, "Zzsupplier", "zzmover@example.test"}
-    assert f'href="/requests/{world.linked.request.id}"' in text and f"/assets/{world.asset.id}?tab=contracts" in text
+    assert f"/assets/{world.asset.id}?tab=contracts" in text
 
 
 def test_staff_reach_no_linked_record(db, world):
@@ -133,28 +131,26 @@ def test_staff_reach_no_linked_record(db, world):
     client = world.client(world.people["staff"])
     page = client.get(f"/a/{world.asset.asset_tag}")
     assert page.status_code == 200 and world.asset.asset_tag in page.text
-    assert not _seen(page.text, *EVERYTHING, "Zzsupplier", "Zzperson", "Zzapplication")
+    assert not _seen(page.text, *EVERYTHING, "Zzsupplier", "Zzperson")
     assert client.get(f"/assets/{world.asset.id}").status_code == 403
 
 
 @pytest.mark.parametrize("areas, words", [
     ({}, {REPAIR, MOVE}),
     ({"contracts": "view"}, {CONTRACT, REPAIR, MOVE}),
-    ({"requests": "view"}, {REQUEST, "Zzapplication", REPAIR, MOVE}),
-    ({"contracts": "edit", "requests": "edit"}, {CONTRACT, REQUEST, "Zzapplication", REPAIR, MOVE}),
+    ({"contracts": "edit"}, {CONTRACT, REPAIR, MOVE}),
     ({"suppliers": "view"}, {REPAIR, MOVE, "Zzsupplier"}),
 ])
 @pytest.mark.parametrize("level", ["view", "edit"])
 def test_a_custom_role_sees_only_the_kinds_it_may_view(db, world, level, areas, words):
     text = world.read(_custom(db, "Partial", world.a, {"assets": level, **areas}))
-    assert _seen(text, CONTRACT, REQUEST, "Zzapplication", REPAIR, MOVE, "Zzsupplier") == words
+    assert _seen(text, CONTRACT, REPAIR, MOVE, "Zzsupplier") == words
     # No tab, heading or link says that the kind exists.
     assert ("tab=contracts" in text) is ("contracts" in areas) and ("Linked contracts" in text) is ("contracts" in areas)
-    assert ("Software request" in text) is ("requests" in areas) and ("/requests/" in text) is ("requests" in areas)
 
 
 def test_a_custom_role_without_assets_opens_no_asset(db, world):
-    client = world.client(_custom(db, "Papers", world.a, {"contracts": "edit", "requests": "edit", "apps": "view"}))
+    client = world.client(_custom(db, "Papers", world.a, {"contracts": "edit", "apps": "view"}))
     assert client.get(f"/assets/{world.asset.id}").status_code == 403
     assert client.get(f"/a/{world.asset.asset_tag}").status_code == 404
 
@@ -271,12 +267,6 @@ def test_an_accepted_suggestion_names_no_contract_to_someone_without_contracts()
     assert linked_records.OBSERVED_SOURCE == suggestion_actions.OBSERVED_SOURCE
 
 
-def test_requests_are_gone_while_their_module_is_off(db, world):
-    modules.save(db, {**{key: True for key in modules.MODULES}, "software_requests": False}, "tests")
-    db.commit()
-    assert _seen(world.read(world.people["admin"]), *EVERYTHING) == {CONTRACT, REPAIR, MOVE}
-
-
 def test_a_refused_new_link_draws_the_page_with_the_same_limits(db, world):
     client = world.client(_custom(db, "Linker", world.a, {"assets": "edit"}))
     page = client.post(f"/assets/{world.asset.id}/links", data={"csrf_token": client.csrf, "to_asset_id": ""}).text
@@ -321,7 +311,7 @@ def test_another_companys_contract_and_asset_are_left_out(db, world, make_asset,
     assert _seen(history, *shown, "Zzbravo", "Zzgone", "Zzold") == shown
     # The rows that belong to the asset came with it.
     overview = client.get(f"/assets/{moved.id}").text
-    assert _seen(overview, REQUEST + "-B", REPAIR + "-B", MOVE + "-B") == {REQUEST + "-B", REPAIR + "-B", MOVE + "-B"}
+    assert _seen(overview, REPAIR + "-B", MOVE + "-B") == {REPAIR + "-B", MOVE + "-B"}
 
 
 def test_only_hidden_contracts_read_as_none(db, world, make_asset):
@@ -359,7 +349,7 @@ def test_a_tag_limit_reaches_the_linked_records(db, world, make_asset):
 def _context(db, user, asset):
     """Everything the page would be given, whichever tab is open."""
     found = [asset_routes._detail_context(db, asset, tab, user=user) for tab in ("overview", "contracts", "relationships")]
-    return {"requests": found[0]["requests"], "repairs": found[0]["repairs_card"], "moves": found[0]["moves_card"],
+    return {"repairs": found[0]["repairs_card"], "moves": found[0]["moves_card"],
             "mailbox": found[0]["mailbox"], "contracts": found[1]["contracts"],
             "links": found[2]["links_out"] + found[2]["links_in"]}
 
@@ -371,14 +361,14 @@ def test_an_asset_out_of_reach_gives_the_page_nothing(db, world):
     paid_rows.set_limits(db, [office.id], user=limited)
     world.asset.owner_id = world.box.owner_id = world.people["staff"].id  # staff find them, on My items only
     _add(db, AssetLink(from_asset_id=world.asset.id, to_asset_id=world.box.id, relation="depends_on"))
-    contracts_only = _custom(db, "Contracts only", world.a, {"contracts": "edit", "requests": "edit", "apps": "edit"})
+    contracts_only = _custom(db, "Contracts only", world.a, {"contracts": "edit", "apps": "edit"})
     db.commit()
     readers = [None, world.people["staff"], contracts_only, limited, _person(db, "Bravo admin", "admin", world.b)]
     for reader in readers:
         for asset in (world.asset, world.box):
             assert not any(_context(db, reader, asset).values()), reader and reader.display_name
     full = _context(db, world.people["editor"], world.asset)
-    assert full["requests"] and full["contracts"] and full["repairs"] and full["moves"] and full["links"]
+    assert full["contracts"] and full["repairs"] and full["moves"] and full["links"]
     assert access.current(db) is None  # the limited reader was refused by the gate, not by a limit on this session
 
 
@@ -390,7 +380,6 @@ def test_the_page_is_not_given_a_kind_the_reader_may_not_view(db, world):
 
     assert given("Assets", {"assets": "view"}) == {"repairs", "moves"}
     assert given("And contracts", {"assets": "view", "contracts": "view"}) == {"repairs", "moves", "contracts"}
-    assert given("And requests", {"assets": "view", "requests": "view"}) == {"repairs", "moves", "requests"}
 
 
 # ------------------------------------------------------------------ mailboxes
@@ -426,24 +415,26 @@ def test_a_mailbox_of_another_companys_tenant_is_left_out(db, world, make_asset)
 
 # ------------------------------------------------------------------ what the asset's own words say
 
-def test_the_journey_from_a_request_to_a_reader_who_may_not_see_it(db, world):
-    """Approve, create the asset, open it as three readers, then read the stored history again."""
-    request = _add(db, SoftwareRequest(application_name="Billing", fs_ticket="ZZ-9001", decision="approved",
-                                       application_type="web_saas"))
-    editor = world.client(world.people["editor"])
-    answer = editor.post(f"/requests/{request.id}/create-asset", data={"csrf_token": editor.csrf})
-    assert answer.status_code == 303
-    db.expire_all()
-    asset = db.get(SoftwareRequest, request.id).asset
-    assert answer.headers["location"] == f"/assets/{asset.id}"
-    asset.notes += " Kept by Finance.\nSecond line."
+def test_the_journey_from_a_request_to_a_reader_who_may_not_see_it(db, world, make_asset):
+    """Historical request-origin notes and audit summaries stay redacted on the asset page while stored rows keep them."""
+    asset = make_asset(
+        name="Billing",
+        company_id=world.a.id,
+        notes="Created from software request ZZ-9001. Kept by Finance.\nSecond line.",
+    )
+    audit.record(
+        db,
+        world.people["editor"].email,
+        "create",
+        "asset",
+        asset.id,
+        f"Created {asset.asset_tag} from software request ZZ-9001",
+        {"notes": [None, "Created from software request ZZ-9001."]},
+    )
     db.commit()
     text = world.read(_custom(db, "Assets only", world.a, {"assets": "edit", "contracts": "view"}), asset)
     assert "ZZ-9001" not in text and "software request" not in text.lower()
     assert f"Created {asset.asset_tag}</b>" in text and "Kept by Finance." in text and "Second line." in text
-    for reader in (world.people["viewer"], _custom(db, "Asker", world.a, {"assets": "view", "requests": "view"})):
-        shown = world.read(reader, asset)
-        assert f"Created {asset.asset_tag} from software request ZZ-9001" in shown and "Created from software request ZZ-9001." in shown
     # Only the page is shortened: the audit record and the notes are as they were written.
     stored = db.query(AuditEvent).filter_by(entity_type="asset", entity_id=asset.id, action="create").one()
     assert stored.summary.endswith("from software request ZZ-9001") and "ZZ-9001" in stored.changes["notes"][1]
@@ -455,13 +446,12 @@ def test_a_merge_counts_only_the_kinds_the_reader_may_view(db, world, make_asset
     source_id = world.asset.id
     asset_merge.merge(db, db.get(type(target), source_id), target, world.people["admin"])
     events = {}
-    for name, areas in {"none": {}, "contracts": {"contracts": "view"}, "requests": {"requests": "view"}}.items():
+    for name, areas in {"none": {}, "contracts": {"contracts": "view"}}.items():
         reader = _custom(db, f"Merge {name}", world.a, {"assets": "view", **areas})
         events[name] = _main(world.client(reader).get(f"/assets/{target.id}?tab=history").text)
-    labels = ("Contract links", "Software requests", "Repairs", "Moves")
+    labels = ("Contract links", "Repairs", "Moves")
     assert _seen(events["none"], *labels) == {"Repairs", "Moves"}
     assert _seen(events["contracts"], *labels) == {"Contract links", "Repairs", "Moves"}
-    assert _seen(events["requests"], *labels) == {"Software requests", "Repairs", "Moves"}
 
 
 def test_a_merge_that_moved_only_restricted_records_says_nothing_moved():
@@ -495,7 +485,7 @@ def test_contracts_keep_their_order(db, world, make_contract):
 
 @pytest.mark.parametrize("view", ["", "?tab=contracts", "?tab=relationships", "?tab=history"])
 def test_more_linked_records_cost_no_more_queries(app, db, world, make_asset, view):
-    client = world.client(_custom(db, "Counter", world.a, {"assets": "view", "contracts": "view", "requests": "view",
+    client = world.client(_custom(db, "Counter", world.a, {"assets": "view", "contracts": "view",
                                                            "suppliers": "view", "people": "view"}))
     seen = []
     event.listen(app.state.engine, "before_cursor_execute", lambda *args: seen.append(args[2]))

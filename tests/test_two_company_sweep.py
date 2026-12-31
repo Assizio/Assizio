@@ -13,10 +13,10 @@ from lxml.html import document_fromstring
 from app.collaboration.services import confirmations, notification_mail, service_desk
 from app.models import (
     Asset, AssetCheckout, AssetConfirmation, AssetTag, ContractAsset, DisposalBatch, Job, Notification, NotificationPreference,
-    SoftwareRequest, SourceRecord, Tag, issue_token, utcnow,
+    SourceRecord, Tag, issue_token, utcnow,
 )
 from app.platform.services import backups, job_handlers, job_runs, mail
-from app.register.services import software_query, stocktake
+from app.register.services import software_query
 from tests.helpers_collector_foundation import _connection
 from tests.test_company_sweep import MARKER, _client, _get_paths, _routes, _state, _text, world  # noqa: F401
 from tests.test_software_inventory import feed, grant
@@ -47,15 +47,11 @@ def _shows(reader, path, expected, **kwargs):
 
 def test_pages_and_exports_with_authorised_ids(app, db, world, reader):
     own, person = world["own"], world["people"]["editor"]
-    request = SoftwareRequest(application_name="Alpha request", decision="Pending", asset_id=own.id,
-                              requester_email=person.email, owner_id=person.id)
-    db.add(request)
     for contract in (world["own_contract"], world["contract"]):
         db.add(ContractAsset(asset_id=own.id, contract_id=contract.id))
     db.commit()
     ids = dict(world["ids"], company=world["b"].id, asset_id=own.id, tag=own.asset_tag,
                record_id=own.id, person_id=person.id, user_id=person.id,
-               request_id=request.id, req_id=request.id,
                contract_id=world["own_contract"].id, app_id=world["own_app"].id)
     expected = {
         "/assets": own.name, f"/assets/{own.id}": own.name, "/export/assets.csv": own.name,
@@ -64,7 +60,6 @@ def test_pages_and_exports_with_authorised_ids(app, db, world, reader):
         "/export/contracts.csv": world["own_contract"].name, "/people": person.email,
         f"/people/{person.id}": person.email, "/business-apps": world["own_app"].name,
         f"/business-apps/{ids['app_id']}": world["own_app"].name,
-        "/requests": request.application_name, f"/requests/{request.id}": request.application_name,
     }
     for path in dict.fromkeys(_get_paths(app, ids)):
         response = reader.get(path)
@@ -141,7 +136,7 @@ def test_triage(reader, world, db, make_asset, op):
 
 def test_token_api(client, db, world):
     own, hidden = world["own"], world["asset"]
-    scopes = ("read", "assets:create", "assets:update", "assets:retire", "requests:create")
+    scopes = ("read", "assets:create", "assets:update", "assets:retire")
     _, raw = issue_token(db, "Scoped", world["people"]["editor"], scopes)
     db.commit()
     headers = {"Authorization": f"Bearer {raw}"}
@@ -163,10 +158,6 @@ def test_token_api(client, db, world):
         assert client.post(path + "/retire", headers=headers).status_code == status
     made = client.post("/api/v1/assets", headers=headers, json={"name": "New", "category": "hardware"})
     assert made.status_code == 201 and db.get(Asset, made.json()["id"]).company_id == world["a"].id
-    body = {"application_name": "New", "decision": "denied", "decision_date": "2026-12-01"}
-    for person, status in ((world["theirs"], 400), (world["people"]["editor"], 201)):
-        response = client.post("/api/v1/requests", headers=headers, json={**body, "owner_id": person.id})
-        assert response.status_code == status and not MARKER.search(response.text)
     assert _state(db, world) == before
 
 
@@ -277,25 +268,6 @@ def test_import_only_matches_people_in_the_directory_company(app, db, settings, 
 
 
 @pytest.mark.parametrize("scheduled", [False, True])
-def test_warranty_job(app, db, world, run_jobs, reader, settings, scheduled):
-    from app.register.services import warranty
-    from tests.test_warranty_foundation import KEY, Lenovo, _found
-
-    assert not warranty.save_settings(db, settings.encryption_key, {"lenovo_enabled": "1", "lenovo_key": KEY}, "test")
-    own = world["own"]
-    own.manufacturer, own.serial_number = "LENOVO", "PF0AAAA1"
-    fake = Lenovo(known={own.serial_number: _found()})
-    app.state.warranty_client_factory = fake.client
-    if scheduled:
-        _queue(db, run_jobs, "cli", argv=["warranty-lookup"])
-    else:
-        _queue(db, run_jobs, "lookup.warranty")
-    assert fake.sent() == [[own.serial_number]]
-    assert own.warranty_end.isoformat() == "2027-02-28"
-    _shows(reader, f"/assets/{own.id}", own.serial_number)
-
-
-@pytest.mark.parametrize("scheduled", [False, True])
 def test_sync_job(db, world, run_jobs, monkeypatch, scheduled):
     from app.connectors import registry
     from tests.helpers_collector_foundation import _device
@@ -329,12 +301,12 @@ def test_scheduled_cleanup(db, world, run_jobs):
 
 def test_every_core_job_has_a_scenario():
     assert job_runs.JOBS == {
-        "sync", "owner-confirmations", "people-import", "licence-import", "warranty-lookup", "problem-reports-send",
-        "backup-check", "telemetry-housekeeping", "telemetry-warnings", "notifications-housekeeping",
-        "notifications-digest", "suggestions-weekly", "audit-seal", "loan-reminders",
+        "sync", "owner-confirmations", "people-import", "licence-import",
+        "backup-check", "notifications-housekeeping",
+        "notifications-digest", "suggestions-evaluate", "suggestions-weekly", "audit-seal", "loan-reminders",
     }
     assert set(job_handlers.HANDLERS) == {
-        "cli", "import.entra", "import.licences", "lookup.warranty", "sync.connection",
+        "cli", "csv_import", "import.entra", "import.licences", "sync.connection",
         "whats_new.emails", "notifications.emails", "service_desk.send",
     }
 
@@ -350,14 +322,6 @@ def test_report_exports(reader, db, world):
     for path in ("/reports/checkouts.csv", "/reports/confirmations.csv"):
         _shows(reader, path, own.asset_tag)
     _shows(reader, "/suppliers.csv", "Shared supplier")
-    take = stocktake.start(db, editor, world["location"].id)
-    db.commit()
-    path = f"/stock-takes/{take.id}"
-    for action, data in (("seen", {"code": own.asset_tag}), ("finish", {"confirm": "1"})):
-        response = reader.post(f"{path}/{action}", data={**data, "csrf_token": reader.csrf_token})
-        assert response.status_code == 303
-    csv = _shows(reader, path + "/results.csv", own.asset_tag)
-    assert world["asset"].asset_tag not in csv.text
 
 
 def test_core_api_and_bulk_inventory(app):
@@ -369,7 +333,7 @@ def test_core_api_and_bulk_inventory(app):
         ("GET", "/api/v1/assets"), ("GET", "/api/v1/assets/{asset_id}"), ("GET", "/api/v1/contracts"),
         ("GET", "/api/v1/summary"), ("GET", "/api/v1/software"), ("GET", "/api/v1/software/{product}/devices"),
         ("POST", "/api/v1/assets"), ("PATCH", "/api/v1/assets/{asset_id}"),
-        ("POST", "/api/v1/assets/{asset_id}/retire"), ("POST", "/api/v1/requests"),
+        ("POST", "/api/v1/assets/{asset_id}/retire"),
         ("POST", "/bulk/tags"), ("POST", "/bulk/stage"), ("POST", "/bulk/export"),
         ("POST", "/bulk/disposal-batch"), ("POST", "/discovered/bulk"),
     }
@@ -423,8 +387,7 @@ def test_weekly_suggestions(db, world, run_jobs, reader):
     _shows(reader, "/suggestions", world["own"].name)
 
 
-@pytest.mark.parametrize("command", ["backup-check", "telemetry-housekeeping", "telemetry-warnings",
-                                     "problem-reports-send", "audit-seal"])
+@pytest.mark.parametrize("command", ["backup-check", "audit-seal"])
 def test_register_maintenance(db, world, run_jobs, messages, command):
     # Register-wide maintenance has no reader. It must not alter company records or publish their contents.
     for kind in backups.CHECKED:

@@ -403,7 +403,7 @@ def test_seen_by_labels_every_value_on_a_phone(open_page, missing_devices, db):
 
 
 # ------------------------------------------------------------------ #865 import errors
-@pytest.mark.parametrize("content", [b"nonsense\n1\n", b"asset_tag,name,category\nZZ-999999,One,hardware\n,,nowhere\n"])
+@pytest.mark.parametrize("content", [b"name,name\n1,2\n", b"asset_tag,name,category\nZZ-999999,One,hardware\n,,nowhere\n"])
 def test_import_errors_take_focus_once(open_page, content):
     page = open_page("/import/assets")
     page.set_input_files("#file", {"name": "assets.csv", "mimeType": "text/csv", "buffer": content})

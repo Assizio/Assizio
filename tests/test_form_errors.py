@@ -95,16 +95,15 @@ def test_the_contract_form_puts_each_error_next_to_its_field(admin_client, db):
     assert "aria-invalid" not in reference.attrib
 
 
-def test_the_request_form_marks_its_fields_and_review_stages(admin_client):
-    page = admin_client.post("/requests/new", data={
-        "csrf_token": admin_client.csrf_token, "application_name": "Visio Plan 2", "decision": "approved",
-        "fs_ticket": "not a ticket", "review_secops_date": "someday", "currency": "GBP",
+def test_the_pre_install_decision_form_marks_its_fields(admin_client):
+    page = admin_client.post("/software/decisions/new", data={
+        "csrf_token": admin_client.csrf_token, "title": "", "publisher": "", "decision": "approved",
+        "next_review": "someday", "service_desk_url": "http://insecure.example.test/t/1",
     }).text
     doc = document_fromstring(page)
-    _assert_error(doc, "fs_ticket", "Service desk ticket must look like SR-12345 or INC0012345.")
-    review = one(doc.xpath("//*[@id='err-review_secops_date']"), "SecOps date error")
-    assert text(review).startswith("SecOps threat and security review: date must be a date in YYYY-MM-DD format")
-    _assert_error(doc, "review_secops_date", text(review))
+    _assert_error(doc, "dec-title", "Enter the software title.", name="title", error_key="title")
+    _assert_error(doc, "dec-publisher", "Enter the publisher or vendor name.", name="publisher", error_key="publisher")
+    _assert_error(doc, "dec-review", "Enter the next review as a date.", name="next_review", error_key="next_review")
 
 
 def test_a_required_custom_field_is_marked_on_the_asset_form(admin_client, db):

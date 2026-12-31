@@ -13,34 +13,10 @@ import pytest
 from sqlalchemy import event
 from starlette.requests import Request
 
-from app.models import Asset, AuditEvent, Location, SoftwareRequest, Supplier, User
-from app.models import ApiToken
-from app.collaboration.routes import requests as request_routes
+from app.models import ApiToken, Asset, AuditEvent, Contract, Location, SoftwareDecision, Supplier, User
+from app.platform.services import companies
 from app.reporting.services.reports import dashboard_metrics, renewal_notice_date
 from app.templating import fmt_money, render
-
-
-def post_route(app, db, request, request_id):
-    """Call the create_asset_from_request route directly (sync def since G5, plain args)."""
-    return request_routes.create_asset_from_request(request, request_id, db=db, user=_admin(db), _csrf="x")
-
-
-def _admin(db) -> User:
-    return db.query(User).filter_by(email="admin@example.test").one()
-
-
-def fake_request(app, session: dict) -> Request:
-    """A Request carrying only an app and a session dict (what the route touches)."""
-    scope = {
-        "type": "http",
-        "method": "POST",
-        "path": "/requests/1/create-asset",
-        "headers": [],
-        "query_string": b"",
-        "app": app,
-        "session": session,
-    }
-    return Request(scope)
 
 
 # ---------------------------------------------------------------------------
@@ -80,7 +56,7 @@ def test_notice_days_above_cap_refused(admin_client, db):
     )
     assert response.status_code == 200
     assert "Notice period must be between 0 and 3650 days." in response.text
-    assert db.query(SoftwareRequest).filter_by(application_name="Huge notice").first() is None
+    assert db.query(Contract).filter_by(name="Huge notice").first() is None
 
 
 def test_quantity_above_cap_refused(admin_client, db):
@@ -183,10 +159,6 @@ def test_contract_auto_renew_false_string_stays_false(admin_client, db):
         },
     )
     assert response.status_code == 303
-    contract = db.query(SoftwareRequest).filter_by(application_name="No auto").first()
-    assert contract is None  # sanity: contracts are not requests
-    from app.models import Contract
-
     contract = db.query(Contract).filter_by(name="No auto").one()
     assert contract.auto_renew is False
 
@@ -478,16 +450,20 @@ def test_location_name_unique_case_insensitively(admin_client, db):
 # Item 11: delete guards
 # ---------------------------------------------------------------------------
 
-def test_person_delete_blocked_by_software_request(admin_client, db):
-    """OLD: only assets and contracts were checked; a request owner was deleted and
-    the request's owner silently became NULL."""
-    person = User(email="ownerreq@example.test", display_name="Req Owner", role="editor")
+def test_person_delete_blocked_by_software_decision(admin_client, db):
+    """OLD: only assets and contracts were checked; a software decision reviewer could be deleted."""
+    person = User(email="ownerreq@example.test", display_name="Decision Reviewer", role="editor")
     db.add(person)
     db.commit()
-    req = SoftwareRequest(
-        application_name="Needs owner", requester_email="x@example.test", decision="approved", owner_id=person.id
+    db.add(
+        SoftwareDecision(
+            company_id=person.company_id,
+            product="needs-reviewer",
+            title="Needs reviewer",
+            decision="approved",
+            reviewer_id=person.id,
+        )
     )
-    db.add(req)
     db.commit()
     response = admin_client.post(f"/people/{person.id}/delete", data={"csrf_token": admin_client.csrf_token})
     assert response.status_code == 200
@@ -508,15 +484,16 @@ def test_person_delete_blocked_by_active_api_token(admin_client, db):
     assert db.get(User, person.id) is not None
 
 
-def test_supplier_delete_blocked_by_software_request(admin_client, db):
+def test_supplier_delete_blocked_by_software_decision(admin_client, db):
     """OLD: only assets and contracts were checked for suppliers."""
     supplier = Supplier(name="Requested vendor")
     db.add(supplier)
     db.commit()
     db.add(
-        SoftwareRequest(
-            application_name="Bought via vendor",
-            requester_email="x@example.test",
+        SoftwareDecision(
+            company_id=companies.first_company(db).id,
+            product="bought-via-vendor",
+            title="Bought via vendor",
             decision="approved",
             supplier_id=supplier.id,
         )
@@ -526,51 +503,6 @@ def test_supplier_delete_blocked_by_software_request(admin_client, db):
     assert response.status_code == 200
     assert "cannot be deleted" in response.text
     assert db.get(Supplier, supplier.id) is not None
-
-
-# ---------------------------------------------------------------------------
-# Item 12: double 'Create asset'
-# ---------------------------------------------------------------------------
-
-def test_second_click_does_not_leave_a_second_asset(app, db):
-    """OLD: two overlapping clicks each created an asset (blind req.asset_id write)."""
-    req = SoftwareRequest(application_name="Zoom", requester_email="x@example.test", decision="approved")
-    db.add(req)
-    db.commit()
-
-    first = post_route(app, db, fake_request(app, {}), req.id)
-    assert first.status_code == 303
-    first_location = first.headers["location"]
-    assert first_location.startswith("/assets/")
-    assert db.query(Asset).count() == 1
-
-    # Simulate the race: serve the route a stale, detached request that still thinks it
-    # is unlinked while the live row already points at the first asset.
-    real_loader = request_routes._get_request_or_404
-
-    def stale_loader(session, request_id, user):
-        # Only the first read is stale. After the refused update the route reads the live row again (#807).
-        routes_module._get_request_or_404 = real_loader
-        stale = real_loader(session, request_id, user)
-        session.expunge(stale)
-        stale.asset_id = None
-        return stale
-
-    import app.collaboration.routes.requests as routes_module
-
-    original = routes_module._get_request_or_404
-    routes_module._get_request_or_404 = stale_loader
-    try:
-        second = post_route(app, db, fake_request(app, {}), req.id)
-    finally:
-        routes_module._get_request_or_404 = original
-
-    assert second.status_code == 303
-    assert second.headers["location"] == first_location
-    assert db.query(Asset).count() == 1
-    # The stale copy was expunged from this session by the race simulation; re-read the row.
-    linked_id = db.query(SoftwareRequest.asset_id).filter(SoftwareRequest.id == req.id).scalar()
-    assert linked_id is not None
 
 
 # ---------------------------------------------------------------------------
@@ -835,30 +767,6 @@ def test_api_contracts_list_fixed_query_shape(app, admin_client, db, make_contra
         response = admin_client.get("/api/v1/contracts", params={"limit": 50})
         assert response.status_code == 200
     assert len(counter.statements) <= 8, counter.statements  # 2.44.0: +1, the reader's limits by tag; 3.2.0: +1, the ended-session check (#341)
-
-
-def test_request_list_fixed_query_shape(app, admin_client, db):
-    """OLD: each request row lazy-loaded its owner, supplier, asset and reviews."""
-    from app.models import Supplier, User
-
-    admin = _admin(db)
-    for n in range(10):
-        sup = Supplier(name=f"ReqSup {n}")
-        db.add(sup)
-        db.commit()
-        db.add(
-            SoftwareRequest(
-                application_name=f"App {n}", requester_email="x@example.test",
-                decision="approved", owner_id=admin.id, supplier_id=sup.id,
-            )
-        )
-        db.commit()
-    db.expire_all()
-    with StatementCounter(app.state.engine) as counter:
-        response = admin_client.get("/requests")
-        assert response.status_code == 200
-    # old: 13 statements for 10 rows; new: constant shape
-    assert len(counter.statements) <= 8, counter.statements
 
 
 def test_contract_detail_fixed_query_shape(app, admin_client, db, make_contract, make_asset):

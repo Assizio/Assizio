@@ -14,7 +14,7 @@ from tests.html_query import one, text as html_text
 ROOT = Path(__file__).resolve().parents[1]
 APP_JS = (ROOT / "app/static/js/app.js").read_text(encoding="utf-8")
 
-KIND_ORDER = ["asset", "person", "team", "contract", "supplier", "request", "location"]
+KIND_ORDER = ["asset", "person", "team", "contract", "supplier", "location"]
 
 
 def _by_class(root, tag, token):
@@ -87,13 +87,10 @@ def marigold(db, make_asset, make_contract):
     rows["team"] = models.Team(name="Marigold Crew", name_key="marigold crew", source="manual")
     rows["contract"] = make_contract(name="Marigold Lease")
     rows["supplier"] = models.Supplier(name="Marigold Foundry", country="United Kingdom")
-    rows["request"] = models.SoftwareRequest(application_name="Marigold Suite", decision="pending",
-                                             fs_ticket="SR-90001")
     rows["location"] = models.Location(name="Marigold Hall", kind="Office", address="4 Marigold Way")
     db.add(rows["person"])
     db.add(rows["team"])
     db.add(rows["supplier"])
-    db.add(rows["request"])
     db.add(rows["location"])
     db.commit()
     return rows
@@ -199,7 +196,7 @@ def test_one_section_per_group_in_kind_order_with_the_right_ids_and_headings(app
     doc = document_fromstring(page)
     groups = _groups(doc)
     assert [group.get("id") for group in groups] == [f"results-{kind}" for kind in KIND_ORDER]
-    labels = ["Assets", "People", "Teams", "Contracts", "Suppliers", "Software requests", "Locations"]
+    labels = ["Assets", "People", "Teams", "Contracts", "Suppliers", "Locations"]
     for group, kind, label in zip(groups, KIND_ORDER, labels, strict=True):
         title_id = f"results-{kind}-title"
         assert group.get("aria-labelledby") == title_id
@@ -440,7 +437,7 @@ def test_the_getting_started_help_page_holds_the_searching_section(app, db, leve
     assert response.status_code == 200
     page = response.text
     assert "Searching" in [html_text(h) for h in document_fromstring(page).xpath("//article//section/h2")]
-    assert "software requests and locations at once" in page
+    assert "contracts, suppliers and locations at once" in page
     assert "custom fields included" in page
     assert ("You only find what you could already open, and the search only offers pages your access level "
             "can open.") in page

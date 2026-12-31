@@ -18,9 +18,6 @@ KNOWN_GAPS: dict[str, dict[str, int]] = {}  # every fault listed in 3.18.1 was c
 FORMS = [
     ("/admin/branding", "/admin/branding/edit", {"primary": "not a colour"}),
     ("/admin/notifications", "/admin/notifications/edit", {}),
-    ("/admin/coverage-alerts/new", None, {
-        "name": "", "enabled": "on", "pairs": "unknown:pair", "people": "x", "teams": "x", "grace_days": "-1",
-        "asset_filter": "", "recipients": "not an address"}),
     ("/admin/email-alerts/new", None, {
         "name": "", "enabled": "on", "kinds": "warranty", "days_warranty": "-4", "people": "999999",
         "recipients": "not an address", "frequency": "weekly", "weekday": "9"}),
@@ -43,7 +40,7 @@ def _compare(found: list[str], known: dict[str, int]) -> None:
 def test_a_refused_form_leads_to_each_error_and_names_every_control(admin_client, db, address, page, form):
     from app.platform import extensions
 
-    if address in ("/admin/coverage-alerts/new", "/admin/email-alerts/new") and not extensions.load().has("ee.intelligence"):
+    if address == "/admin/email-alerts/new" and not extensions.load().has("ee.intelligence"):
         pytest.skip("Alert rule forms require Assizio Intelligence")
     db.add(User(email="kim@example.test", display_name="Kim", role="viewer", is_active=True))  # fills the People group
     db.commit()

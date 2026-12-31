@@ -8,7 +8,7 @@ import re
 from fastapi.testclient import TestClient
 from lxml.html import HtmlElement, document_fromstring
 
-from app.models import Location, SoftwareRequest, Supplier, User
+from app.models import Location, Supplier, User
 from tests.html_query import one, text
 
 _n = [0]
@@ -53,13 +53,12 @@ def _records(db, make_asset, make_contract):
     supplier = Supplier(name="Acme Hosting", country="United Kingdom", criticality=3, contact_name="Pat Contact",
                         contact_email="pat@acme.example", website="https://acme.example", company_number="0123",
                         grc_reference="GRC-9", review_outcome="approved")
-    request = SoftwareRequest(application_name="Diagram tool", decision="approved")
-    db.add_all([supplier, request])
+    db.add(supplier)
     db.commit()
     asset = make_asset(name="Dell Latitude", owner_id=person.id, supplier_id=supplier.id)
     contract = make_contract(name="Hosting contract")
     return {"assets": asset.id, "people": person.id, "contracts": contract.id, "suppliers": supplier.id,
-            "requests": request.id, "_supplier": supplier, "_person": person}
+            "_supplier": supplier, "_person": person}
 
 
 # --------------------------------------------------------------------------- the two new record pages
@@ -165,7 +164,7 @@ def test_every_record_page_a_quick_view_loads_answers_each_role_as_the_full_page
     rec = _records(db, make_asset, make_contract)
     clients = {"admin": admin_client, "editor": _client(app, _user(db, "editor")),
                "viewer": _client(app, _user(db, "viewer")), "staff": _client(app, _user(db, "staff"))}
-    for kind in ("assets", "people", "contracts", "suppliers", "requests"):
+    for kind in ("assets", "people", "contracts", "suppliers"):
         path = f"/{kind}/{rec[kind]}"
         for role, client in clients.items():
             response = client.get(path)
@@ -191,7 +190,7 @@ def test_staff_get_no_panel_and_no_lists(app, db):
     page = staff.get("/my-assets").text
     assert 'id="sheet"' not in page and "panels.js" not in page
     assert not document_fromstring(page).xpath("//*[@id='sheet']")
-    for path in ("/assets", "/people", "/contracts", "/suppliers", "/requests"):
+    for path in ("/assets", "/people", "/contracts", "/suppliers"):
         assert staff.get(path).status_code == 403
 
 
@@ -208,7 +207,7 @@ def test_the_panel_shell_is_on_every_page_for_register_levels_with_its_wording(a
         assert shell.xpath(".//button[@data-sheet-close]") and shell.xpath(".//a[@data-sheet-full]")
         # Keep the raw client hook spelling and entity checks scoped to this dialog.
         (source,) = re.findall(r"""<dialog\b(?=[^>]*\sid\s*=\s*["']sheet["']).*?</dialog\s*>""", page, re.DOTALL)
-        for kind in ("assets", "people", "contracts", "suppliers", "requests"):
+        for kind in ("assets", "people", "contracts", "suppliers"):
             assert f'data-sheet-kind="{kind}"' in source
             assert shell.xpath(".//*[@data-sheet-kind=$kind]", kind=kind)
         refused = one(shell.xpath(".//*[@data-sheet-msg='refused']"), "access refusal")

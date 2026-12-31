@@ -342,15 +342,28 @@ def retire_missing_machines(db: Session, integration: Integration, now: datetime
     from app.register.services import lifecycle
 
     lifecycle.set_actor(db, f"connector:{kind}")  # #201: the stage history says which connector retired it
-    from app.connectors.reconcile import RECONCILE_LOCK_ID
+    from app.connectors.reconcile import INTEGRATION_SYNC_LOCK_CLASS
 
-    db.execute(text("SELECT pg_advisory_xact_lock(:id)"), {"id": RECONCILE_LOCK_ID})
+    db.execute(
+        text("SELECT pg_advisory_xact_lock(:c, :k)"),
+        {"c": INTEGRATION_SYNC_LOCK_CLASS, "k": int(integration.id)},
+    )
     now = now or utcnow()
     grace, after = grace_days_for(kind, settings), retire_after_days(settings)
     due = due_for_retirement(db, kind, grace, after, now=now, integration_id=integration.id)
     left = held_back(db, integration, due)
     if left:
         due = [row for row in due if row.asset.id not in left]
+    if not due:
+        db.commit()
+        return RetireOutcome(out_of_scope=len(left))
+    # Lock due Asset rows in strict ascending id order before retiring so concurrent syncs never deadlock.
+    due_ids = sorted({row.asset.id for row in due})
+    locked_assets = {
+        a.id: a
+        for a in db.query(Asset).filter(Asset.id.in_(due_ids)).order_by(Asset.id.asc()).with_for_update().populate_existing().all()
+    }
+    due = [row for row in due if (a := locked_assets.get(row.asset.id)) is not None and a.lifecycle_stage not in ("retired", "disposed", "lost")]
     if not due:
         db.commit()
         return RetireOutcome(out_of_scope=len(left))

@@ -8,7 +8,7 @@ from sqlalchemy import insert, select
 from app.connectors.services.software_inventory import digest
 from app.models import (
     Asset, AssetTag, BusinessService, Company, Contract, EntityLink, Integration, IntegrationRun,
-    SoftwareObservation, SoftwareSnapshot, SourceRecord, SuggestionDismissal, Supplier, Tag, User, utcnow,
+    SoftwareObservation, SoftwareSnapshot, SourceRecord, Suggestion, Supplier, Tag, User, utcnow,
 )
 
 PUBLISHER = "Estate Tools"
@@ -59,8 +59,12 @@ def seed(db, size):
              end_of_life=today + timedelta(days=i % 240 - 15)) for i in range(size)))
     ids = tuple(db.scalars(select(Asset.id).order_by(Asset.asset_tag)))
     _insert(db, AssetTag, (dict(asset_id=aid, tag_id=tag.id) for aid in ids[::2]))
-    _insert(db, SuggestionDismissal, (
-        dict(asset_id=aid, check_key="warranty", until=today + timedelta(days=7)) for aid in ids[::25]))
+    _insert(db, Suggestion, (
+        dict(company_id=company, tier="deterministic", rule_key="warranty", fingerprint=f"warranty:asset:{aid}",
+             severity="low", entity_type="asset", entity_id=aid, title="Warranty ending",
+             rationale="Warranty ends soon.", status="snoozed", snoozed_until=today + timedelta(days=7),
+             evidence_json={"signal_keys": []}, created_at=now, updated_at=now)
+        for aid in ids[::25]))
     _insert(db, Contract, (
         dict(company_id=company, name=f"Contract {i}", kind="subscription", supplier_id=supplier.id,
              end_date=today - timedelta(days=i % 15)) for i in range(max(1, size // 10))))

@@ -31,15 +31,9 @@ FIELD_PREFIX = "channel_"
 _BACK = re.compile(r"/notifications(\?[A-Za-z0-9_=&]{0,200})?")
 
 
-def _problem_reports_on(request: Request) -> bool:
-    from app.platform.services import problem_reports
-
-    return problem_reports.available(getattr(request.app.state, "settings", None))
-
-
 def _receivable(request: Request, db: Session, user: User) -> list[str]:
     """The kinds this person may receive (call 13 and the Staff rule in call 15)."""
-    kinds = notifications.offered_kinds(problem_reports=_problem_reports_on(request))
+    kinds = notifications.offered_kinds()
     return [kind for kind in kinds if notifications.may_receive(db, user, kind)]
 
 
@@ -224,7 +218,7 @@ def _admin_note(info: notifications.KindInfo) -> str:
 def _admin_page(request: Request, db: Session, values: dict[str, str] | None = None,
                 errors: list | None = None, template: str | None = None) -> Response:
     current = values or notifications.defaults(db)
-    offered = notifications.offered_kinds(problem_reports=_problem_reports_on(request))
+    offered = notifications.offered_kinds()
     rows = [{"kind": kind, "label": info.label, "field": FIELD_PREFIX + kind, "value": current.get(kind, info.default),
              "note": _admin_note(info)} for kind in offered for info in [notifications.KINDS[kind]]]
     # DDR-017: the summary reads the saved defaults; a refused change re-renders the edit page.
@@ -249,7 +243,7 @@ def admin_notifications_edit(request: Request, db: Session = Depends(get_db),
 @router.post(ADMIN_PAGE)
 def save_admin_notifications(request: Request, db: Session = Depends(get_db), user: User = Depends(user_dep("admin")),
                              _csrf: object = Depends(require_csrf), form: dict[str, str] = Depends(form_fields)) -> Response:
-    values, errors = _read_channels(form, notifications.offered_kinds(problem_reports=_problem_reports_on(request)))
+    values, errors = _read_channels(form, notifications.offered_kinds())
     if errors:
         return _admin_page(request, db, values, errors)
     problems = notifications.save_defaults(db, values, user.email)

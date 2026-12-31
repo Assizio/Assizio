@@ -515,6 +515,6 @@ canonical_example: {{ list_controls(controls) }}
 {% from "_list_query.html" import list_query with context %}
 {% set saved = request.query_params.get("saved_view") if request is defined and request else none %}
 {% set toolbar_views = [] %}
-{%- for v in model.views or () %}{% set _ = toolbar_views.append({"label": v.label, "href": v.href, "shared": v.shared, "current": saved is not none and v.id is defined and saved == v.id|string}) %}{% endfor %}
+{%- for v in model.views or () %}{% set _ = toolbar_views.append({"label": v.label, "href": v.href, "shared": v.shared, "is_default": v.is_default|default(false), "current": saved is not none and v.id is defined and saved == v.id|string}) %}{% endfor %}
 {{ list_query(model, model.tree, toolbar_views, other=other, all_label="All") }}
 {%- endmacro %}

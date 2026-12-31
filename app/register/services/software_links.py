@@ -5,7 +5,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.connectors.services import software_catalogue as catalogue
-from app.models import BusinessApplication, Company, SoftwareApplicationLink, User
+from app.models import BusinessApplication, Company, SoftwareApplicationLink, SoftwareDecision, User
 from app.platform.services import access, audit, entity_registry
 from app.register.services import business_apps
 from app.register.services.supplier_directory import _positive_id
@@ -18,7 +18,16 @@ def additional_products(db, scope):
     if not scope.allowed():
         return set()
     linked = replace(scope, reconcile=False)
-    return {r.product for r in saas_store.load(db, linked).evidence(db, linked) if r.product and r.asset_id}
+    pre_install = {
+        row
+        for row in db.scalars(
+            select(SoftwareDecision.product).where(
+                SoftwareDecision.company_id == scope.company,
+                SoftwareDecision.pre_install.is_(True),
+            )
+        )
+    } if linked.unrestricted else set()
+    return {r.product for r in saas_store.load(db, linked).evidence(db, linked) if r.product and r.asset_id} | pre_install
 
 
 def reviewed_apps(db, scope, products, *, visible_products=None) -> dict[str, set[int]]:
@@ -70,6 +79,10 @@ def change(db, scope, product, actor, form):
         link = db.query(SoftwareApplicationLink).filter_by(
             company_id=scope.company, product=product, application_id=app.id).one()
         db.delete(link)
+        dec = db.query(SoftwareDecision).filter_by(
+            company_id=scope.company, product=product, business_app_id=app.id).one_or_none()
+        if dec is not None:
+            dec.business_app_id = None
     else:
         owner = db.scalar(select(User.id).where(User.id == app.owner_id, User.company_id == scope.company,
                                                  User.is_active.is_(True)).with_for_update(read=True))

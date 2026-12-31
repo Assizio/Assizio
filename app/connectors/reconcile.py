@@ -48,7 +48,6 @@ String values are cut to their column width before they are stored.
 from __future__ import annotations
 
 import logging
-from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
@@ -57,11 +56,12 @@ from sqlalchemy import Engine, func, text, update
 from sqlalchemy.orm import Session
 
 from app import constants
-from app.connectors.base import Connector, ConnectorError, DiscoveredDevice, DiscoveredSoftware, normalise_mac
-from app.models import Asset, AssetCheckout, Integration, IntegrationRun, SourceRecord, User, utcnow
+from app.connectors.base import Connector, ConnectorError, DiscoveredDevice, normalise_mac
+from app.models import (Asset, AssetCheckout, Integration, IntegrationRun, ReconciliationQueueItem,
+                        SourceRecord, User, utcnow)
 from app.platform.services import audit
 from app.connectors import registry
-from app.connectors.services import device_security, software_gate, software_posture, source_presence
+from app.connectors.services import asset_matching, device_security, software_gate, software_posture, source_presence
 from app.collaboration.services import notify_sources, service_desk  # #268
 from app.register.services.assets import MAX_LIST_ITEMS, asset_snapshot, next_asset_tag
 
@@ -78,13 +78,16 @@ REFRESH_FIELDS = constants.CONNECTOR_REFRESH_FIELDS
 FILL_FIELDS = ("serial_number", "hostname", "entra_device_id", "manufacturer", "model")
 # Telemetry that changes on most syncs; left out of per-asset audit diffs to keep the log useful.
 NOISY_AUDIT_FIELDS = {"last_seen", "ip_addresses", "attributes"}
-MAX_SOFTWARE_TITLES = 5000
 # Whether a sync marked running is still alive (2.14.0, docs/HOUSEKEEPING-SPEC.md): each sync holds a
 # session-level advisory lock (class RUN_LOCK_CLASS, key the run id) on a connection of its own while it
 # runs. PostgreSQL drops the lock when that connection ends, also when the process is killed or the
 # container restarts, so a running row whose lock nobody holds belongs to a dead process. This replaces
 # the 2-hour rule (STALE_RUN_SECONDS), which ended long syncs and let dead ones block for two hours.
-from app.platform.services.lock_ids import RUN_LOCK_CLASS  # noqa: E402,F401  (registry, #411)
+from app.platform.services.lock_ids import (  # noqa: E402,F401  (registry, #411)
+    INTEGRATION_SYNC_LOCK_CLASS,
+    MATCH_KEY_LOCK_CLASS,
+    RUN_LOCK_CLASS,
+)
 ABANDONED = "Abandoned: the process running it stopped before it finished (for example a restart)."
 
 
@@ -106,19 +109,11 @@ class SyncResult:
 
 # ------------------------------------------------------------------ helpers
 def _short(hostname: str | None) -> str | None:
-    if not hostname:
-        return None
-    short = hostname.strip().lower().split(".", 1)[0]
-    return short or None
+    return asset_matching.normalise_short_host(hostname)
 
 
 def _serial_key(serial: str | None) -> str | None:
-    if not serial:
-        return None
-    key = serial.strip().lower()
-    if key in constants.PLACEHOLDER_SERIALS or len(set(key)) == 1:  # one character repeated: "00000000"
-        return None
-    return key
+    return asset_matching.normalise_serial(serial)
 
 
 def _fit(name: str, value):
@@ -142,55 +137,72 @@ def _json_safe(value):
     return value
 
 
-class _Index:
-    """In-memory lookups over device assets, kept current as the run creates assets. With ``company_id`` (2.47.0,
-    design call 4) only that company's assets are candidates: matching never crosses companies."""
+class _Index(asset_matching.BatchedAssetIndex):
+    """Candidate asset index backed by batched indexed DB queries (Wave 12, Item 20).
 
-    def __init__(self, db: Session, company_id: int | None = None):
-        self.entra: dict[str, set[int]] = defaultdict(set)
-        self.serial: dict[str, set[int]] = defaultdict(set)
-        self.mac: dict[str, set[int]] = defaultdict(set)
-        self.host: dict[str, set[int]] = defaultdict(set)
-        query = db.query(
-            Asset.id, Asset.category, Asset.entra_device_id, Asset.serial_number, Asset.mac_addresses, Asset.hostname
-        )
-        if company_id is not None:
-            query = query.filter(Asset.company_id == company_id)
-        query = query.filter(Asset.merged_into_asset_id.is_(None))  # #537: a merged-away asset is never matched again
-        rows = query.all()
-        for row in rows:
-            self._add(row.id, row.category, row.entra_device_id, row.serial_number, row.mac_addresses, row.hostname)
+    When ``devices`` is passed, only candidate assets matching the batch's identifiers are queried
+    (<= 500 keys per statement via functional/GIN indexes). Omitting ``devices`` falls back to
+    ``full_register`` for direct legacy test callers only."""
 
-    def _add(self, asset_id, category, entra, serial, macs, hostname) -> None:
-        if entra:
-            self.entra[entra.strip().lower()].add(asset_id)
-        if category not in constants.DEVICE_CATEGORIES:
-            return
-        key = _serial_key(serial)
-        if key:
-            self.serial[key].add(asset_id)
-        for mac in macs or []:
-            norm = normalise_mac(mac)
-            if norm:
-                self.mac[norm].add(asset_id)
-        short = _short(hostname)
-        if short:
-            self.host[short].add(asset_id)
-
-    def add_asset(self, asset: Asset) -> None:
-        self._add(asset.id, asset.category, asset.entra_device_id, asset.serial_number, asset.mac_addresses, asset.hostname)
+    def __init__(
+        self,
+        db: Session,
+        company_id: int | None = None,
+        devices: Iterable[DiscoveredDevice] | None = None,
+    ):
+        super().__init__(company_id=company_id)
+        if devices is not None:
+            loaded = asset_matching.BatchedAssetIndex.for_devices(db, devices, company_id)
+        else:
+            loaded = asset_matching.BatchedAssetIndex.full_register(db, company_id)
+        self.entra = loaded.entra
+        self.bios = loaded.bios
+        self.cloud = loaded.cloud
+        self.edr = loaded.edr
+        self.serial = loaded.serial
+        self.mac = loaded.mac
+        self.host = loaded.host
+        self.tag = loaded.tag
+        self.asset_bios = loaded.asset_bios
+        self.asset_cloud = loaded.asset_cloud
+        self.asset_edr = loaded.asset_edr
+        self.source_keys_loaded = loaded.source_keys_loaded
+        self.query_count = loaded.query_count
 
 
 class _TagAllocator:
     """Asset tags for one sync run, through services.assets.next_asset_tag (locks and counts).
 
-    The first tag per prefix rescans the table; later ones in the same run only bump the
-    counter, which is safe because the first allocation took the write lock for the run.
+    ``prelock_categories`` acquires ``tag_counters`` row locks in strict alphabetical prefix order
+    before any allocation so two concurrent syncs or CSV imports allocating across mixed categories
+    (e.g. hardware + virtual) can never deadlock on ``tag_counters``.
     """
 
     def __init__(self, db: Session):
         self.db = db
         self.scanned: set[str] = set()
+
+    def prelock_categories(self, categories: Iterable[str]) -> list[str]:
+        """Lock ``tag_counters`` rows in sorted ascending prefix order for every known category."""
+        from sqlalchemy.exc import IntegrityError
+        from app.models import TagCounter
+        from app.register.services.categories import registry as category_registry
+
+        reg = category_registry(self.db)
+        prefixes = sorted({reg.prefix(cat) for cat in categories if reg.is_known(cat)})
+        for prefix in prefixes:
+            touched = self.db.execute(
+                update(TagCounter).where(TagCounter.prefix == prefix).values(last=TagCounter.last)
+            ).rowcount
+            if not touched:
+                try:
+                    with self.db.begin_nested():
+                        self.db.add(TagCounter(prefix=prefix, last=0))
+                except IntegrityError:
+                    self.db.execute(
+                        update(TagCounter).where(TagCounter.prefix == prefix).values(last=TagCounter.last)
+                    )
+        return prefixes
 
     def allocate(self, category: str) -> str:
         tag = next_asset_tag(self.db, category, rescan=category not in self.scanned)
@@ -207,12 +219,12 @@ def _record_query(db: Session, dev: DiscoveredDevice, integration: Integration |
     return query.filter(SourceRecord.source == dev.source).order_by(SourceRecord.id.asc())
 
 
-def match_asset(db: Session, dev: DiscoveredDevice, index: _Index | None = None,
+def match_asset(db: Session, dev: DiscoveredDevice, index: asset_matching.BatchedAssetIndex | None = None,
                 integration: Integration | None = None) -> tuple[Asset | None, str]:
-    """(asset, reason). reason in source_record / entra_device_id / serial / mac / hostname / none /
-    ambiguous / "conflict:<tag>:<key>:<why>" (a weak-key match contradicted by a stronger identifier).
+    """(asset, reason). reason in source_record / entra_device_id / bios_uuid / cloud_instance_id /
+    edr_agent_id / serial / mac / hostname / none / ambiguous / "conflict:<tag>:<key>:<why>"
+    (a weak or serial match contradicted by a stronger identifier).
     With ``integration`` the record is the connection's own and candidates are its company's assets."""
-    index = index or _Index(db, integration.company_id if integration is not None else None)
     record = _record_query(db, dev, integration).first()
     if record is not None and record.asset_id is not None:
         asset = db.get(Asset, record.asset_id)
@@ -221,9 +233,22 @@ def match_asset(db: Session, dev: DiscoveredDevice, index: _Index | None = None,
         if asset is not None:
             return asset, "source_record"
 
+    index = index or asset_matching.BatchedAssetIndex.for_devices(
+        db, [dev], integration.company_id if integration is not None else None
+    )
+
     steps: list[tuple[str, set[int]]] = []
     if dev.entra_device_id:
         steps.append(("entra_device_id", index.entra.get(dev.entra_device_id.strip().lower(), set())))
+    b_key = asset_matching.normalise_bios_uuid(dev.bios_uuid)
+    if b_key and hasattr(index, "bios"):
+        steps.append(("bios_uuid", index.bios.get(b_key, set())))
+    c_key = asset_matching.normalise_cloud_instance_id(dev.cloud_instance_id)
+    if c_key and hasattr(index, "cloud"):
+        steps.append(("cloud_instance_id", index.cloud.get(c_key, set())))
+    edr_key = asset_matching.normalise_edr_agent_id(dev.edr_agent_id)
+    if edr_key and hasattr(index, "edr"):
+        steps.append(("edr_agent_id", index.edr.get(edr_key, set())))
     key = _serial_key(dev.serial_number)
     if key:
         steps.append(("serial", index.serial.get(key, set())))
@@ -240,11 +265,25 @@ def match_asset(db: Session, dev: DiscoveredDevice, index: _Index | None = None,
             if asset is None:  # deleted while this sync ran: the index is stale, so the device matches nothing
                 return None, "none"
             if reason in WEAK_KEYS:
-                clash = _conflict(db, asset, dev, integration)
+                clash = _conflict(db, asset, dev, integration, index=index)
                 if clash:
                     return None, f"conflict:{asset.asset_tag}:{reason}:{clash}"
-            elif reason == "serial" and _entra_differs(asset, dev):
-                return None, f"conflict:{asset.asset_tag}:serial:different Entra device id"
+            elif reason == "serial":
+                if _entra_differs(asset, dev):
+                    return None, f"conflict:{asset.asset_tag}:serial:different Entra device id"
+                if _bios_differs(db, asset, dev, index):
+                    return None, f"conflict:{asset.asset_tag}:serial:different BIOS UUID"
+                if _cloud_differs(db, asset, dev, index):
+                    return None, f"conflict:{asset.asset_tag}:serial:different cloud instance id"
+            elif reason in ("bios_uuid", "cloud_instance_id", "edr_agent_id"):
+                if _entra_differs(asset, dev):
+                    return None, f"conflict:{asset.asset_tag}:{reason}:different Entra device id"
+                if reason != "bios_uuid" and _bios_differs(db, asset, dev, index):
+                    return None, f"conflict:{asset.asset_tag}:{reason}:different BIOS UUID"
+                if reason != "cloud_instance_id" and _cloud_differs(db, asset, dev, index):
+                    return None, f"conflict:{asset.asset_tag}:{reason}:different cloud instance id"
+                if _same_integration_other_record(db, asset, dev, integration):
+                    return None, f"conflict:{asset.asset_tag}:{reason}:already linked to another {dev.source} device"
             return asset, reason
         if len(candidates) > 1:
             return None, "ambiguous"
@@ -254,24 +293,75 @@ def match_asset(db: Session, dev: DiscoveredDevice, index: _Index | None = None,
 WEAK_KEYS = ("mac", "hostname")
 
 
+def _parse_conflict_reason(reason: str) -> tuple[str, str, str]:
+    """Parse ``conflict:<asset_tag>:<key>:<why>`` safely even when ``asset_tag`` contains colons."""
+    body = reason[len("conflict:"):]
+    other_tag, key, why = body.rsplit(":", 2)
+    return other_tag, key, why
+
+
+def _same_integration_other_record(
+    db: Session, asset: Asset, dev: DiscoveredDevice, integration: Integration | None = None
+) -> bool:
+    other = db.query(SourceRecord.id).filter(
+        SourceRecord.asset_id == asset.id,
+        SourceRecord.external_id != dev.external_id,
+    )
+    other_row = (other.filter(SourceRecord.integration_id == integration.id) if integration is not None
+                 else other.filter(SourceRecord.source == dev.source)).first()
+    return other_row is not None
+
+
 def _entra_differs(asset: Asset, dev: DiscoveredDevice) -> bool:
     """Both carry an Entra device id and they are not the same (case and spaces aside)."""
     return bool(asset.entra_device_id and dev.entra_device_id
                 and asset.entra_device_id.strip().lower() != dev.entra_device_id.strip().lower())
 
 
-def _conflict(db: Session, asset: Asset, dev: DiscoveredDevice, integration: Integration | None = None) -> str | None:
+def _asset_source_keys(db: Session, asset_id: int, index: asset_matching.BatchedAssetIndex | None,
+                       attr: str, col) -> set[str]:
+    if index is not None and hasattr(index, attr):
+        loaded_ids = getattr(index, "source_keys_loaded", None)
+        if loaded_ids is not None and asset_id in loaded_ids:
+            return set(getattr(index, attr).get(asset_id, ()))
+        cached = getattr(index, attr).get(asset_id)
+        if cached:
+            return set(cached)
+    rows = db.query(col).filter(SourceRecord.asset_id == asset_id, col.is_not(None)).all()
+    return {v.strip().lower() for (v,) in rows if isinstance(v, str) and v.strip()}
+
+
+def _bios_differs(db: Session, asset: Asset, dev: DiscoveredDevice,
+                  index: asset_matching.BatchedAssetIndex | None = None) -> bool:
+    incoming = asset_matching.normalise_bios_uuid(dev.bios_uuid)
+    if not incoming:
+        return False
+    stored = _asset_source_keys(db, asset.id, index, "asset_bios", SourceRecord.bios_uuid)
+    return bool(stored and incoming not in stored)
+
+
+def _cloud_differs(db: Session, asset: Asset, dev: DiscoveredDevice,
+                   index: asset_matching.BatchedAssetIndex | None = None) -> bool:
+    incoming = asset_matching.normalise_cloud_instance_id(dev.cloud_instance_id)
+    if not incoming:
+        return False
+    stored = _asset_source_keys(db, asset.id, index, "asset_cloud", SourceRecord.cloud_instance_id)
+    return bool(stored and incoming not in stored)
+
+
+def _conflict(db: Session, asset: Asset, dev: DiscoveredDevice, integration: Integration | None = None,
+              index: asset_matching.BatchedAssetIndex | None = None) -> str | None:
     """Why ``asset`` cannot be ``dev`` despite a weak-key match, or None if nothing contradicts it."""
     mine, theirs = _serial_key(asset.serial_number), _serial_key(dev.serial_number)
     if mine and theirs and mine != theirs:
         return "different serial number"
     if _entra_differs(asset, dev):
         return "different Entra device id"
-    other = db.query(SourceRecord.id).filter(SourceRecord.asset_id == asset.id,
-                                             SourceRecord.external_id != dev.external_id)
-    other_row = (other.filter(SourceRecord.integration_id == integration.id) if integration is not None
-                 else other.filter(SourceRecord.source == dev.source)).first()
-    if other_row is not None:
+    if _bios_differs(db, asset, dev, index):
+        return "different BIOS UUID"
+    if _cloud_differs(db, asset, dev, index):
+        return "different cloud instance id"
+    if _same_integration_other_record(db, asset, dev, integration):
         return f"already linked to another {dev.source} device"
     return None
 
@@ -294,7 +384,39 @@ def _clean_ips(values) -> list[str]:
     ))[:MAX_LIST_ITEMS]
 
 
-def _apply_device(db: Session, asset: Asset, dev: DiscoveredDevice, assign: bool = True) -> None:
+def _resolve_field_priority(db: Session, company_id: int | None) -> dict[str, dict[str, int]]:
+    """Optional Intelligence per-field priority table: ``{field: {source: rank}}``.
+
+    Empty dict in Core (falls back to default ``SOURCE_PRIORITY``). ``constants.MANUAL_SOURCE``
+    is always enforced unconditionally above every connector regardless of configuration.
+    """
+    if company_id is None:
+        return {}
+    from app.platform import extensions
+
+    fn = extensions.load().capability("reconcile.field_priority")
+    if not callable(fn):
+        return {}
+    result = fn(db, company_id)
+    return dict(result) if isinstance(result, dict) else {}
+
+
+def _field_rank(field_name: str, source: str, field_priorities: dict[str, dict[str, int]] | None) -> int:
+    if source == constants.MANUAL_SOURCE:
+        return SOURCE_PRIORITY[constants.MANUAL_SOURCE]
+    if field_priorities and field_name in field_priorities:
+        return field_priorities[field_name].get(source, 0)
+    return SOURCE_PRIORITY.get(source, 0)
+
+
+def _apply_device(
+    db: Session,
+    asset: Asset,
+    dev: DiscoveredDevice,
+    assign: bool = True,
+    *,
+    field_priorities: dict[str, dict[str, int]] | None = None,
+) -> None:
     """Apply the field-ownership rules for one matched device.
 
     ``assign`` False leaves the assigned user alone: check-outs and returns decide it for a device
@@ -303,7 +425,7 @@ def _apply_device(db: Session, asset: Asset, dev: DiscoveredDevice, assign: bool
     """
     attributes = dict(asset.attributes or {})
     owners = dict(attributes.get("field_sources") or {})
-    priority = SOURCE_PRIORITY.get(dev.source, 0)
+    released = set(attributes.get("released_overrides") or ())
 
     for name in REFRESH_FIELDS:
         incoming = getattr(dev, name)
@@ -316,9 +438,19 @@ def _apply_device(db: Session, asset: Asset, dev: DiscoveredDevice, assign: bool
             if not incoming:
                 continue
         current_owner = owners.get(name)
-        if current_owner is None or priority >= SOURCE_PRIORITY.get(current_owner, 0) or getattr(asset, name) in (None, "", []):
+        if current_owner == constants.MANUAL_SOURCE:
+            continue
+        current_val = getattr(asset, name)
+        is_blank = current_val in (None, "", [])
+        # Protect pre-existing untracked human values on manual assets unless explicitly released.
+        if current_owner is None and not is_blank and name not in released and asset.source == constants.MANUAL_SOURCE:
+            continue
+        incoming_rank = _field_rank(name, dev.source, field_priorities)
+        current_rank = _field_rank(name, current_owner, field_priorities) if current_owner else -1
+        if current_owner is None or name in released or incoming_rank >= current_rank or is_blank:
             setattr(asset, name, list(incoming) if isinstance(incoming, list) else _fit(name, incoming))
             owners[name] = dev.source
+            released.discard(name)
 
     if dev.mac_addresses:
         merged = list(asset.mac_addresses or [])
@@ -337,20 +469,63 @@ def _apply_device(db: Session, asset: Asset, dev: DiscoveredDevice, assign: bool
         incoming = getattr(dev, name)
         if name == "serial_number" and not _serial_key(incoming):
             continue
-        if incoming and not getattr(asset, name):
+        if not incoming:
+            continue
+        current_val = getattr(asset, name)
+        current_owner = owners.get(name)
+        if current_owner == constants.MANUAL_SOURCE:
+            continue
+        if not current_val or name in released:
             setattr(asset, name, _fit(name, incoming))
+            if name in constants.CONNECTOR_MANAGED_FIELDS:
+                owners[name] = dev.source
+                released.discard(name)
+        elif field_priorities and name in field_priorities and current_owner is not None:
+            # Per-field priority override only updates connector-owned values (never untracked manual data).
+            incoming_rank = _field_rank(name, dev.source, field_priorities)
+            current_rank = _field_rank(name, current_owner, field_priorities)
+            if incoming_rank > current_rank or (incoming_rank == current_rank and current_owner == dev.source):
+                setattr(asset, name, _fit(name, incoming))
+                owners[name] = dev.source
+                released.discard(name)
 
-    if assign and asset.assigned_user_id is None:
-        user_id = _user_id_for_email(db, dev.assigned_user_email)
-        if user_id is not None:
-            asset.assigned_user_id = user_id
+    if assign:
+        current_owner = owners.get("assigned_user_id")
+        if current_owner != constants.MANUAL_SOURCE:
+            if asset.assigned_user_id is None or "assigned_user_id" in released:
+                user_id = _user_id_for_email(db, dev.assigned_user_email)
+                if user_id is not None:
+                    asset.assigned_user_id = user_id
+                    owners["assigned_user_id"] = dev.source
+                    released.discard("assigned_user_id")
+            elif field_priorities and "assigned_user_id" in field_priorities and current_owner is not None:
+                user_id = _user_id_for_email(db, dev.assigned_user_email)
+                if user_id is not None:
+                    incoming_rank = _field_rank("assigned_user_id", dev.source, field_priorities)
+                    current_rank = _field_rank("assigned_user_id", current_owner, field_priorities)
+                    if incoming_rank > current_rank or (incoming_rank == current_rank and current_owner == dev.source):
+                        asset.assigned_user_id = user_id
+                        owners["assigned_user_id"] = dev.source
+                        released.discard("assigned_user_id")
 
     if dev.last_seen and (asset.last_seen is None or dev.last_seen > asset.last_seen):
         asset.last_seen = dev.last_seen
 
+    changed_attrs = False
     if owners != (attributes.get("field_sources") or {}):
-        attributes["field_sources"] = owners
-        asset.attributes = attributes  # new dict so SQLAlchemy sees the JSON change
+        if owners:
+            attributes["field_sources"] = owners
+        else:
+            attributes.pop("field_sources", None)
+        changed_attrs = True
+    if sorted(released) != sorted(set(attributes.get("released_overrides") or ())):
+        if released:
+            attributes["released_overrides"] = sorted(released)
+        else:
+            attributes.pop("released_overrides", None)
+        changed_attrs = True
+    if changed_attrs:
+        asset.attributes = attributes or None  # new dict so SQLAlchemy sees the JSON change
 
 
 def _subtype_for(dev: DiscoveredDevice) -> str | None:
@@ -380,6 +555,23 @@ def _new_asset(db: Session, dev: DiscoveredDevice, tags: _TagAllocator, note: st
         name = f"{extra.get('type_label') or 'Azure'}: {extra.get('resource_name') or dev.external_id}"
     else:
         name = dev.hostname or dev.serial_number or dev.external_id
+    serial_val = _fit("serial_number", dev.serial_number) if _serial_key(dev.serial_number) else None
+    ips_val = _clean_ips(dev.ip_addresses) or None
+    assigned_id = _user_id_for_email(db, dev.assigned_user_email)
+    initial_field_sources = {
+        fname: dev.source
+        for fname, fval in (
+            ("os_name", _fit("os_name", dev.os_name)),
+            ("os_version", _fit("os_version", dev.os_version)),
+            ("ip_addresses", ips_val),
+            ("serial_number", serial_val),
+            ("hostname", _fit("hostname", dev.hostname)),
+            ("manufacturer", _fit("manufacturer", dev.manufacturer)),
+            ("model", _fit("model", dev.model)),
+            ("assigned_user_id", assigned_id),
+        )
+        if fval not in (None, "", [])
+    }
     asset = Asset(
         company_id=company_id,  # 2.47.0 design call 5: the connection's company (None: the first company)
         asset_tag=tags.allocate(category),
@@ -389,18 +581,18 @@ def _new_asset(db: Session, dev: DiscoveredDevice, tags: _TagAllocator, note: st
         lifecycle_stage="in_use",
         discovered=True,
         source=dev.source,
-        serial_number=_fit("serial_number", dev.serial_number) if _serial_key(dev.serial_number) else None,
+        serial_number=serial_val,
         hostname=_fit("hostname", dev.hostname),
         entra_device_id=_fit("entra_device_id", dev.entra_device_id),
         mac_addresses=list(dict.fromkeys(m for m in (normalise_mac(x) for x in dev.mac_addresses or []) if m))[:MAX_LIST_ITEMS] or None,
-        ip_addresses=_clean_ips(dev.ip_addresses) or None,
+        ip_addresses=ips_val,
         manufacturer=_fit("manufacturer", dev.manufacturer),
         model=_fit("model", dev.model),
         os_name=_fit("os_name", dev.os_name),
         os_version=_fit("os_version", dev.os_version),
         last_seen=dev.last_seen,
-        assigned_user_id=_user_id_for_email(db, dev.assigned_user_email),
-        attributes={"field_sources": {name: dev.source for name in REFRESH_FIELDS if getattr(dev, name)}},
+        assigned_user_id=assigned_id,
+        attributes={"field_sources": initial_field_sources},
         notes=note,
     )
     db.add(asset)
@@ -411,7 +603,147 @@ def _new_asset(db: Session, dev: DiscoveredDevice, tags: _TagAllocator, note: st
 # #537: the key that linked a source record to its asset, by the reason match_asset gives. A device matched through its
 # own record keeps what the record already says (it was linked by an earlier run); a new asset is linked by the
 # device's own id.
-MATCHED_ON = {"entra_device_id": "entra_id", "serial": "serial", "mac": "mac", "hostname": "hostname"}
+MATCHED_ON = {
+    "entra_device_id": "entra_id",
+    "bios_uuid": "bios_uuid",
+    "cloud_instance_id": "cloud_instance_id",
+    "edr_agent_id": "edr_agent_id",
+    "serial": "serial",
+    "mac": "mac",
+    "hostname": "hostname",
+}
+
+
+def _enqueue_connector_reconciliation(
+    db: Session,
+    *,
+    company_id: int,
+    integration: Integration,
+    kind: str,
+    dev: DiscoveredDevice,
+    created_asset: Asset,
+    reason: str,
+    index: asset_matching.BatchedAssetIndex,
+) -> None:
+    """Record an ambiguous or conflicting connector discovery into ``reconciliation_queue_items``.
+
+    Deduped by normalised ``(company_id, source_kind, integration_id, match_key, match_value)`` while open.
+    """
+    cand_ids: list[int] = [created_asset.id]
+    q_reason = "ambiguous"
+    match_key = ""
+    match_value = ""
+
+    _CANON_KEYS = {
+        "serial": "serial_number",
+        "mac": "mac_addresses",
+        "hostname": "hostname",
+        "entra_device_id": "entra_device_id",
+        "bios_uuid": "bios_uuid",
+        "cloud_instance_id": "cloud_instance_id",
+        "edr_agent_id": "edr_agent_id",
+    }
+
+    if reason.startswith("conflict:"):
+        other_tag, key, _why = _parse_conflict_reason(reason)
+        q_reason = "conflict"
+        match_key = _CANON_KEYS.get(key, key)[:60]
+        raw_val = (
+            _serial_key(dev.serial_number)
+            if key == "serial"
+            else _short(dev.hostname)
+            if key == "hostname"
+            else (sorted({m for m in (normalise_mac(x) for x in dev.mac_addresses or []) if m}) or [""])[0]
+            if key == "mac"
+            else asset_matching.normalise_bios_uuid(dev.bios_uuid)
+            if key == "bios_uuid"
+            else asset_matching.normalise_cloud_instance_id(dev.cloud_instance_id)
+            if key == "cloud_instance_id"
+            else asset_matching.normalise_edr_agent_id(dev.edr_agent_id)
+            if key == "edr_agent_id"
+            else dev.external_id
+        )
+        match_value = (raw_val or dev.external_id).strip().lower()
+        other = db.query(Asset.id).filter(Asset.company_id == company_id, Asset.asset_tag == other_tag).first()
+        if other is not None:
+            cand_ids.append(other[0])
+    else:
+        # Exact same key precedence as match_asset(): entra -> bios -> cloud -> edr -> serial -> mac -> hostname
+        for k_name, lookup_val, bucket in (
+            ("entra_device_id", asset_matching.normalise_entra_id(dev.entra_device_id), index.entra),
+            ("bios_uuid", asset_matching.normalise_bios_uuid(dev.bios_uuid), getattr(index, "bios", {})),
+            ("cloud_instance_id", asset_matching.normalise_cloud_instance_id(dev.cloud_instance_id), getattr(index, "cloud", {})),
+            ("edr_agent_id", asset_matching.normalise_edr_agent_id(dev.edr_agent_id), getattr(index, "edr", {})),
+            ("serial_number", _serial_key(dev.serial_number), index.serial),
+        ):
+            if lookup_val:
+                hits = sorted(aid for aid in bucket.get(lookup_val, set()) if aid != created_asset.id)
+                if len(hits) > 1:
+                    match_key = k_name
+                    match_value = lookup_val.lower()
+                    cand_ids.extend(hits[:10])
+                    break
+        if not match_key and dev.mac_addresses:
+            macs = {m for m in (normalise_mac(x) for x in dev.mac_addresses) if m}
+            hits = sorted({aid for m in macs for aid in index.mac.get(m, set()) if aid != created_asset.id})
+            if len(hits) > 1:
+                match_key = "mac_addresses"
+                match_value = sorted(macs)[0].lower()
+                cand_ids.extend(hits[:10])
+        if not match_key:
+            short = _short(dev.hostname)
+            if short:
+                hits = sorted(aid for aid in index.host.get(short, set()) if aid != created_asset.id)
+                if len(hits) > 1:
+                    match_key = "hostname"
+                    match_value = short.lower()
+                    cand_ids.extend(hits[:10])
+
+    match_value = (match_value or dev.external_id.strip().lower())[:300]
+    existing_open = (
+        db.query(ReconciliationQueueItem)
+        .filter(
+            ReconciliationQueueItem.company_id == company_id,
+            ReconciliationQueueItem.source_kind == kind[:30],
+            ReconciliationQueueItem.integration_id == integration.id,
+            ReconciliationQueueItem.status == "open",
+            ReconciliationQueueItem.match_key == match_key[:60],
+            ReconciliationQueueItem.match_value == match_value,
+        )
+        .first()
+    )
+    if existing_open is not None:
+        merged_cands = sorted(set(existing_open.candidate_asset_ids or ()) | set(cand_ids))
+        if merged_cands != list(existing_open.candidate_asset_ids or ()):
+            existing_open.candidate_asset_ids = merged_cands
+            db.flush()
+        return
+
+    db.add(
+        ReconciliationQueueItem(
+            company_id=company_id,
+            source_kind=kind[:30],
+            integration_id=integration.id,
+            status="open",
+            reason=q_reason[:40],
+            incoming_label=(dev.hostname or dev.serial_number or dev.external_id or created_asset.asset_tag)[:300],
+            incoming_payload={
+                "source": kind,
+                "external_id": dev.external_id,
+                "hostname": dev.hostname,
+                "serial_number": dev.serial_number,
+                "entra_device_id": dev.entra_device_id,
+                "bios_uuid": dev.bios_uuid,
+                "cloud_instance_id": dev.cloud_instance_id,
+                "edr_agent_id": dev.edr_agent_id,
+                "detail": reason,
+            },
+            candidate_asset_ids=sorted(set(cand_ids)),
+            match_key=match_key[:60],
+            match_value=match_value,
+        )
+    )
+    db.flush()
 
 
 def _upsert_record(db: Session, dev: DiscoveredDevice, asset_id: int | None,
@@ -433,6 +765,12 @@ def _upsert_record(db: Session, dev: DiscoveredDevice, asset_id: int | None,
     record.asset_id = asset_id
     if matched_on and asset_id is not None:
         record.matched_on = matched_on
+    b_val = asset_matching.normalise_bios_uuid(dev.bios_uuid)
+    c_val = asset_matching.normalise_cloud_instance_id(dev.cloud_instance_id)
+    e_val = asset_matching.normalise_edr_agent_id(dev.edr_agent_id)
+    record.bios_uuid = b_val[:100] if b_val else None
+    record.cloud_instance_id = c_val[:200] if c_val else None
+    record.edr_agent_id = e_val[:200] if e_val else None
     checkpoint = (record.payload or {}).get("inventory_scan")
     payload = _json_safe(asdict(dev))
     if checkpoint:
@@ -444,10 +782,8 @@ def _upsert_record(db: Session, dev: DiscoveredDevice, asset_id: int | None,
     db.flush()
 
 
-# One reconciliation at a time across every connector (2.12.0 review fix). Each sync locks only its
-# own integration row, so two connectors syncing together could both create an asset for the same
-# new machine, and their tag allocations could deadlock on tag_counters. Taken after the fetch, so
-# the slow vendor calls still run side by side; released when the sync's transaction ends.
+# Kept exported for legacy callers/tests (link_rules, test_advisory_lock_ids); run_sync() uses
+# INTEGRATION_SYNC_LOCK_CLASS + bounded MATCH_KEY_LOCK_CLASS + ascending Asset.id FOR UPDATE (Wave 12).
 from app.platform.services.lock_ids import RECONCILE_LOCK_ID  # noqa: E402,F401  (registry, #411)
 MAX_EXTERNAL_ID = 200  # SourceRecord.external_id
 MAX_PAYLOAD_BYTES = 32_768  # cap SourceRecord.payload JSON size so oversized vendor extras never bloat JSONB
@@ -513,14 +849,14 @@ def run_sync(db: Session, integration: Integration, connector: Connector, actor:
     posture_on = software_posture.CAPABILITY in registry.capabilities(kind).provides
     if posture_on:
         try:
-            connector.unapproved_titles = software_posture.unapproved_titles(db)
+            connector.unapproved_titles = software_posture.unapproved_titles(db, company_id=integration.company_id)
         except AttributeError:  # a connector-like object that keeps no attributes
             pass
     inventory_on = (software_inventory.CAPABILITY in registry.capabilities(kind).provides
                     or getattr(connector, "inventory_feed", False))
-    software = None
+    use_inventory = inventory_on or not posture_on
     if connector.provides_software:
-        if inventory_on:
+        if use_inventory:
             if hasattr(connector, "inventory_checkpoints"):
                 from app.platform import extensions
 
@@ -532,8 +868,6 @@ def run_sync(db: Session, integration: Integration, connector: Connector, actor:
                 raise ConnectorError("Software inventory incomplete. Previous observations retained.")
         elif posture_on:
             software_gate.drain(connector.fetch_software())
-        else:
-            software = aggregate_software(connector.fetch_software())
     # Vulnerability and end-of-life counts (2.11.0) are fetched here too, before any write. A failure
     # leaves the previous counts and becomes a run note; it never fails the device sync.
     security, security_error = None, None
@@ -550,42 +884,96 @@ def run_sync(db: Session, integration: Integration, connector: Connector, actor:
             posture = fetch_posture()
         except ConnectorError as exc:
             posture_error = _scrub(str(exc), getattr(connector, "secrets", {}))
-    # The lookups are built after the fetch so assets created by hand while the connector
-    # was paging are matched by this run instead of duplicated. The reconcile lock comes first, so
-    # another connector's sync that is writing finishes before this run reads the register.
-    db.execute(text("SELECT pg_advisory_xact_lock(:id)"), {"id": RECONCILE_LOCK_ID})
+    # Wave 12 (Item 20): lock per-integration (so independent connectors write concurrently) followed
+    # by bounded striped match-key locks in ascending order (so two connectors or CSV + Intune
+    # discovering the exact same brand-new machine serialise cleanly without exhausting PostgreSQL's
+    # shared lock table or deadlocking).
+    db.execute(
+        text("SELECT pg_advisory_xact_lock(:c, :k)"),
+        {"c": INTEGRATION_SYNC_LOCK_CLASS, "k": int(integration.id)},
+    )
     if integration.kind in source_presence.SOURCE_LABELS:
         source_presence.record_scope(db, integration.id, scope)  # for the retire step (#337); None clears an older one
     company_id = integration.company_id
+    lock_company_id = company_id if company_id is not None else 1
+    asset_matching.acquire_match_key_locks(
+        db,
+        asset_matching.match_key_hashes_for_devices(lock_company_id, devices),
+    )
     if kind == "snow":
         from app.platform import extensions
 
         adopt = extensions.load().capability("connectors.snow_adopt_report_keys")
         if callable(adopt):
             adopt(db, integration, devices)
-    index = _Index(db, company_id)
+    try:
+        index = _Index(db, company_id, devices=devices)
+    except TypeError:  # legacy test stub (_StubIndex) accepting (db, company_id) only
+        index = _Index(db, company_id)
     tags = _TagAllocator(db)
     # Devices that have ever been checked out get their assigned user from check-outs only. Read
     # once, and only when a device is matched, so a software-only pass runs no extra query.
     checked_out: set[int] | None = None
+    field_priorities: dict[str, dict[str, int]] | None = None
     counted_ids: set[str] = set()  # listed and not retired in the tool: the devices counts are kept for
     too_long = 0
 
+    # Phase A: filter & resolve each device to either a matched existing asset id or a new creation,
+    # then lock all matched existing Asset rows in strict ascending Asset.id order (FOR UPDATE +
+    # populate_existing) BEFORE mutating any row. This eliminates both disjoint-key deadlocks and
+    # Read Committed lost updates on attributes["field_sources"]/mac_addresses, AND lets us lock
+    # tag_counters ONLY for categories that actually allocate new tags (keeping steady-state syncs
+    # 100% non-blocking on tag_counters).
+    valid_devices: list[DiscoveredDevice] = []
     for dev in devices:
         if dev.source != kind:
             raise ConnectorError(f"Connector returned source '{dev.source}', expected '{kind}'.")
         if not dev.external_id or dev.external_id in seen_ids:
             continue
         if len(dev.external_id) > MAX_EXTERNAL_ID:
-            # Cut to fit, it would never be found again by its full id and the next sync would
-            # fail on the unique key; such a device is left out and counted in the run's notes.
             too_long += 1
             continue
         seen_ids.add(dev.external_id)
         if not dev.retired_in_source:
             counted_ids.add(dev.external_id)
         result.fetched += 1
+        valid_devices.append(dev)
 
+    # Pre-lock all matched existing Asset rows in one strict ascending Asset.id FOR UPDATE pass,
+    # followed by one sorted tag_counters pre-lock pass. This upholds the global lock hierarchy
+    # (MATCH_KEY -> Asset.id ASC -> tag_counters prefix ASC) against concurrent syncs and CSV imports.
+    matched_asset_ids: set[int] = set()
+    creation_categories: set[str] = set()
+    for dev in valid_devices:
+        cand, _reason = match_asset(db, dev, index, integration)
+        if cand is not None:
+            matched_asset_ids.add(cand.id)
+        elif not dev.retired_in_source:
+            extra = dev.extra or {}
+            if extra.get("form") == CLOUD_RESOURCE_FORM:
+                creation_categories.add("cloud_service")
+            elif dev.is_virtual:
+                creation_categories.add("virtual")
+            else:
+                creation_categories.add("hardware")
+
+    if matched_asset_ids:
+        sorted_ids = sorted(matched_asset_ids)
+        for start in range(0, len(sorted_ids), asset_matching.MATCH_BATCH_SIZE):
+            chunk = sorted_ids[start:start + asset_matching.MATCH_BATCH_SIZE]
+            (
+                db.query(Asset)
+                .filter(Asset.id.in_(chunk))
+                .order_by(Asset.id.asc())
+                .with_for_update()
+                .populate_existing()
+                .all()
+            )
+
+    if creation_categories and hasattr(tags, "prelock_categories"):
+        tags.prelock_categories(creation_categories)
+
+    for dev in valid_devices:
         asset, reason = match_asset(db, dev, index, integration)
         if asset is None:
             if dev.retired_in_source:
@@ -597,14 +985,35 @@ def run_sync(db: Session, integration: Integration, connector: Connector, actor:
                 result.ambiguous += 1
                 note = f"Created by {kind}: matched more than one existing asset. Review and merge by hand."
             elif reason.startswith("conflict:"):
-                _, other_tag, key, why = reason.split(":", 3)
+                other_tag, key, why = _parse_conflict_reason(reason)
                 result.conflicts += 1
-                label = {"hostname": "host name", "serial": "serial number"}.get(key, "MAC address")
+                label = {
+                    "hostname": "host name",
+                    "serial": "serial number",
+                    "bios_uuid": "BIOS UUID",
+                    "cloud_instance_id": "cloud instance ID",
+                    "edr_agent_id": "EDR agent ID",
+                }.get(key, "MAC address")
                 note = (f"Created by {kind}: same {label} as {other_tag} but {why}, so treated as a different "
                         f"device. If they are the same machine, merge by hand.")
             asset = _new_asset(db, dev, tags, note, company_id)
             index.add_asset(asset)
+            if hasattr(index, "add_source_keys"):
+                index.add_source_keys(asset.id, dev.bios_uuid, dev.cloud_instance_id, dev.edr_agent_id)
+                if hasattr(index, "source_keys_loaded"):
+                    index.source_keys_loaded.add(asset.id)
             _upsert_record(db, dev, asset.id, integration, matched_on="external_id")
+            if reason == "ambiguous" or reason.startswith("conflict:"):
+                _enqueue_connector_reconciliation(
+                    db,
+                    company_id=asset.company_id,
+                    integration=integration,
+                    kind=kind,
+                    dev=dev,
+                    created_asset=asset,
+                    reason=reason,
+                    index=index,
+                )
             audit.record(db, actor, "create", "asset", asset.id,
                          f"Discovered {asset.asset_tag} ({asset.name}) from {kind}")
             result.created += 1
@@ -617,9 +1026,19 @@ def run_sync(db: Session, integration: Integration, connector: Connector, actor:
         if not dev.retired_in_source:
             if checked_out is None:
                 checked_out = {row[0] for row in db.query(AssetCheckout.asset_id).distinct().all()}
-            _apply_device(db, asset, dev, assign=asset.id not in checked_out)
+            if field_priorities is None:
+                field_priorities = _resolve_field_priority(db, company_id or asset.company_id)
+            _apply_device(
+                db,
+                asset,
+                dev,
+                assign=asset.id not in checked_out,
+                field_priorities=field_priorities,
+            )
         _upsert_record(db, dev, asset.id, integration, matched_on=MATCHED_ON.get(reason))
         index.add_asset(asset)
+        if hasattr(index, "add_source_keys"):
+            index.add_source_keys(asset.id, dev.bios_uuid, dev.cloud_instance_id, dev.edr_agent_id)
         changes = {k: v for k, v in audit.diff(before, asset_snapshot(asset)).items() if k not in NOISY_AUDIT_FIELDS}
         if changes:
             audit.record(db, actor, "update", "asset", asset.id,
@@ -634,7 +1053,7 @@ def run_sync(db: Session, integration: Integration, connector: Connector, actor:
     if not connector.provides_software and getattr(connector, "inventory_omissions", ()):
         result.partial = True
         result.notes.insert(0, f"{source_presence.SOFTWARE_INCOMPLETE} Collector did not send software coverage.")
-    if inventory_on and connector.provides_software:
+    if use_inventory and connector.provides_software:
         covered = software_inventory.completed_scope(db, connector, counted_ids)
         omissions = getattr(connector, "inventory_omissions", ())
         result.partial = bool(omissions)
@@ -656,14 +1075,18 @@ def run_sync(db: Session, integration: Integration, connector: Connector, actor:
                                 if covered else "Software inventory complete. No devices required a software read.")
         if additive:
             posture = security = None
-    if software is not None:
-        result.software_titles = _sync_software(db, kind, software, tags, actor, result, company_id)
-    elif posture_on and connector.provides_software:
-        retired, kept = (0, 0) if result.partial else software_gate.retire_flat(db, kind, company_id, actor)
+    if connector.provides_software:
+        skip_retire = (
+            result.partial
+            or bool(getattr(connector, "inventory_omissions", ()))
+            or (posture_on and bool(posture_error))
+        )
+        retired, kept = (0, 0) if skip_retire else software_gate.retire_flat(db, kind, company_id, actor)
         result.software_retired = retired
         if retired or kept:
-            result.notes.append(f"{retired} flat software row(s) retired: {kind} now reports software as a rollup on each "
-                                f"device. {kept} kept because a person or the register uses them.")
+            result.notes.append(f"{retired} flat software row(s) retired: {kind} now reports software into the software "
+                                f"catalogue and device rollups instead of separate software assets. "
+                                f"{kept} kept because a person or the register uses them.")
     # 2.42.0: links the connector knows (a machine on its host), kept in step; people's links are never touched.
     # 3.11.0 (#521 Slice 2B): in a savepoint, so a broken link rule is logged and never fails the device sync.
     try:
@@ -701,84 +1124,6 @@ def run_sync(db: Session, integration: Integration, connector: Connector, actor:
         software_posture.store(db, kind, posture, covered, integration_id=integration.id,
                                mark_missing=getattr(connector, "inventory_scope", None) is None)
     return result
-
-
-def aggregate_software(items: Iterable[DiscoveredSoftware]) -> dict[tuple[str, str], dict]:
-    """Aggregate per-device software records into one entry per (vendor, name).
-
-    Streams the connector output so a sync never holds one row per device in memory.
-    The vendor is normalised once, here: surrounding spaces are stripped and a blank
-    vendor becomes None, so " Microsoft " and "Microsoft" are one title.
-    """
-    titles: dict[tuple[str, str], dict] = {}
-    for item in items:
-        if not item.name:
-            continue
-        vendor = item.vendor.strip() if item.vendor and item.vendor.strip() else None
-        key = ((vendor or "").lower(), item.name.strip().lower())
-        entry = titles.setdefault(key, {"vendor": _fit("manufacturer", vendor), "name": item.name.strip()[:300],
-                                        "versions": defaultdict(set),
-                                        "devices": set(), "last_seen": None})
-        device = item.device_external_id or ""
-        entry["versions"][item.version or "unknown"].add(device)
-        entry["devices"].add(device)
-        if item.last_seen and (entry["last_seen"] is None or item.last_seen > entry["last_seen"]):
-            entry["last_seen"] = item.last_seen
-    return titles
-
-
-def _sync_software(db: Session, kind: str, titles: dict, tags: _TagAllocator, actor: str, result: SyncResult,
-                   company_id: int | None = None) -> int:
-    """Store aggregated software: one software asset per (vendor, name), per company from 2.47.0 (design call 4)."""
-    ranked = sorted(titles.values(), key=lambda e: len(e["devices"]), reverse=True)
-    if len(ranked) > MAX_SOFTWARE_TITLES:
-        result.notes.append(f"Software truncated to the {MAX_SOFTWARE_TITLES} most installed of {len(ranked)} titles.")
-        ranked = ranked[:MAX_SOFTWARE_TITLES]
-
-    # One query for the existing software assets instead of one per title: the dict is keyed
-    # like the aggregation keys, and assets created below are added to it as they appear.
-    existing: dict[tuple[str, str], Asset] = {}
-    # Oldest first, and setdefault keeps the first: where duplicates already exist (left by the
-    # old whitespace bug) the sync keeps updating the original row, as the old .first() did.
-    software = db.query(Asset).filter(Asset.category == "software")
-    if company_id is not None:
-        software = software.filter(Asset.company_id == company_id)
-    for existing_asset in software.order_by(Asset.id.asc()).all():
-        if existing_asset.name and existing_asset.name.strip():
-            existing.setdefault(((existing_asset.manufacturer or "").strip().lower(), existing_asset.name.strip().lower()), existing_asset)
-
-    now = utcnow()
-    for entry in ranked:
-        vendor = entry["vendor"]
-        key = ((vendor or "").strip().lower(), entry["name"].strip().lower())
-        asset = existing.get(key)
-        discovery = {
-            "versions": {v: len(d) for v, d in sorted(entry["versions"].items())},
-            "installed_on_devices": len(entry["devices"]),
-            "synced_at": now.isoformat(),
-        }
-        if asset is None:
-            asset = Asset(
-                asset_tag=tags.allocate("software"), name=entry["name"][:300], category="software",
-                company_id=company_id,
-                subtype="Application", manufacturer=entry["vendor"], lifecycle_stage="in_use",
-                discovered=True, source=kind, last_seen=entry["last_seen"] or now,
-                attributes={"discovery": {kind: discovery}},
-            )
-            db.add(asset)
-            db.flush()
-            audit.record(db, actor, "create", "asset", asset.id, f"Discovered software {asset.asset_tag} ({asset.name}) from {kind}")
-            existing[key] = asset
-        else:
-            attributes = dict(asset.attributes or {})
-            per_source = dict(attributes.get("discovery") or {})
-            per_source[kind] = discovery
-            attributes["discovery"] = per_source
-            asset.attributes = attributes
-            seen = entry["last_seen"] or now
-            if asset.last_seen is None or seen > asset.last_seen:
-                asset.last_seen = seen
-    return len(ranked)
 
 
 def _scrub(message: str, secrets: dict) -> str:

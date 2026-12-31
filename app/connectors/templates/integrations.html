@@ -119,7 +119,7 @@ canonical_example: {{ logo_tile(card) }}
                 <div class="menu__list">
                   {% if row.company_id == request.state.user.company_id %}<a href="/integrations/c/{{ row.id }}/runs">Runs<span class="visually-hidden"> {{ row.name }}</span></a>{% endif %}
                   <a href="/integrations/c/{{ row.id }}">Edit<span class="visually-hidden"> {{ row.name }}</span></a>
-                  {% if item.missing_label %}<a href="/integrations/{{ card.kind }}/missing">{{ item.missing_label }} ({{ item.missing }})</a>{% endif %}
+                  {% if item.missing_label %}<a href="{{ item.missing_href or ('/integrations/' ~ card.kind ~ '/missing') }}">{{ item.missing_label }} ({{ item.missing }})</a>{% endif %}
                   {% if show_company %}<a href="/integrations?company_id={{ row.company_id }}">Review company<span class="visually-hidden"> for {{ row.name }}</span></a>{% endif %}
                 </div>
               </details>
@@ -128,7 +128,7 @@ canonical_example: {{ logo_tile(card) }}
             {% call header_more("connection-more-" ~ row.id, row.name) %}
               {% if row.company_id == request.state.user.company_id %}<a class="more-menu__item" href="/integrations/c/{{ row.id }}/runs">Runs</a>{% endif %}
               <a class="more-menu__item" href="/integrations/c/{{ row.id }}">Edit</a>
-              {% if item.missing_label %}<a class="more-menu__item" href="/integrations/{{ card.kind }}/missing">{{ item.missing_label }} ({{ item.missing }})</a>{% endif %}
+              {% if item.missing_label %}<a class="more-menu__item" href="{{ item.missing_href or ('/integrations/' ~ card.kind ~ '/missing') }}">{{ item.missing_label }} ({{ item.missing }})</a>{% endif %}
               {% if show_company %}<a class="more-menu__item" href="/integrations?company_id={{ row.company_id }}">Review company</a>{% endif %}
             {%- endcall %}
           </td>

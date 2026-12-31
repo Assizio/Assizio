@@ -1,0 +1,40 @@
+{# 5-Area Asset Reliability Strip (Wave 14, Item 16 / #638): 5 distinct plain-English area assessments, never a fake percentage. #}
+{% if asset_reliability %}
+<section class="card rec-card rel-strip" aria-labelledby="rel-strip-heading">
+  <div class="rec-card__head rec-card__head--flush">
+    <h2 id="rel-strip-heading">Record reliability</h2>
+    <div class="rel-strip__actions">
+      {% if entitled("intelligence") and can_queue_field_conflicts and asset_reliability.conflicting_fields %}
+      <form method="post" action="/assets/{{ asset.id }}/queue-field-conflicts" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="btn secondary small">Send conflicts to reconciliation</button>
+      </form>
+      {% endif %}
+      {% if entitled("intelligence") and can_manage_field_priorities %}
+      <a class="btn secondary small" href="/admin/field-priorities">Field priorities</a>
+      {% endif %}
+    </div>
+  </div>
+  <div class="rel-grid">
+    {% for area in asset_reliability.areas %}
+    <div class="rel-area" data-reliability-area="{{ area.key }}">
+      <div class="rel-area__top">
+        <span class="rel-area__label">{{ area.label }}</span>
+        <span class="badge {{ area.tone }}">{{ area.status }}</span>
+      </div>
+      <p class="rel-area__summary">{{ area.summary }}</p>
+      {% if area.details %}
+      <details class="rel-area__more">
+        <summary>Evidence</summary>
+        <ul>
+          {% for item in area.details %}
+          <li>{{ item }}</li>
+          {% endfor %}
+        </ul>
+      </details>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}

@@ -16,10 +16,6 @@
   </div>
   <p class="bulk-bar__state" aria-live="polite">{% if bulk_select.all_matching %}All {{ bulk_select.matching | thousands }} matching are selected.{% elif bulk_select.ticked or bulk_select.select_page %}Records are selected on this page.{% else %}Tick records, then send them or export them.{% endif %}</p>
   <div class="bulk-bar__actions">
-    {#- X4: Print labels is a GET submit (no CSRF token) to the label designer with the ticked ids, or the filter. #}
-    {%- if bulk_select.can_label %}
-    <button type="submit" class="btn secondary" formaction="/labels">Print labels</button>
-    {%- endif %}
     {%- if bulk_select.can_send %}
     <button type="submit" class="btn" formmethod="post" formaction="/send" name="csrf_token" value="{{ csrf_token }}">Send email</button>
     {%- endif %}

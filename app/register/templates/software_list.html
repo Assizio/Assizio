@@ -8,7 +8,6 @@
 {% block title %}{{ title }} · {{ branding.product_name }}{% endblock %}
 {% block content %}
 {% call page_head(title, "Review decisions and the software reported by visible devices.") %}
-  {# DDR-013: no primary; More alone. #}
   {% call header_more("software-more", title) %}
   <a class="more-menu__item" href="{{ url(base ~ '.csv', columns=None) }}">Export CSV</a>
   <p class="more-menu__group">Go to</p>
@@ -20,6 +19,7 @@
   {% endif %}
   {% if manage_evidence and entitled("intelligence") and not report %}<a class="more-menu__item" href="/software/evidence/review?company_id={{ scope.company }}">Review evidence</a>{% endif %}
   {% endcall %}
+  {% if can_decide and not report %}<a class="btn" href="/software/decisions/new?company_id={{ scope.company }}">Add decision</a>{% endif %}
 {% endcall %}
 {% if area_tabs %}
 <nav class="tabs sw-tabs" aria-label="Software">

@@ -634,10 +634,14 @@ def test_home_attention_omits_contract_renewals_when_contracts_not_viewable(app,
 
 
 def test_home_leaver_without_deadlines(app, db, make_asset, admin_client):
+    from app.collaboration.services import suggestion_inbox
+
     gone = _user(db)
     gone.is_active = False
     db.commit()
     make_asset(owner_id=gone.id)
+    suggestion_inbox.evaluate(db)
+    db.commit()
     for source in ("ready", "custom"):
         if source == "custom":
             _make_default(db, [{"kind": "attention"}])
@@ -662,13 +666,13 @@ def test_home_open_repair_and_scoped_empty_inbox(app, db, make_asset, admin_clie
     page = admin_client.get(HOME).text
     assert "Your inbox has open suggestions." not in page and "Nothing needs attention" not in page
     assert "No open suggestions in your view." not in page
-    assert 'id="sugg-title"' not in page
+    assert 'id="sugg-title"' in page
     doc = document_fromstring(page)
     sugg_fig = one(doc.xpath("//nav[@data-home-queues]/a[@data-queue='suggestions']//span[@class='home-fig__n']"), "open suggestions figure")
     assert text(sugg_fig) == "1"
     sugg_card = one(doc.xpath("//section[@id='queue-suggestions']"), "suggestions queue card")
-    assert "1 open case waiting in the suggestions inbox." in text(sugg_card)
-    assert "/suggestions/inbox" in [a.get("href") for a in sugg_card.iter("a")]
+    assert "/suggestions" in [a.get("href") for a in sugg_card.iter("a")]
+    assert "repair_overdue" in page
     viewer = _custom_user(db, "Contracts alone", {"contracts": "view"})
     limited = _signed_in(app, viewer).get(HOME).text
     assert "Your inbox has open suggestions." not in limited
@@ -676,18 +680,17 @@ def test_home_open_repair_and_scoped_empty_inbox(app, db, make_asset, admin_clie
 
 
 def test_home_empty_and_unavailable_checks(admin_client, monkeypatch):
-    from app.collaboration.services import home_suggestions, inbox_view
+    from app.collaboration.services import inbox_view
 
-    def failed(*args):
+    def failed(*args, **kwargs):
         raise RuntimeError("unavailable")
 
     page = admin_client.get(HOME).text
-    assert "No open suggestions visible. Last inbox check unconfirmed." in page
+    assert "No open suggestions visible." in page
     assert "No open suggestions in your view." not in page
     monkeypatch.setattr(inbox_view, "fetch", failed)
-    monkeypatch.setattr(home_suggestions, "preview", failed)
     page = admin_client.get(HOME).text
-    assert "Live checks are unavailable." in page and "The suggestions inbox is unavailable." in page
+    assert "The suggestions inbox is unavailable." in page
     assert "Nothing needs attention" not in page and "No open suggestions visible" not in page
     assert "No open suggestions in your view." not in page
     sugg_card = one(document_fromstring(page).xpath("//section[@id='queue-suggestions']"), "suggestions queue card")

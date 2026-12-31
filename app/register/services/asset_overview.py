@@ -104,7 +104,7 @@ def attention(asset, sentences: Sequence, suggestion_rows: Iterable[tuple[str, s
     rows += [Row("warn", text, "See the suggestion", f"/suggestions?check={check}") for text, check in suggestion_rows]
     if missing is not None:
         text, href = missing
-        rows.append(Row("warn", text, "See the stock-take" if href else "", href))
+        rows.append(Row("warn", text, "See historical count" if href else "", href))
     return sorted(rows, key=lambda r: r.tone != "bad")  # stable: problems first, each group in rule order
 
 

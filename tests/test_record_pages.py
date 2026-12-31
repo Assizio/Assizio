@@ -1,6 +1,6 @@
 """Record pages with the record header (2.26.0): breadcrumbs, the header with its verdict and key facts, the health
 panel's tool marks, the section navigation over the tabs, the history timeline, and the same header on the
-contract, request and team pages.
+contract and team pages.
 
 The verdict sentences themselves are tested in tests/test_record_verdict.py; these tests pin what the pages show,
 that every tab is still a ?tab= link, that viewers see no actions they cannot use, and that the pages read no more
@@ -16,8 +16,7 @@ from fastapi.testclient import TestClient
 from lxml.html import HtmlElement, document_fromstring
 
 from app.connectors.base import SecurityCounts
-from app.models import (AuditEvent, Integration, SoftwareRequest, SoftwareReview, SourceRecord, User, today_utc,
-                        utcnow)
+from app.models import AuditEvent, Integration, SourceRecord, User, today_utc, utcnow
 from app.register.routes.assets import DETAIL_TABS
 from app.collaboration.services import checkouts
 from app.connectors.services import device_security
@@ -251,7 +250,7 @@ def test_a_viewer_sees_the_header_without_actions(app, db, make_asset):
     assert not page.getroottree().xpath("//*[@href=$url]", url=edit)
 
 
-# --------------------------------------------------------------------------- contract, request and team pages
+# --------------------------------------------------------------------------- contract and team pages
 def test_the_contract_header_says_when_notice_is_due(admin_client, db, make_contract):
     admin = db.query(User).filter_by(email="admin@example.test").one()
     contract = make_contract(name="Microsoft 365 E5", reference="EA-7731", status="in_review", owner_id=admin.id,
@@ -283,23 +282,6 @@ def test_the_contract_notice_shows_the_term_and_a_bar_only_with_start_and_end_da
     assert not plain.xpath(".//dl") and not plain.find_class("rec-term__bar")
 
 
-def test_the_request_header_counts_reviews(admin_client, db):
-    req = SoftwareRequest(application_name="Visio Plan 2", decision="approved", fs_ticket="SR-1042")
-    db.add(req)
-    db.flush()
-    db.add(SoftwareReview(request_id=req.id, stage="secops", outcome="rejected"))
-    db.commit()
-    full = admin_client.get(f"/requests/{req.id}").text
-    page = _main(full)
-    _path(page, "/requests")
-    assert _title(page) == "Visio Plan 2"
-    assert _verdict(page) == ("warn", "Rejected at SecOps threat and security review. 4 of 5 reviews not recorded. "
-                                      "No asset is recorded for this approved request yet.")
-    history = _history_heading(page).getparent()
-    assert any("timeline" in ol.classes for ol in history.iter("ol")) or any(
-        text(p) == "No history yet." for p in history.iter("p"))
-
-
 def test_the_team_header_warns_about_a_team_with_assets_and_no_members(admin_client, db, make_asset):
     team, errors = teams.create(db, "Repairs", "tests")
     assert not errors
@@ -317,6 +299,6 @@ def test_the_team_header_warns_about_a_team_with_assets_and_no_members(admin_cli
 
 def test_the_record_templates_carry_no_dashes_in_their_wording():
     root = TemplateTree()
-    for name in ("asset_detail", "contract_detail", "request_detail", "team_detail", "_timeline"):
+    for name in ("asset_detail", "contract_detail", "team_detail", "_timeline"):
         text = (root / f"{name}.html").read_text()
         assert "—" not in text and "–" not in text and "&mdash;" not in text, name

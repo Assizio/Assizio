@@ -190,7 +190,7 @@ def test_a_slot_another_worker_took_a_moment_ago_is_not_warned_about(db, caplog,
     real = jobs.enqueue
 
     def lose_the_race(db, kind, payload=None, **kwargs):
-        if kwargs.get("slot_key", "").startswith("quick-answers@"):
+        if kwargs.get("slot_key", "").startswith("audit-seal@"):
             real(db, kind, payload, **kwargs)  # the other worker's row, committed first
             db.commit()
             return None

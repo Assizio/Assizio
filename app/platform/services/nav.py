@@ -38,20 +38,19 @@ REMITS = {
     "governance": "Investigate differences, confirm ownership and review exceptions. "
                   "Eligible admins register services and match software evidence.",
     "intelligence": "Build reports, compare trends and export the register.",
-    "requests": "Submit and track software requests.",
     "settings": "Administer the organisation and its register by category.",
     "help": "Read guidance and updates, report problems and request features.",
     "account": "Manage personal account settings, theme and density.",
 }
 SETTINGS_REMITS = {
-    "People and access": "Manage sign-in, users, People import, roles, companies, API tokens, service accounts "
+    "People and access": "Manage sign-in, organisation tenants, users, People import, roles, API tokens, service accounts "
                          "and AI assistants.",
     "Data sources": "Register and configure sources, import activity, run or stop collection and syncs, "
                     "check status and manage relationship feeds.",
     "Register set-up": "Define register structure, limits, locations, ownership, check-out, service desk and modules.",
     "Alerts": "Set up email, notifications, alert rules and suggestion settings.",
     "Appearance": "Choose branding and dashboard defaults for the organisation.",
-    "System": "Inspect the audit log, all problem reports, backups and usage information.",
+    "System": "Inspect the audit log and backups.",
 }
 
 
@@ -158,21 +157,20 @@ GROUPS: tuple[Group, ...] = (
         Item("Check-outs", "/reports/checkouts", ("checkouts_report",), kind="report", module="checkouts"),
         Item("Repairs", "/repairs", ("repairs",), kind="record-list", module="repairs"),  # 3.13.0 (#205)
         Item("Moves", "/moves", ("moves",), kind="record-list"),  # 3.13.0 (#206): the in-transit list is its filter
-        Item("Stock-takes", "/stock-takes", ("stock_takes",), kind="record-list", module="stocktakes"),  # #95
-        Item("Stock", "/stock", ("stock",), kind="record-list", module="stockrooms"),  # 3.13.0 #203
     )),
     Group("governance", "Governance", "i-shield", items=(
+        Item("Reconciliation", "/reconciliation", ("reconciliation",), kind="policy", roles=EDITORS,
+             count="reconciliation_open"),
         Item("Owner confirmations", "/reports/confirmations", ("confirmations_report",), kind="policy"),
         Item("Suggestions", "/suggestions", ("suggestions",), kind="policy"),  # #97
     )),
     Group("intelligence", "Intelligence", "i-pie", items=(
         Item("Export register", "/export/register", ("export",), kind="report"),
+        Item("First discovery", "/reports/first-discovery", ("first_discovery",), kind="report"),
         # The audit log needs the Editor level (app/platform/routes/audit.py); 2.32.0 stopped offering viewers a link that
         # answered 403. Admins find it under Settings.
         Item("Audit log", "/audit", ("audit",), kind="report", roles=("editor",)),
     )),
-    Group("requests", "Software requests", "i-inbox", href="/requests", kind="record-list", keys=("requests",),
-          short="Requests", module="software_requests"),
     Group("settings", "Settings", "i-settings", roles=ADMINS, admin=True, divider_before=True, items=(
         # #270: Register users (sign in to the register) and End users (Staff, My items only) as two tabs.
         # #416: renamed from "Register access"; Sign-in leads, People import sits beside End users.
@@ -185,10 +183,9 @@ GROUPS: tuple[Group, ...] = (
             ("People import", "/admin/people-import", "people_import"),  # #133: the page is headed the same
         )),
         Item("Connectors", "/integrations",
-             ("integrations", "warranty"),
+             ("integrations",),
              kind="configuration", category="Data sources", tabs=(
             ("Connectors", "/integrations", "integrations"),
-            ("Warranty lookups", "/admin/warranty", "warranty"),  # 2.46.0
         )),
         # #416: the eight tabs of "Email and alerts" are four items, grouped by what an admin is setting up.
         Item("Email and notifications", "/admin/email", ("email", "admin_notifications"), kind="configuration",
@@ -230,24 +227,14 @@ GROUPS: tuple[Group, ...] = (
              category="Appearance"),  # 2.48.0: the organisation's default
         Item("API tokens", "/admin/tokens", ("tokens",), kind="record-list", category="People and access"),
         Item("Audit log", "/audit", ("audit",), kind="report", category="System"),
-        # 2.36.0: every problem report and feature request with support's replies, read only.
-        Item("Problem reports", "/admin/problem-reports", ("problem_reports",), kind="record-list", category="System"),
-        # 2.51.0: when the last backups ran, and what usage information is recorded (docs/HOSTED-SERVICE-SPEC.md).
-        Item("Backups and usage", "/admin/backups", ("backups", "telemetry_notice"), kind="report",
-             category="System", tabs=(
-            ("Backups", "/admin/backups", "backups"),
-            ("Usage information", "/admin/telemetry", "telemetry_notice"),
-        )),
+        # 2.51.0: when the last backups ran (docs/HOSTED-SERVICE-SPEC.md).
+        Item("Backups", "/admin/backups", ("backups",), kind="report", category="System"),
     )),
-    # 2.35.0: Help holds What's new and the roadmap too, for every signed-in account; 2.36.0 adds reporting a
-    # problem, the person's own reports and the organisation's feature requests.
+    # 2.35.0: Help holds What's new and the roadmap too, for every signed-in account.
     Group("help", "Help", "i-help", items=(
         Item("Help and guidance", "/help", ("help",), kind="report"),
         Item("What's new", "/whats-new", ("whats_new",), kind="report"),
         Item("Roadmap", "/roadmap", ("roadmap",), kind="report"),
-        Item("Report a problem", "/report", ("report",), kind="record-list"),
-        Item("My reports", "/my-reports", ("my_reports",), kind="record-list"),
-        Item("Feature requests", "/feature-requests", ("feature_requests",), kind="record-list"),
     )),
 )
 
@@ -258,9 +245,6 @@ STAFF_LINKS: tuple[tuple[str, str, str, str], ...] = (
     ("Help and guidance", "/help", "help", "i-help"),
     ("What's new", "/whats-new", "whats_new", "i-info"),
     ("Roadmap", "/roadmap", "roadmap", "i-planet"),
-    ("Report a problem", "/report", "report", "i-inbox"),
-    ("My reports", "/my-reports", "my_reports", "i-file"),
-    ("Feature requests", "/feature-requests", "feature_requests", "i-orgs"),
     ("Account", "/account", "account", "i-key"),
 )
 
@@ -280,8 +264,8 @@ def _visible(roles: tuple[str, ...] | None, role: str) -> bool:
 # open the item's page. The built-in minimum of the pages Editors alone open, so the rule asks for the same level the
 # route does (tests/test_custom_role_nav.py checks these against the routes' own gates).
 EDITOR_PAGES = frozenset({
-    "/assets/new", "/contracts/new", "/import/assets", "/discovered", "/licences", "/directory", "/sharepoint",
-    "/mailboxes", "/reports/leavers", "/audit",
+    "/assets/new", "/contracts/new", "/import/assets", "/reconciliation", "/discovered", "/licences", "/directory",
+    "/sharepoint", "/mailboxes", "/reports/leavers", "/audit",
 }) | _MISSING_HREFS
 
 
@@ -329,7 +313,7 @@ def _custom_sees(grants, href: str) -> bool:
 # The spreadsheet and delegated sync routes also reject readers limited by tag.
 UNLIMITED_ONLY_KEYS = frozenset({
     "audit", "relationship_evidence", "mailbox_settings", "import_assets", "connector_sync",
-    "software_evidence", "software_sources",
+    "software_evidence", "software_sources", "reconciliation",
 })
 
 
@@ -422,20 +406,15 @@ def _effective_groups() -> tuple[Group, ...]:
 all_groups = _effective_groups
 
 
-PROBLEM_REPORT_KEYS = frozenset({"problem_reports", "report", "my_reports", "feature_requests"})
-
-
 def for_user(role: str | None, nav: str, limited: bool = False, grants=None,
              areas: list[str] | None = None, modules: frozenset[str] | None = None,
-             entitlements: frozenset[str] | None = None,
-             problem_reports: bool = True, telemetry_notice: bool = True) -> list[dict]:
+             entitlements: frozenset[str] | None = None) -> list[dict]:
     """The groups and items this role sees, with the current group and item marked. ``limited`` (2.44.0) drops the
     pages a person limited by tag is refused. For a custom role (2.47.0) ``grants`` decides each item and group
     link, and a group with nothing left is dropped. ``areas`` (#272) are the asset areas holding something the reader
     may see: the others are left out (None keeps them all). A permitted child keeps an empty parent visible
     or appears directly when the parent is refused. None for ``modules`` keeps all optional modules. None for
-    ``entitlements`` (#957) keeps all commercial modules. ``problem_reports`` and ``telemetry_notice`` drop
-    hosted-support-only destinations on default self-hosted installs."""
+    ``entitlements`` (#957) keeps all commercial modules."""
     if not role or role == "staff":
         return []
     if limited and role == "admin":
@@ -454,8 +433,6 @@ def for_user(role: str | None, nav: str, limited: bool = False, grants=None,
             continue
         allowed = []
         for i in group.items:
-            if not problem_reports and not PROBLEM_REPORT_KEYS.isdisjoint(i.keys):
-                continue
             if i.module and modules is not None and i.module not in modules:
                 continue
             if i.entitlement and entitlements is not None and i.entitlement not in entitlements:
@@ -467,9 +444,6 @@ def for_user(role: str | None, nav: str, limited: bool = False, grants=None,
             if limited and not UNLIMITED_ONLY_KEYS.isdisjoint(i.keys):
                 continue
             tabs = _allowed_tabs(i, entitlements)
-            if not telemetry_notice and i.href == "/admin/backups":
-                tabs = tuple(tab for tab in tabs if tab[2] != "telemetry_notice")
-                i = replace(i, label="Backups", keys=("backups",))
             if i.tabs and not tabs:
                 continue
             allowed.append((i, tabs))
@@ -559,17 +533,14 @@ TASKS = {
     "/directory": ("entra accounts", "service principals", "enterprise apps", "identity inventory"),
     "/integrations": ("connect intune", "sync defender", "add connector", "configure data sources"),
     "/disposals": ("dispose of laptop", "retire equipment", "weee disposal"),
-    "/stock-takes": ("audit inventory", "stock count", "physical audit"),
 }
 
 
 def palette_pages(role: str | None, limited: bool = False, grants=None,
-                  modules: frozenset[str] | None = None, areas: list[str] | None = None,
-                  problem_reports: bool = True, telemetry_notice: bool = True) -> list[dict]:
+                  modules: frozenset[str] | None = None, areas: list[str] | None = None) -> list[dict]:
     """Go to entries for callers without request groups."""
     return palette_for_groups(for_user(
         role, "", limited=limited, grants=grants, areas=areas, modules=modules,
-        problem_reports=problem_reports, telemetry_notice=telemetry_notice,
     ))
 
 
@@ -597,11 +568,12 @@ def palette_for_groups(groups: list[dict]) -> list[dict]:
     return out
 
 
-def counts(db: Session | None, role: str | None, *, company_id: int | None = None) -> dict[str, Any]:
+def counts(db: Session | None, role: str | None, *, company_id: int | None = None,
+           limited: bool = False) -> dict[str, Any]:
     """Count badges for the sidebar, read in one statement. Empty for Staff, signed-out pages and on error."""
     if db is None or not role or role == "staff":
         return {}
-    from app.models import Asset, Company, Contract, today_utc
+    from app.models import Asset, Company, Contract, ReconciliationQueueItem, today_utc
     from app.reporting.services import metrics
 
     today = today_utc()
@@ -619,9 +591,19 @@ def counts(db: Session | None, role: str | None, *, company_id: int | None = Non
             select(func.count(Asset.id)).where(metrics.METRICS["discovered_untriaged"].clause(today))
             .scalar_subquery().label("discovered")
         )
+        if not limited and company_id is not None:
+            columns.append(
+                select(func.count(ReconciliationQueueItem.id))
+                .where(
+                    ReconciliationQueueItem.status == "open",
+                    ReconciliationQueueItem.company_id == int(company_id),
+                )
+                .scalar_subquery()
+                .label("reconciliation_open")
+            )
     # 4.5.0 (#697): fold the built-in Admin's company Setup Mode columns into the same round-trip so every
     # rendered page keeps its fixed statement budget.
-    want_setup = role == "admin" and company_id is not None
+    want_setup = role == "admin" and not limited and company_id is not None
     if want_setup:
         cid = int(company_id)
         columns.extend([
@@ -658,16 +640,14 @@ RAIL_FOOT = ("settings", "help")
 PHONE_BAR = 4  # the first four rail entries sit on the phone's bottom bar, with More after them
 
 # Staff (My items only) get a rail of their own: their items, help, and their account.
-STAFF_HELP = ("help", "whats_new", "roadmap", "report", "my_reports", "feature_requests")
+STAFF_HELP = ("help", "whats_new", "roadmap")
 
 
-def staff_links(problem_reports: bool = True) -> tuple[tuple[str, str, str, str], ...]:
-    if problem_reports:
-        return STAFF_LINKS
-    return tuple(entry for entry in STAFF_LINKS if entry[2] not in PROBLEM_REPORT_KEYS)
+def staff_links() -> tuple[tuple[str, str, str, str], ...]:
+    return STAFF_LINKS
 
 
-def staff_groups(nav: str, problem_reports: bool = True) -> list[dict]:
+def staff_groups(nav: str) -> list[dict]:
     """Staff accounts' rail, built from STAFF_LINKS: My items, Help (with its pages in the panel) and Account."""
     by_key = {key: (label, href, icon) for label, href, key, icon in STAFF_LINKS}
 
@@ -676,11 +656,10 @@ def staff_groups(nav: str, problem_reports: bool = True) -> list[dict]:
         return {"key": key, "label": label or own_label, "short": label or own_label, "icon": icon, "href": href,
                 "items": [], "current": nav == key, "admin": False, "divider_before": False}
 
-    help_keys = STAFF_HELP if problem_reports else tuple(k for k in STAFF_HELP if k not in PROBLEM_REPORT_KEYS)
     help_items = [{"label": by_key[k][0], "href": by_key[k][1], "current": nav == k, "count": None, "nest": 0,
                    "area": "", "heading": "", "category": "", "action": False, "tabs": 0, "shown": True,
                    "section": False}
-                  for k in help_keys]
+                  for k in STAFF_HELP]
     return [
         link("my_assets"),
         {"key": "help", "label": "Help", "short": "Help", "icon": "i-help", "href": None, "items": help_items,

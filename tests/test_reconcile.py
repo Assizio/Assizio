@@ -23,7 +23,7 @@ class FakeConnector(Connector):
     def __init__(self, devices=(), software=(), fail_after: int | None = None, error: Exception | None = None,
                  secrets: dict | None = None):
         super().__init__({}, secrets or {"client_secret": "s3cr3t-value"}, client=object())
-        self.devices, self.software = list(devices), list(software)
+        self.devices, self.software = list(devices), software
         self.fail_after, self.error = fail_after, error
         self.provides_software = bool(software)
 
@@ -37,7 +37,9 @@ class FakeConnector(Connector):
             yield dev
 
     def fetch_software(self):
-        return iter(self.software)
+        self.inventory_complete = False
+        yield from self.software
+        self.inventory_complete = True
 
 
 def dev(source="intune", ext="d1", **kw) -> DiscoveredDevice:
@@ -233,8 +235,10 @@ def test_disposed_asset_still_reporting_is_flagged(db, integration, make_asset):
 
 
 # ------------------------------------------------------------------ software
-def test_software_aggregated_per_product(db, integration):
-    # A tool without the software posture capability (3.13.0, #539: Defender no longer makes flat rows).
+def test_software_ingests_into_unified_inventory_without_flat_assets(db, integration):
+    """Wave 15 (Item 21): all connectors ingest software into SoftwareSnapshot/SoftwareObservation, never flat software assets."""
+    from app.models import SoftwareObservation, SoftwareSnapshot
+
     tool = integration("vcenter")
     software = [
         DiscoveredSoftware("vcenter", "Microsoft", "Edge", "120.0", "m1"),
@@ -242,12 +246,14 @@ def test_software_aggregated_per_product(db, integration):
         DiscoveredSoftware("vcenter", "Microsoft", "Edge", "121.0", "m3"),
     ]
     result = sync(db, tool, dev("vcenter", "m1", hostname="a"), software=software)
-    assert result.software_titles == 1
-    edge = db.query(Asset).filter_by(category="software").one()
-    discovery = edge.attributes["discovery"]["vcenter"]
-    assert discovery["installed_on_devices"] == 3 and discovery["versions"] == {"120.0": 1, "121.0": 2}
+    assert result.software_titles == 0
+    assert db.query(Asset).filter_by(category="software").count() == 0
+    assert db.query(SoftwareSnapshot).filter_by(integration_id=tool.id, complete=True).count() == 1
+    obs = db.query(SoftwareObservation).filter_by(integration_id=tool.id, closed_at=None).all()
+    assert len(obs) == 3
     sync(db, tool, dev("vcenter", "m1", hostname="a"), software=software[:1])
-    assert db.query(Asset).filter_by(category="software").count() == 1
+    assert db.query(Asset).filter_by(category="software").count() == 0
+    assert db.query(SoftwareObservation).filter_by(integration_id=tool.id, device="m1", closed_at=None).count() == 1
 
 
 def test_a_device_whose_only_match_was_deleted_mid_sync_matches_nothing(db, make_asset):

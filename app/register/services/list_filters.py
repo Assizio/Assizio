@@ -10,10 +10,11 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import String, and_, cast, func, or_, true
+from sqlalchemy import String, and_, cast, or_, true
 from starlette.datastructures import QueryParams
 
 from app.models import today_utc
+from app.reporting.services.field_registry import is_blank_expr
 
 OPS = {
     "text": ("eq", "ne", "contains", "not_contains", "starts_with", "ends_with", "matches"),
@@ -123,9 +124,7 @@ def _clause(field, op, values, today):
     if field.compile:
         return field.compile(op, values)
     col = field.column
-    blank = col.is_(None)
-    if field.kind in ("text", "choice"):
-        blank = or_(blank, func.btrim(cast(col, String), " \t\r\n") == "")
+    blank = is_blank_expr(col, field.kind)
     if op in EMPTY:
         return blank if op == "empty" else ~blank
     if field.kind == "boolean":
@@ -133,7 +132,7 @@ def _clause(field, op, values, today):
     value = values[0] if values else None
     if field.kind == "choice":
         found = cast(col, String).in_(values)
-        return and_(~blank, ~found if op in ("is_not", "none_of") else found)
+        return or_(blank, ~found) if op in ("is_not", "none_of") else and_(~blank, found)
     if field.kind == "tags":
         raise FilterError("This list needs a tag membership adapter.")
     if field.kind == "text":
@@ -143,7 +142,7 @@ def _clause(field, op, values, today):
         if op in ("contains", "not_contains", "starts_with"):
             pattern += "%"
         match = col.ilike(pattern, escape="\\")
-        return and_(~blank, ~match if op in ("ne", "not_contains") else match)
+        return or_(blank, ~match) if op in ("ne", "not_contains") else and_(~blank, match)
     if op == "within":
         return col.between(today - timedelta(days=int(value) - 1), today)
     if op == "between":

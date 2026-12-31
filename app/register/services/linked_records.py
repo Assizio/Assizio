@@ -17,8 +17,8 @@ from sqlalchemy import String, and_, case, cast, func, not_, or_, select
 from sqlalchemy.orm import Query, Session, aliased, contains_eager
 
 from app.m365.services import listing_guard
-from app.models import Asset, AssetLink, AuditEvent, Contract, ContractAsset, Mailbox, SoftwareRequest, User
-from app.platform.services import modules, permissions
+from app.models import Asset, AssetLink, AuditEvent, Contract, ContractAsset, Mailbox, User
+from app.platform.services import permissions
 from app.register.services import asset_merge, lifecycle, register_lists
 from app.register.services.search_scope import LEVEL_REGISTER, SearchScope, scope_for
 
@@ -48,7 +48,7 @@ def access(db: Session, user: User | None, asset: Asset) -> Access:
         return NOTHING
     return Access(
         contracts=scope.allows("contract"),
-        requests=scope.allows("request") and modules.enabled(db, "software_requests"),
+        requests=False,
         operations=True,
         microsoft=permissions.can(db, user, "apps"),
         people=scope.allows("person"),
@@ -66,12 +66,9 @@ def contracts(db: Session, user: User | None, asset: Asset, allowed: Access) -> 
             .order_by(Contract.end_date.is_(None), Contract.end_date, Contract.id).all())
 
 
-def requests(db: Session, user: User | None, asset: Asset, allowed: Access) -> list[SoftwareRequest]:
-    """The software requests this asset came from, as the reader's own list has them."""
-    if not allowed.requests:
-        return []
-    return (register_lists.apply(db, scope_for(user), "requests", {}, db.query(SoftwareRequest))
-            .filter(SoftwareRequest.asset_id == asset.id).order_by(SoftwareRequest.id).all())
+def requests(db: Session, user: User | None, asset: Asset, allowed: Access) -> list:
+    """Legacy software requests have been unified into Software Catalogue decisions (Wave 15)."""
+    return []
 
 
 def asset_links(db: Session, user: User | None, asset: Asset,
@@ -102,8 +99,7 @@ def mailbox_panel(db: Session, user: User | None, asset: Asset, allowed: Access,
 
 
 # ------------------------------------------------------------------ what the asset's own words say of them
-# The sentence collaboration/services/requests.asset_from_request writes in the notes, and the audit summary of the
-# same moment (collaboration/routes/requests.create_asset). Both name the request.
+# Historical audit summaries from retired software request creation still format cleanly in provenance text.
 _NOTE = re.compile(r"Created from software request [^\n]*?\.(?=\s|\Z)[ \t]*\n?")
 _CREATED = re.compile(r"\A(Created \S+) from software request .*\Z", re.DOTALL)
 # asset_merge.RULES labels: the counts a merge event keeps of what it moved.

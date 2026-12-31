@@ -179,10 +179,6 @@
     if (exportBtn) {
       addItem(container, "Export selected CSV", function () { exportBtn.click(); });
     }
-    var labelBtn = form.querySelector('button[formaction="/labels"]');
-    if (labelBtn) {
-      addItem(container, "Print labels", function () { labelBtn.click(); });
-    }
     var clearBtn = form.querySelector(".bulk-bar__clear");
     if (clearBtn) {
       addDivider(container);

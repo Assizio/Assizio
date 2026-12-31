@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% from "_page_intro.html" import page_intro %}
+{% block title %}First-Discovery Report &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{{ page_head("First-Discovery Report", purpose="Baseline inventory accuracy, protection gaps, ownership, and exposure — clearly separating confirmed zeroes from incomplete collection.") }}
+
+{% call page_intro("How to read this report", "Three-valued evidence and onboarding-vs-now pilot tracking") %}
+  <p>Each headline figure for <strong>{{ report.company_name }}</strong> reports either a <strong>Measured</strong> count, a <strong>Confirmed zero</strong>, or <strong>Cannot determine &mdash; collection incomplete</strong> when a required connector or source has not finished syncing. Change since onboarding (&Delta;) is calculated only when both the baseline snapshot and current state are measured.</p>
+{% endcall %}
+
+<section class="card fd-header" aria-labelledby="fd-summary-title">
+  <div class="fd-header__row">
+    <div>
+      <h2 id="fd-summary-title">Discovery coverage snapshot</h2>
+      <p class="setup-status__sub">
+        {{ report.connectors_synced }} of {{ report.connectors_enabled }} enabled {{ 'connector' if report.connectors_enabled == 1 else 'connectors' }} synced
+        &middot; {{ report.measured_count }} of {{ report.metrics | length }} metrics measured
+        {% if report.scoped_by_tags %}&middot; <span class="badge info">Filtered to your assigned tags</span>{% endif %}
+      </p>
+    </div>
+    <div class="fd-header__actions">
+      {% if report.setup_mode_active %}
+      <a class="btn small ghost" href="/admin/setup">Back to Setup mode</a>
+      {% endif %}
+      {% if not report.scoped_by_tags and report.snapshots | length > 1 %}
+      <form method="get" action="/reports/first-discovery" class="fd-baseline-select">
+        <label for="fd-baseline-id" class="muted">Compare against</label>
+        <select id="fd-baseline-id" name="baseline_id">
+          {% for snap in report.snapshots %}
+          <option value="{{ snap.id }}" {% if report.baseline and snap.id == report.baseline.id %}selected{% endif %}>
+            {{ snap.label }} ({{ snap.captured_at | date }})
+          </option>
+          {% endfor %}
+        </select>
+        <button type="submit" class="btn small ghost">Compare</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if can_capture_snapshot %}
+  <form method="post" action="/reports/first-discovery/snapshot" class="fd-capture-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label class="fd-capture-field">
+      <span class="muted">Snapshot type</span>
+      <select name="kind">
+        <option value="onboarding" {% if not report.baseline %}selected{% endif %}>Onboarding baseline</option>
+        <option value="milestone" {% if report.baseline %}selected{% endif %}>Pilot check-in</option>
+        <option value="go_live">Go-live baseline</option>
+      </select>
+    </label>
+    <label class="fd-capture-field fd-capture-field--wide">
+      <span class="muted">Label (optional)</span>
+      <input type="text" name="label" maxlength="120" placeholder="e.g. Week 4 pilot review">
+    </label>
+    <button type="submit" class="btn small secondary">Capture snapshot</button>
+  </form>
+  {% endif %}
+</section>
+
+<section class="fd-grid" aria-label="First-Discovery headline metrics">
+  {% for card in report.metrics %}
+  <article class="card fd-card fd-card--{{ card.state }}" id="metric-{{ card.key }}">
+    <div class="fd-card__top">
+      <h3 class="fd-card__title">{{ card.title }}</h3>
+      <span class="badge {{ 'ok' if card.state == 'measured_zero' else ('warn' if card.state == 'incomplete' else ('bad' if card.tone == 'bad' else ('warn' if card.tone == 'warn' else 'info'))) }}">
+        {{ card.state_label }}
+      </span>
+    </div>
+
+    <div class="fd-card__value-row">
+      {% if card.state == 'incomplete' %}
+      <span class="fd-card__unknown">Cannot determine</span>
+      {% else %}
+      <span class="fd-card__value">{{ "{:,}".format(card.value) }}</span>
+      {% endif %}
+
+      {% if card.delta is not none %}
+      <span class="fd-delta fd-delta--{{ card.delta_tone }}" title="Change since {{ report.baseline.label }}">
+        &Delta; {{ card.delta_label }}
+      </span>
+      {% endif %}
+    </div>
+
+    <p class="fd-card__reason">{{ card.reason }}</p>
+
+    <div class="fd-card__foot">
+      <a class="btn small ghost" href="{{ card.drill_href }}">{{ card.drill_label }} &rarr;</a>
+    </div>
+  </article>
+  {% endfor %}
+</section>
+
+<section class="card fd-diff" aria-labelledby="fd-diff-title">
+  <div class="setup-checklist__head">
+    <div>
+      <h2 id="fd-diff-title">Change since onboarding</h2>
+      <p class="panel-purpose">
+        {% if report.scoped_by_tags %}
+          Company-wide onboarding deltas are hidden while viewing a tag-restricted subset of the register.
+        {% elif report.baseline %}
+          Comparing live register state against <strong>{{ report.baseline.label }}</strong> captured {{ report.baseline.captured_at | datetime }}.
+        {% else %}
+          No onboarding snapshot recorded yet. Capture a baseline above or enter Setup Mode to start tracking pilot progress.
+        {% endif %}
+      </p>
+    </div>
+    {% if report.baseline and not report.scoped_by_tags %}
+    <span class="badge info">{{ report.baseline.kind | replace('_', ' ') | capitalize }}</span>
+    {% endif %}
+  </div>
+
+  {% if report.baseline and not report.scoped_by_tags %}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th scope="col">Metric</th>
+          <th scope="col">Baseline ({{ report.baseline.captured_at | date }})</th>
+          <th scope="col">Current</th>
+          <th scope="col">Change (&Delta;)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for card in report.metrics %}
+        <tr>
+          <td><a href="{{ card.drill_href }}">{{ card.title }}</a></td>
+          <td>
+            {% if card.baseline_state == 'incomplete' or card.baseline_value is none %}
+              <span class="muted">Collection incomplete</span>
+            {% else %}
+              {{ "{:,}".format(card.baseline_value) }}
+            {% endif %}
+          </td>
+          <td>
+            {% if card.state == 'incomplete' %}
+              <span class="badge warn">Collection incomplete</span>
+            {% elif card.state == 'measured_zero' %}
+              <span class="badge ok">0 (confirmed)</span>
+            {% else %}
+              <strong>{{ "{:,}".format(card.value) }}</strong>
+            {% endif %}
+          </td>
+          <td>
+            {% if card.delta is not none %}
+              <span class="fd-delta fd-delta--{{ card.delta_tone }}">{{ card.delta_label }}</span>
+            {% else %}
+              <span class="muted">Pending complete collection</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

@@ -89,7 +89,8 @@ def test_no_other_script_or_python_file_references_d3():
             if "d3." in text or "vendor/d3" in text or "window.d3" in text or "from 'd3" in text or 'from "d3' in text:
                 offenders.append(path.relative_to(_ROOT).as_posix())
     assert offenders == []
-    core_vendor = [p.name for p in (_APP / "static" / "vendor").iterdir() if "d3" in p.name.lower()]
+    vendor_dir = _APP / "static" / "vendor"
+    core_vendor = [p.name for p in vendor_dir.iterdir() if "d3" in p.name.lower()] if vendor_dir.is_dir() else []
     assert core_vendor == []
     if _EE.is_dir():
         ee_vendor = [p.name for p in _EE_VENDOR.iterdir() if "d3" in p.name.lower()]

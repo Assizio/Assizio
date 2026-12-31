@@ -29,10 +29,8 @@ from app.connectors import base, entra
 from app.connectors.base import Connector, ConnectorError, DiscoveredDevice, HttpClient, SyncLimitError
 from app.connectors.reconcile import execute_sync
 from app.main import create_app
-from app.models import Asset, Integration, Job, JobRun, WarrantyLookup
+from app.models import Asset, Integration, Job, JobRun
 from app.platform.services import job_handlers, job_runs, jobs
-from app.register.services import warranty
-from tests.test_warranty_foundation import ACTOR, NOW, _asset, _found, Lenovo, configured  # noqa: F401
 
 
 MB = 1024 * 1024
@@ -262,53 +260,12 @@ def test_a_sync_that_passes_a_limit_fails_with_a_plain_message_and_writes_nothin
     assert db.query(Asset).count() == before  # the two pages read before the limit never reached the register
 
 
-# ------------------------------------------------------------------ warranty: a commit per batch
+# ------------------------------------------------------------------ idle in transaction helper
 def idle_in_transaction(app) -> int:
     """Sessions of this test's database that sit idle inside a transaction right now (asked on a connection of its own)."""
     with app.state.engine.connect() as conn:
         return conn.execute(text("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
                                  "AND pid <> pg_backend_pid() AND state LIKE 'idle in transaction%'")).scalar()
-
-
-def test_warranty_commits_each_batch_and_holds_no_transaction_while_the_maker_answers(app, db, settings, configured):
-    for i in range(45):
-        _asset(db, f"PF{i:06d}")
-    during, committed = [], []
-
-    class Fails(Lenovo):
-        def handler(self, request):
-            during.append(idle_in_transaction(app))
-            with app.state.session_factory() as other:  # what an outside reader sees at this moment
-                committed.append(other.query(WarrantyLookup).filter_by(status="found").count())
-            if len(self.requests) >= 1:  # the second batch's request is answered with an error
-                self.requests.append(request)
-                return httpx.Response(500, text="down")
-            return super().handler(request)
-
-    fake = Fails(known={f"PF{i:06d}": _found() for i in range(45)})
-    result = warranty.run_lookups(db, settings.encryption_key, ACTOR, client_factory=fake.client, now=NOW)
-    db.rollback()  # what the caller never committed is gone; only what run_lookups committed itself stays
-    assert not result.ok and "Lookups already answered were kept" in result.message
-    assert result.counts["sent"] == 20 and result.counts["found"] == 20
-    assert during == [0, 0]  # nothing open while either batch was asked for
-    assert committed == [0, 20]  # batch one was committed before batch two was asked for
-    with app.state.session_factory() as other:
-        assert other.query(WarrantyLookup).filter_by(status="found").count() == 20
-
-
-def test_a_second_lookup_started_meanwhile_still_finds_the_run_lock_taken(app, db, settings, configured):
-    _asset(db, "PF000001")
-    outcomes = []
-
-    class Probe(Lenovo):
-        def handler(self, request):
-            with app.state.session_factory() as other:
-                outcomes.append(warranty.run_lookups(other, settings.encryption_key, ACTOR, now=NOW).message)
-            return super().handler(request)
-
-    result = warranty.run_lookups(db, settings.encryption_key, ACTOR,
-                                  client_factory=Probe(known={"PF000001": _found()}).client, now=NOW)
-    assert result.ok and outcomes == ["Another warranty lookup is running; nothing done."]
 
 
 # ------------------------------------------------------------------ the worker's database timeouts
@@ -526,9 +483,9 @@ def test_a_scheduled_command_whose_session_the_database_ended_fails_with_the_rea
             session.execute(text("SELECT 1"))
         return 0
 
-    monkeypatch.setattr(cli, "run_telemetry_housekeeping", sleepy)
+    monkeypatch.setattr(cli, "run_notifications_housekeeping", sleepy)
     with app.state.session_factory() as session:
-        job = jobs.enqueue(session, "cli", {"argv": ["telemetry-housekeeping"]}, actor="admin@example.test")
+        job = jobs.enqueue(session, "cli", {"argv": ["notifications-housekeeping"]}, actor="admin@example.test")
         session.commit()
         job_id = job.id
         jobs.claim(session, "test-worker")
@@ -536,17 +493,6 @@ def test_a_scheduled_command_whose_session_the_database_ended_fails_with_the_rea
     with app.state.session_factory() as session:
         job = session.get(Job, job_id)
     assert job.state == "failed" and "idle inside a transaction" in job.message and "exit code" not in job.message
-
-
-def test_skipped_assets_are_kept_even_when_the_run_cannot_start(app, db, settings, configured):
-    from cryptography.fernet import Fernet
-
-    _asset(db, "bad serial!!")  # not a form Lenovo can look up: recorded as skipped
-    result = warranty.run_lookups(db, Fernet.generate_key().decode(), ACTOR, client_factory=Lenovo().client, now=NOW)
-    db.rollback()  # the caller commits nothing
-    assert not result.ok
-    with app.state.session_factory() as other:
-        assert other.query(WarrantyLookup).filter_by(status="error").count() == 1
 
 
 # ------------------------------------------------------------------ dropped connections (after 3.19.1)

@@ -4,14 +4,13 @@ Core's tests. Those that need ee/ are in ee/tests/test_register_pass1.py.
 """
 
 from datetime import timedelta
-from itertools import product as combinations
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from lxml.html import document_fromstring
 
-from app.models import DisposalBatch, Location, StockTakeResult, User, today_utc
-from app.register.services import categories, list_views, moves, repairs, stockrooms, stocktake, tags
+from app.models import DisposalBatch, Location, User, today_utc
+from app.register.services import categories, list_views, moves, repairs, tags
 from tests import paid_rows
 from tests.html_query import one, text  # noqa: F401
 from tests.test_bulk_bar_browser import _route_client, browser  # noqa: F401
@@ -81,17 +80,15 @@ def test_transit_error_links_to_checked_control_and_help(db, admin_client, make_
 
 
 def test_queue_filters_and_resets(db, admin, admin_client, make_asset, modules_on):
-    queues = {"/moves": "No moves", "/repairs": "No repairs", "/disposals": "No disposal batches yet",
-              "/stock-takes": "No stock-takes yet", "/stock": "No stockroom yet"}
+    queues = {"/moves": "No moves", "/repairs": "No repairs", "/disposals": "No disposal batches yet"}
     for path, empty in queues.items():
         html = admin_client.get(path).text
         assert empty in html and "card no-matches" not in html
-    place = Location(name="Depot", is_stockroom=True)
+    place = Location(name="Depot")
     db.add_all([place, DisposalBatch(reference="Collection")])
     a, b = make_asset(), make_asset()
     moves.move(db, a, admin, {"to_location_id": place.id, "send_in_transit": "on"})
     repairs.open_new(db, b, admin, {"fault": "Keyboard"})
-    stocktake.start(db, admin, place.id)
     db.commit()
     for path in queues:
         page = document_fromstring(admin_client.get(path, params={"q": "Missing <item>"}).text)
@@ -101,7 +98,7 @@ def test_queue_filters_and_resets(db, admin, admin_client, make_asset, modules_o
         reset = one(panel.xpath(".//a/@href"), "clear filters")
         assert reset == path + "?all=1"
         restored = document_fromstring(admin_client.get(reset).text)
-        assert restored.xpath("//table/tbody/tr | //section[starts-with(@id, 'stockroom-')]")
+        assert restored.xpath("//table/tbody/tr")
     expression = params(term("name", "contains", "absent"))
     filters = {**expression, "state": "transit", "columns": "asset,status"}
     page = document_fromstring(admin_client.get("/moves", params=filters).text)
@@ -117,51 +114,6 @@ def test_queue_filters_and_resets(db, admin, admin_client, make_asset, modules_o
     assert a.asset_tag in admin_client.get("/moves?all=1").text
     saved = list_views.options(db, admin, "moves", "/moves")["views"][0]["href"]
     assert "No moves match" in admin_client.get(saved).text
-
-
-@pytest.fixture
-def take(db, admin, make_asset, modules_on):
-    location = Location(name="Office")
-    db.add(location)
-    db.commit()
-    found, wrong = make_asset(location_id=location.id), make_asset()
-    make_asset(location_id=location.id)
-    st = stocktake.start(db, admin, location.id)
-    for asset in (found, wrong):
-        stocktake.record_seen(db, admin, st, asset.asset_tag, "")
-    stocktake.finish(db, admin, st)
-    db.add(StockTakeResult(stock_take_id=st.id, asset_tag="REMOVED", outcome="removed"))
-    db.commit()
-    return st
-
-
-def test_phone_results_and_selection(browser, admin_client, take):
-    with browser.new_context() as context:
-        _route_client(context, admin_client)
-        page = context.new_page()
-        errors = []
-        page.on("pageerror", lambda error: errors.append(str(error)))
-        for path in ("/stock-takes", f"/stock-takes/{take.id}/results"):
-            page.goto("http://testserver" + path)
-            for width, theme, density in combinations((390, 768, 1440, 3840), ("light", "dark"), ("comfortable", "compact")):
-                page.set_viewport_size({"width": width, "height": 900})
-                page.evaluate("attrs => Object.assign(document.documentElement.dataset, attrs)",
-                              {"theme": theme, "density": density})
-                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (path, width, theme, density)
-                if width != 390:
-                    continue
-                if path == "/stock-takes":
-                    assert page.locator("td[data-card=title] a").is_visible()
-                else:
-                    assert page.locator("table.is-stackable").count() == 4
-                    assert page.locator("tbody td:not([data-label])").count() == 0
-                    for action in ("move", "missing"):
-                        form = page.locator(f"form[action$='/{action}']")
-                        checkbox = form.locator("input[type=checkbox]")
-                        checkbox.check()
-                        assert checkbox.is_checked() and form.locator("button").is_visible()
-                        checkbox.uncheck()
-        assert not errors
 
 
 def test_transit_summary_focus(browser, admin_client, db, make_asset):
@@ -184,30 +136,9 @@ def test_transit_summary_focus(browser, admin_client, db, make_asset):
         assert page.locator("#send_in_transit:focus").count() == 1
 
 
-def test_stock_take_links_and_controls_without_script(browser, admin_client, take):
-    with browser.new_context(java_script_enabled=False, viewport={"width": 390, "height": 860}) as context:
-        _route_client(context, admin_client)
-        page = context.new_page()
-        page.goto("http://testserver/stock-takes")
-        page.locator("td[data-card=title] a").click(timeout=5000)
-        page.wait_for_load_state("load")  # click does not wait for the stylesheet, and an unstyled page is wider
-        assert page.url.endswith(f"/stock-takes/{take.id}/results")
-        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        assert page.locator(".table-wrap > table > thead").count() == 4
-        assert page.locator("form.results-form input[type=checkbox]").count() == 2
-
-
 def test_missing_values_are_distinct_from_zero(db, admin_client, make_asset, make_contract, modules_on):
-    location = Location(name="Depot", is_stockroom=True)
-    db.add(location)
-    db.commit()
-    make_asset(location_id=location.id, lifecycle_stage="in_stock", model="Without minimum")
-    for model, minimum in (("Zero", "0"), ("Spare", "3")):
-        stockrooms.save_level(db, "admin", location.id, "hardware", model, minimum)
     categories.add(db, "Fixtures", "FIX", [], [], "admin")
     db.commit()
-    stock = document_fromstring(admin_client.get("/stock").text)
-    assert {text(c) for c in stock.xpath("//tbody/tr/td[4]")} == {"Not set", "0", "3"}
     page = document_fromstring(admin_client.get("/admin/categories").text)
     assert text(one(page.xpath("//tr[.//a[text()='Fixtures']]/td[3]"), "subtypes")) == "Not set"
     make_contract(name="No end")

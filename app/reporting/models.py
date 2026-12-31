@@ -30,129 +30,26 @@ from app.models.common import utcnow
 
 if TYPE_CHECKING:
     from app.platform.models import User
-    from app.register.models import Asset, Team
 
 
 class AlertSend(Base):
     """One alert email already delivered in a run that may be resumed (2.50.0, #108; migration 0037).
 
-    Email alert and coverage gap alert runs commit after each recipient. A row here says the email for ``run_key``
-    (an email alert list's scheduled day, or a coverage alert's batch of new gaps) reached ``address``, so a run that
-    stopped part way and starts again skips that address. Rows older than 60 days are deleted by the next run.
+    Email alert and coverage policy notification runs commit after each recipient. A row here says
+    the email for ``run_key`` (an email alert list's scheduled day, or a coverage policy's batch of
+    new Review Now items) reached ``address``, so a run that stopped part way and starts again skips
+    that address. Rows older than 60 days are deleted by the next run.
     """
 
     __tablename__ = "alert_sends"
     __table_args__ = (UniqueConstraint("kind", "source_id", "run_key", "address", name="uq_alert_sends_once"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    kind: Mapped[str] = mapped_column(String(20))  # email_alert / coverage
-    source_id: Mapped[int] = mapped_column(Integer)  # the alert list's or coverage alert's id
+    kind: Mapped[str] = mapped_column(String(20))  # email_alert / coverage_policy
+    source_id: Mapped[int] = mapped_column(Integer)  # the alert list's or coverage policy's id
     run_key: Mapped[str] = mapped_column(String(80))
     address: Mapped[str] = mapped_column(String(254))  # lower case
     sent_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
-
-
-class CoverageAlert(Base):
-    """A coverage gap alert (2.34.0, migration 0025; app/reporting/services/coverage_alerts.py): its own tool pairs, assets
-    chosen with the shared filters (``asset_filter``, blank for every active asset), grace period and
-    recipients (typed addresses in ``recipients``, chosen people and teams in their own tables). Migration
-    0025 turned the 2.8.0 organisation-wide settings into the first alert.
-    """
-
-    __tablename__ = "coverage_alerts"
-    __table_args__ = (CheckConstraint("grace_days BETWEEN 0 AND 90", name="ck_coverage_alerts_grace_days"),)
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String(100))
-    name_key: Mapped[str] = mapped_column(String(100), unique=True)  # lower(trim(name))
-    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
-    pairs: Mapped[list] = mapped_column(JSONB, default=list)          # "seen:missing" values
-    asset_filter: Mapped[str] = mapped_column(String(1000), default="")
-    grace_days: Mapped[int] = mapped_column(Integer, default=7)
-    recipients: Mapped[list] = mapped_column(JSONB, default=list)
-    last_run: Mapped[dict | None] = mapped_column(JSONB, default=None)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
-    created_by: Mapped[str] = mapped_column(String(254))
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
-    updated_by: Mapped[str] = mapped_column(String(254))
-
-    people: Mapped[list[CoverageAlertPerson]] = relationship(back_populates="alert", cascade="all, delete-orphan",
-                                                             passive_deletes=True)
-    teams: Mapped[list[CoverageAlertTeam]] = relationship(back_populates="alert", cascade="all, delete-orphan",
-                                                          passive_deletes=True)
-
-
-class CoverageAlertPerson(Base):
-    """A register person chosen to receive one coverage gap alert (2.34.0)."""
-
-    __tablename__ = "coverage_alert_people"
-    __table_args__ = (UniqueConstraint("alert_id", "user_id", name="uq_coverage_alert_people_alert_user"),)
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    alert_id: Mapped[int] = mapped_column(ForeignKey("coverage_alerts.id", ondelete="CASCADE"))
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-
-    alert: Mapped[CoverageAlert] = relationship(back_populates="people")
-    user: Mapped[User] = relationship()
-
-
-class CoverageAlertTeam(Base):
-    """A team whose active members receive one coverage gap alert (2.34.0)."""
-
-    __tablename__ = "coverage_alert_teams"
-    __table_args__ = (UniqueConstraint("alert_id", "team_id", name="uq_coverage_alert_teams_alert_team"),)
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    alert_id: Mapped[int] = mapped_column(ForeignKey("coverage_alerts.id", ondelete="CASCADE"))
-    team_id: Mapped[int] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), index=True)
-
-    alert: Mapped[CoverageAlert] = relationship(back_populates="teams")
-    team: Mapped[Team] = relationship()
-
-
-class CoverageGap(Base):
-    """A coverage gap an alert has found past its grace period (2.8.0, migration 0011; per alert from 2.34.0).
-
-    One row per alert, asset and tool pair (seen by ``seen_kind``, not by ``missing_kind``). Written only
-    by app/reporting/services/coverage_alerts.py: a row appears when the gap is past the alert's grace period, gets
-    ``alerted_at`` when that alert's email listed it, and is deleted when the gap closes for that alert, so
-    a gap is emailed once per alert while it stays open.
-    """
-
-    __tablename__ = "coverage_gaps"
-    __table_args__ = (UniqueConstraint("alert_id", "asset_id", "seen_kind", "missing_kind",
-                                       name="uq_coverage_gaps_alert_asset_pair"),)
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    alert_id: Mapped[int] = mapped_column(ForeignKey("coverage_alerts.id", ondelete="CASCADE"), index=True)
-    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id", ondelete="CASCADE"), index=True)
-    seen_kind: Mapped[str] = mapped_column(String(20))
-    missing_kind: Mapped[str] = mapped_column(String(20))
-    found_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
-    alerted_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
-
-
-class CoverageAlertExclusion(Base):
-    """An asset kept out of one tool on purpose, so no coverage gap alert reports it missing from that tool
-    (2.8.0, migration 0011; per tool with an optional review date from 2.34.0, migration 0025), with who and why.
-    """
-
-    __tablename__ = "coverage_alert_exclusions"
-    __table_args__ = (
-        UniqueConstraint("asset_id", "tool", name="uq_coverage_alert_exclusions_asset_tool"),
-        CheckConstraint("tool IN ('defender', 'intune', 'tenable', 'snow', 'vcenter', 'configmgr', 'azure')",
-                        name="ck_coverage_alert_exclusions_tool"),
-    )
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id", ondelete="CASCADE"))
-    tool: Mapped[str] = mapped_column(String(20))
-    review_on: Mapped[date | None] = mapped_column(Date, default=None)
-    reason: Mapped[str] = mapped_column(String(300), default="")
-    created_by: Mapped[str] = mapped_column(String(254))
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
-
-    asset: Mapped[Asset] = relationship()
 
 
 class AlertList(Base):

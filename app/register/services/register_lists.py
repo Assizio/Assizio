@@ -3,11 +3,11 @@ from urllib.parse import urlencode
 
 from fastapi import HTTPException
 from fastapi.responses import RedirectResponse
-from sqlalchemy import case, or_, select
+from sqlalchemy import case, select
 from starlette.datastructures import QueryParams
 
 from app import constants
-from app.models import (Asset, BusinessApplication, BusinessService, Contract, Location, SoftwareRequest,
+from app.models import (BusinessApplication, BusinessService, Contract, Location,
                         Supplier, Team, TeamMember, User)
 from app.register.services import asset_fields, list_filters, list_views
 from app.register.services.list_filters import Column, Field
@@ -16,8 +16,6 @@ from app.register.services.search_scope import scope_for
 LABELS = {
     "contracts": dict(name="Name", kind="Kind", supplier="Supplier", owner="Owner", end_date="Ends",
                       status="Status", annual_cost="Annual cost"),
-    "requests": dict(application_name="Application", fs_ticket="Ticket", application_type="Type", decision="Decision",
-                     decision_date="Decision date", reviews="Reviews", asset="Asset"),
     "people": dict(display_name="Name", email="Email", department="Department", role="Role", is_active="Active",
                    entra_account_state="Entra account", assets="Assets owned"),
     "locations": dict(name="Name", kind="Kind", address="Address", assets="Assets"),
@@ -65,13 +63,6 @@ def fields(db, scope, key):
                                     "/contracts/filter-values/" + name, asset_fields._validator(query),
                                     resolve_labels=lambda values, query=query: asset_fields._labels(query, values)))
         return result
-    if key == "requests":
-        return [Field("application_name", "Application", "text", SoftwareRequest.application_name),
-                Field("requester_email", "Requester email", "text", SoftwareRequest.requester_email),
-                Field("fs_ticket", "Ticket", "text", SoftwareRequest.fs_ticket),
-                choice("application_type", "Type", SoftwareRequest.application_type, constants.APPLICATION_TYPES),
-                choice("decision", "Decision", SoftwareRequest.decision, constants.REQUEST_DECISIONS),
-                Field("decision_date", "Decision date", "date", SoftwareRequest.decision_date)]
     if key == "people":
         result = [Field("display_name", "Name", "text", User.display_name), Field("email", "Email", "text", User.email),
                   Field("department", "Department", "text", User.department),
@@ -146,9 +137,6 @@ def apply(db, scope, key, params, query):
         query = query.filter(User.company_id == scope.company_id)
     if key == "contracts":
         query = query.filter(Contract.company_id == scope.company_id)
-    if key == "requests":
-        linked = SoftwareRequest.asset_id.in_(select(Asset.id).where(scope.asset_clause()))
-        query = query.filter(linked if scope.tag_limit is not None else or_(SoftwareRequest.asset_id.is_(None), linked))
     if key in ("services", "business_apps"):
         model = BusinessService if key == "services" else BusinessApplication
         query = query.filter(model.company_id == scope.company_id)

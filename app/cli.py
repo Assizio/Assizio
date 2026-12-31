@@ -20,7 +20,6 @@ Usage:
     python -m app.cli notifications-digest        # email each person their daily digest (A4)
     python -m app.cli suggestions-weekly          # tell each person their suggestions are ready, on Mondays (A5)
     python -m app.cli owner-recover EMAIL [--set-password]   # replace a lost Owner (4.1.x, #1005)
-    python -m app.cli warranty-lookup   # look up warranty dates with the maker (Lenovo) (2.46.0)
     python -m app.cli collector-check   # expire stale collector uploads; email admins about quiet or behind collectors (2.55.0)
     python -m app.cli daily-facts [--backfill]   # record today's figures for the trend graphs (2.48.0)
     python -m app.cli rebuild-connector-links   # rebuild every auto-link edge from synced data, one pass (3.11.0, #521)
@@ -83,13 +82,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Email each person the notifications they chose to receive as a daily digest. Run it once a day.",
     )
     subparsers.add_parser(
-        "suggestions-weekly",
-        help="Tell each person with suggestions to look at them (the notification centre). Run it once a week.",
+        "suggestions-evaluate",
+        help="Refresh all stored findings in the governance inbox. Run it once a day.",
     )
     subparsers.add_parser(
-        "warranty-lookup",
-        help="Look up warranty dates with the maker for devices due a check (Settings, Connectors, Warranty lookups). "
-             "Run it once a day.",
+        "suggestions-weekly",
+        help="Tell each person with suggestions to look at them (the notification centre). Run it once a week.",
     )
     subparsers.add_parser(
         "loan-reminders",
@@ -123,22 +121,6 @@ def build_parser() -> argparse.ArgumentParser:
                                    "account, or one that has no way to sign in.")
     owner_parser.add_argument("--name", default="", help="The person's name, for a new account.")
     owner_parser.add_argument("--keep-owners", action="store_true", help="Leave the current Owners as Owners too.")
-    subparsers.add_parser(
-        "problem-reports-send",
-        help="Send the notices of problem reports and feature requests the intake has not accepted yet. Run it every "
-             "few minutes.",
-    )
-    op_parser = subparsers.add_parser(
-        "support-operator",
-        help="Support accounts for support access (/support): add one, switch one off, or list them.",
-    )
-    op_sub = op_parser.add_subparsers(dest="op_command", required=True)
-    op_add = op_sub.add_parser("add", help="Add a support account. The password is read from standard input.")
-    op_add.add_argument("email")
-    op_add.add_argument("name")
-    op_off = op_sub.add_parser("disable", help="Switch a support account off and end its sessions.")
-    op_off.add_argument("email")
-    op_sub.add_parser("list", help="List the support accounts.")
     subparsers.add_parser("version", help="Show the app version and the database schema revision.")
     first = subparsers.add_parser(
         "first-admin", help="Invite the first admin of an empty register (hosted provisioning). Sends the invitation by managed email when hosted.")
@@ -184,9 +166,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Refuse an unsigned (ASZB1) copy instead of opening it with a warning.")
     subparsers.add_parser("backup-signing-keygen",
                           help="Make a backup signing key pair; the private half is for BACKUP_SIGNING_KEY.")
-    subparsers.add_parser("telemetry-housekeeping", help="Roll telemetry older than 90 days into daily totals.")
-    subparsers.add_parser("telemetry-warnings", help="Check the early-warning rules and send what fired.")
-    subparsers.add_parser("fleet-status", help="One line of JSON: readiness, latest backups, yesterday's telemetry totals "
+    subparsers.add_parser("fleet-status", help="One line of JSON: readiness, latest backups and worker health "
                                                "(deploy/hosted/fleet/fleet.py status).")
     demo = subparsers.add_parser(
         "demo-data",
@@ -194,9 +174,6 @@ def build_parser() -> argparse.ArgumentParser:
              "applications, Microsoft 365 and connector data (3.11.0). For demo and test databases only.",
     )
     demo.add_argument("action", choices=["load"])
-    export = subparsers.add_parser("telemetry-export", help="Daily telemetry totals as CSV or JSON on standard output.")
-    export.add_argument("--format", choices=["csv", "json"], default="csv")
-    export.add_argument("--days", type=int, default=30)
     from app.platform import extensions
 
     for spec in extensions.load().cli_commands():
@@ -373,14 +350,20 @@ def run_notifications_housekeeping(app) -> int:
     try:
         gone = notifications.housekeeping(session)
         # 3.13.0 (#540): the same daily run notes API tokens that have expired and warns the Admins about those that will.
+        from app import security
         from app.platform.services import api_tokens
 
         expired, warned = api_tokens.run_daily(session)
+        purged = security.purge_rate_limits(session)
+        from app.register.services import csv_import_service
+
+        pruned_imports = csv_import_service.prune_expired(session)
         session.commit()
     finally:
         session.close()
     print(f"notifications-housekeeping: ok - {gone} older than {notifications.KEEP_DAYS} days deleted; "
-          f"{expired} API token expiries noted, {warned} expiry warnings sent")
+          f"{expired} API token expiries noted, {warned} expiry warnings sent, {purged} stale rate limits purged, "
+          f"{pruned_imports} expired CSV import payloads cleared")
     return 0
 
 
@@ -402,6 +385,29 @@ def run_notifications_digest(app) -> int:
     return 0 if not failed else 1
 
 
+def run_suggestions_evaluate(app) -> int:
+    from app.collaboration.services import suggestions
+
+    session = app.state.session_factory()
+    try:
+        res = suggestions.evaluate_all(session)
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+    if res is None:
+        print("suggestions-evaluate: skipped - another evaluation is running")
+    else:
+        print(
+            f"suggestions-evaluate: ok - created {res.created}, updated {res.updated}, "
+            f"resurfaced {res.resurfaced}, auto_resolved {res.auto_resolved}, "
+            f"kept_open_incomplete {res.kept_open_incomplete}"
+        )
+    return 0
+
+
 def run_suggestions_weekly(app) -> int:
     from app.collaboration.services import suggestions
 
@@ -413,25 +419,6 @@ def run_suggestions_weekly(app) -> int:
         session.close()
     print(f"suggestions-weekly: ok - {made} people told")
     return 0
-
-
-def run_warranty_lookup(app) -> int:
-    """Look up warranty dates with the maker (2.46.0); exit 1 when the run failed."""
-    from app.register.services import warranty
-
-    session = app.state.session_factory()
-    try:
-        factory = getattr(app.state, "warranty_client_factory", None)
-        kwargs = {"client_factory": factory} if factory else {}
-        result = warranty.run_lookups(session, app.state.settings.encryption_key, "cli", **kwargs)
-        session.commit()  # the lookups, or on failure those already answered and the status line
-    except Exception:
-        session.rollback()
-        raise
-    finally:
-        session.close()
-    print(f"warranty-lookup: {'ok' if result.ok else 'error'} - {result.message}")
-    return 0 if result.ok else 1
 
 
 def run_licence_import(app) -> int:
@@ -506,23 +493,7 @@ def run_owner_recover(args, app) -> int:
     return 0
 
 
-def run_problem_reports_send(app) -> int:
-    """Send pending report notices to the intake once; exit 1 when an attempt failed (they are tried again)."""
-    from app.platform.services import problem_reports
-
-    session = app.state.session_factory()
-    try:
-        result = problem_reports.deliver_pending(session, app.state.settings)
-    except Exception:
-        session.rollback()
-        raise
-    finally:
-        session.close()
-    print(f"problem-reports-send: {'ok' if result.ok else 'error'} - {result.message}")
-    return 0 if result.ok else 1
-
-
-def _read_password(command: str = "support-operator") -> str:
+def _read_password(command: str = "owner-recover") -> str:
     """An account's new password: from a prompt on a terminal, else the first line of standard input,
     so it never appears on the command line or in the shell's history."""
     import getpass
@@ -533,48 +504,6 @@ def _read_password(command: str = "support-operator") -> str:
             raise SystemExit(f"{command}: error - the passwords do not match")
         return first
     return sys.stdin.readline().rstrip("\n")
-
-
-def run_support_operator(args, app) -> int:
-    """Add, switch off or list support accounts (app/platform/services/support_access.py). The add prints the authenticator
-    set-up address once; it is never stored in a form that can be read back."""
-    from app.platform.services import support_access
-
-    session = app.state.session_factory()
-    try:
-        if args.op_command == "list":
-            rows = support_access.operators(session)
-            for op in rows:
-                last = op.last_sign_in_at.isoformat(timespec="minutes") if op.last_sign_in_at else "never"
-                print(f"{op.email}\t{op.display_name}\t{'on' if op.is_active else 'off'}\tlast sign-in {last}")
-            print(f"support-operator: {len(rows)} account(s); support access is "
-                  f"{'on' if support_access.enabled(app.state.settings) else 'off'} on this install")
-            return 0
-        if args.op_command == "disable":
-            if not support_access.disable_operator(session, args.email):
-                print("support-operator: error - no support account has that email address")
-                return 1
-            session.commit()
-            print(f"support-operator: ok - {args.email.strip().lower()} is switched off")
-            return 0
-        password = _read_password()
-        try:
-            op, uri = support_access.add_operator(session, args.email, args.name, password,
-                                                  app.state.settings.encryption_key,
-                                                  app.state.settings.min_password_length)
-        except support_access.SupportError as exc:
-            session.rollback()
-            print(f"support-operator: error - {exc}")
-            return 1
-        session.commit()
-        print(f"support-operator: ok - {op.email} added. Add this to the authenticator app now; it is not shown again:")
-        print(uri)
-        return 0
-    except Exception:
-        session.rollback()
-        raise
-    finally:
-        session.close()
 
 
 def run_first_admin(email: str, address: str, app) -> int:
@@ -833,34 +762,6 @@ def run_backup_signing_keygen() -> int:
     return 0
 
 
-def run_telemetry_housekeeping(app) -> int:
-    from app.platform.services import telemetry
-
-    with app.state.session_factory() as session:
-        rolled, daily, errors = telemetry.housekeeping(session)
-        session.commit()
-    print(f"telemetry-housekeeping: ok - {rolled} events rolled into daily totals; {daily} old daily rows and "
-          f"{errors} old errors deleted.")
-    return 0
-
-
-def run_telemetry_warnings(app) -> int:
-    from app.platform.services import telemetry_warnings
-
-    with app.state.session_factory() as session:
-        result = telemetry_warnings.run(session, app.state.settings)
-    print(f"telemetry-warnings: {'ok' if result.ok else 'failed'} - {result.message}")
-    return 0 if result.ok else 1
-
-
-def run_telemetry_export(app, fmt: str, days: int) -> int:
-    from app.platform.services import telemetry_export
-
-    with app.state.session_factory() as session:
-        sys.stdout.write(telemetry_export.export(session, fmt, max(1, min(days, 730))))
-    return 0
-
-
 def run_demo_data(app) -> int:
     """3.11.0: ``demo-data load`` fills an empty register with the demo organisation (app/platform/services/demo_data.py).
     Prints what it loaded; exit 1 with the reason when the register is not empty or a stage failed. A demo that is
@@ -928,8 +829,6 @@ def _dispatch_command(args, app) -> int:
         return run_mfa_reset(args.email, app)
     if args.command == "owner-recover":
         return run_owner_recover(args, app)
-    if args.command == "support-operator":
-        return run_support_operator(args, app)
     if args.command == "first-admin":
         return run_first_admin(args.email, args.address, app)
     if args.command == "rotate-encryption-key":
@@ -940,8 +839,6 @@ def _dispatch_command(args, app) -> int:
         return run_worker(app, args)
     if args.command == "backup-record":
         return run_backup_record(args, app)
-    if args.command == "telemetry-export":
-        return run_telemetry_export(app, args.format, args.days)
     if args.command == "fleet-status":
         return run_fleet_status(app)
     if args.command == "demo-data":
@@ -1020,20 +917,14 @@ def _run_job(args, app) -> int:
         return run_licence_import(app)
     if args.command == "notifications-housekeeping":
         return run_notifications_housekeeping(app)
+    if args.command == "suggestions-evaluate":
+        return run_suggestions_evaluate(app)
     if args.command == "suggestions-weekly":
         return run_suggestions_weekly(app)
     if args.command == "notifications-digest":
         return run_notifications_digest(app)
-    if args.command == "warranty-lookup":
-        return run_warranty_lookup(app)
-    if args.command == "problem-reports-send":
-        return run_problem_reports_send(app)
     if args.command == "backup-check":
         return run_backup_check(app)
-    if args.command == "telemetry-housekeeping":
-        return run_telemetry_housekeeping(app)
-    if args.command == "telemetry-warnings":
-        return run_telemetry_warnings(app)
     return 2  # pragma: no cover
 
 

@@ -129,6 +129,8 @@ class Extension:
     signal_providers: tuple[ProviderSpec, ...] = ()
     suggestion_providers: tuple[ProviderSpec, ...] = ()
     my_items_providers: tuple[ProviderSpec, ...] = ()
+    query_entities: tuple[ProviderSpec, ...] = ()
+    query_fields: tuple[ProviderSpec, ...] = ()
     startup_hooks: tuple[ProviderSpec, ...] = ()
     capabilities: tuple[tuple[str, Any], ...] = ()
     secret_forget_hooks: tuple[tuple[str, Callable[[Any, str], None]], ...] = ()
@@ -276,6 +278,12 @@ class ExtensionRegistry:
     def my_items_providers(self) -> list[ProviderSpec]:
         return [p for ext in self._extensions for p in ext.my_items_providers]
 
+    def query_entities(self) -> list[ProviderSpec]:
+        return [p for ext in self._extensions for p in ext.query_entities]
+
+    def query_fields(self) -> list[ProviderSpec]:
+        return [p for ext in self._extensions for p in ext.query_fields]
+
     def startup_hooks(self) -> list[ProviderSpec]:
         return [p for ext in self._extensions for p in ext.startup_hooks]
 
@@ -372,6 +380,9 @@ def reset_for_tests(*, allow_ee: bool = True) -> None:
     sg = sys.modules.get("app.platform.services.signals")
     if sg is not None and hasattr(sg, "sync_extension_signals"):
         sg.sync_extension_signals()
+    fr = sys.modules.get("app.reporting.services.field_registry")
+    if fr is not None and hasattr(fr, "sync_extension_query_registry"):
+        fr.sync_extension_query_registry()
 
 
 def load_models(reg: ExtensionRegistry | None = None) -> None:

@@ -25,10 +25,9 @@ x-app-environment: &app-environment
   BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
   SESSION_HTTPS_ONLY: ${SESSION_HTTPS_ONLY:-true}
   ALLOW_HTTP_CONNECTORS: ${ALLOW_HTTP_CONNECTORS:-false}
-  # 2.36.0: support access and the problem report intake; off and blank unless set.
-  SUPPORT_ACCESS: ${SUPPORT_ACCESS:-false}
-  PROBLEM_INTAKE_URL: ${PROBLEM_INTAKE_URL:-}
-  PROBLEM_INTAKE_KEY: ${PROBLEM_INTAKE_KEY:-}
+  # External support links (optional): shown under Help and guidance; SUPPORT_EMAIL also receives failed-job alerts.
+  SUPPORT_URL: ${SUPPORT_URL:-}
+  SUPPORT_EMAIL: ${SUPPORT_EMAIL:-}
   # Client addresses and https come from the reverse proxy's X-Forwarded-* headers only when the
   # proxy is trusted. A proxy on the Docker host reaches the app through the frontend network's
   # gateway (Docker's port forwarding replaces the client address with it), so that gateway is
@@ -43,15 +42,12 @@ x-app-environment: &app-environment
   ORGANISATION_LABEL: ${ORGANISATION_LABEL:-}
   MIGRATION_LOCK_TIMEOUT: ${MIGRATION_LOCK_TIMEOUT:-15}
   MIGRATION_STATEMENT_TIMEOUT: ${MIGRATION_STATEMENT_TIMEOUT:-600}
-  # 2.51.0: the public half of our backup key (never the private half), and usage
-  # information, off unless both TELEMETRY=on and a person key of at least 32 characters are set.
+  # 2.51.0: the public half of our backup key (never the private half).
   BACKUP_PUBLIC_KEY: ${BACKUP_PUBLIC_KEY:-}
   # 3.5.0 (#355): this server's own signing key (private, a secret: .env or Key Vault), so a restore can prove a copy
   # came from this server. Hosted servers refuse to seal without it.
   BACKUP_SIGNING_KEY: ${BACKUP_SIGNING_KEY:-}
   BACKUP_SIGNING_REQUIRED: ${BACKUP_SIGNING_REQUIRED:-}
-  TELEMETRY: ${TELEMETRY:-off}
-  TELEMETRY_PERSON_KEY: ${TELEMETRY_PERSON_KEY:-}
   # 3.4.0 (#412, #352): web processes, request threads and database pool per process (docs/DEPLOY.md, "Web workers").
   # WEB_WORKERS is read by the app image's start command; the worker service ignores it.
   WEB_WORKERS: ${WEB_WORKERS:-1}
@@ -74,7 +70,7 @@ x-app-environment: &app-environment
 services:
   app:
     build: .
-    image: ${ASSET_REGISTER_IMAGE:-asset-register}:${ASSET_REGISTER_TAG:-4.9.0}
+    image: ${ASSET_REGISTER_IMAGE:-asset-register}:${ASSET_REGISTER_TAG:-4.21.0}
     restart: unless-stopped
     depends_on:
       db:
@@ -115,7 +111,7 @@ services:
     # (docs/DEPLOY.md, "The worker"). No ports; it needs the database (backend) and the way out to Microsoft 365 and
     # the connectors (frontend). Two workers are safe, but one is enough.
     build: .
-    image: ${ASSET_REGISTER_IMAGE:-asset-register}:${ASSET_REGISTER_TAG:-4.9.0}
+    image: ${ASSET_REGISTER_IMAGE:-asset-register}:${ASSET_REGISTER_TAG:-4.21.0}
     command: ["python", "-m", "app.cli", "worker"]
     restart: unless-stopped
     depends_on:

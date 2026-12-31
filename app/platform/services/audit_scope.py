@@ -26,12 +26,14 @@ from app.models import (
     Contract,
     DisposalBatch,
     EntityLink,
+    FindingTriageDecision,
+    FirstDiscoverySnapshot,
     Integration,
     LicenceProduct,
     RelationshipFeed,
     ServiceAccount,
+    SetupStageState,
     SoftwareDecision,
-    SoftwareRequest,
     StockTake,
     Suggestion,
     User,
@@ -100,13 +102,14 @@ def _records(mine: int, first: bool) -> dict[str, Select[int]]:
             LicenceProduct.tenant_id.not_in(tenants.where(CompanyTenant.company_id != mine)) if first
             else LicenceProduct.tenant_id.in_(tenants.where(CompanyTenant.company_id == mine))),
         "software_decision": select(SoftwareDecision.id).where(SoftwareDecision.company_id == mine),
-        "software_request": select(SoftwareRequest.id).where(or_(SoftwareRequest.asset_id.is_(None),
-                                                                 SoftwareRequest.asset_id.in_(own_assets))),
         "suggestion": select(Suggestion.id).where(or_(Suggestion.company_id.is_(None), Suggestion.company_id == mine)),
     }
     for name, model in (("business_application", BusinessApplication), ("business_service", BusinessService),
                         ("collector", Collector), ("contract", Contract), ("disposal_batch", DisposalBatch),
+                        ("finding_triage_decision", FindingTriageDecision),
+                        ("first_discovery_snapshot", FirstDiscoverySnapshot),
                         ("integration", Integration), ("service_account", ServiceAccount),
+                        ("setup_stage", SetupStageState),
                         ("stock_take", StockTake)):
         held[name] = select(model.id).where(model.company_id == mine)
     return held

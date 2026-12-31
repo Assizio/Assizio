@@ -133,10 +133,10 @@ PLACEHOLDER_HELP = {
     "sender_name": "The name of the admin who sent the test.",
     "sent_at": "The date and time it was sent (UTC).",
     "count": "How many assets the alert lists.",
-    "gaps": "One line per asset: its tag and name, the tool that sees it, the tool it is missing from, and since when.",
-    "grace_days": "The alert's grace period in days, from Admin, Coverage gap alerts.",
-    "alert_name": "The coverage gap alert's name, from Admin, Coverage gap alerts.",
-    "links": "A link to the asset list for each tool pair, when the register's address is set; otherwise empty.",
+    "gaps": "One line per asset in Review Now: its tag and name, the source, and the required tool it is missing from.",
+    "grace_days": "The policy's grace period in days, from Governance, Coverage policies.",
+    "alert_name": "The coverage policy's name, from Governance, Coverage policies.",
+    "links": "A link to the coverage policy's Review Now bucket, when the register's address is set; otherwise empty.",
     "name": "The name of the person the email is for.",
     "link": "The single-use link to set a password. Keep it in the email: without it the invitation is useless.",
     "expires": "When the link stops working (UTC).",
@@ -163,29 +163,29 @@ TEMPLATES: dict[str, EmailTemplate] = {
         ),
         placeholders=("sender_name", "sent_at"),
     ),
-    # 2.8.0: sent by services/coverage_alerts.run (app.cli coverage-alerts) to the addresses an
-    # admin enters. gaps holds one line per asset; links one address per tool pair, or nothing.
+    # 2.8.0 (migrated to coverage_policy_notifications.run in v4.16.0): sent for coverage policies
+    # with notifications enabled. Keeps the same placeholders so customised wording continues to work.
     "coverage_gaps": EmailTemplate(
         key="coverage_gaps",
-        name="Coverage gap alert",
-        description="Sent when assets one tool sees are missing from another for longer than the grace period.",
+        name="Coverage policy notification",
+        description="Sent when assets in a coverage policy enter Review Now past the grace period without an active exception.",
         subject="Coverage gaps for {{ alert_name }}: {{ count }}",
         body=(
-            "{{ product_name }} found assets that one tool sees and another does not, for longer than the "
-            "grace period of {{ grace_days }} days. Alert: {{ alert_name }}. New gaps: {{ count }}.\n\n"
+            "{{ product_name }} found assets in Review Now for coverage policy {{ alert_name }}, "
+            "past the grace period of {{ grace_days }} days with no active exception. "
+            "Items to review: {{ count }}.\n\n"
             "{{ gaps }}\n\n"
             "{{ links }}\n"
-            "Each gap is listed once while it stays open. Exclude an asset from a tool on its page, or "
-            "change the alert's tool pairs, assets and recipients under Admin, Coverage gap alerts.\n"
+            "Grant a dated exception or manage recipients and schedule under Governance, Coverage policies.\n"
         ),
         placeholders=("count", "gaps", "grace_days", "links", "alert_name"),
         samples=(
-            ("alert_name", "Infrastructure"),
+            ("alert_name", "Corporate Endpoints → Defender"),
             ("count", "2"),
-            ("gaps", "VM-000102 build-agent-07: in vCenter, not in Tenable (in vCenter since 20 Nov 2026)\n"
-                     "HW-000231 file02: in Configuration Manager, not in Defender (in Configuration Manager since 18 Nov 2026)"),
+            ("gaps", "VM-000102 build-agent-07: in vCenter, not in Tenable\n"
+                     "HW-000231 file02: in Configuration Manager, not in Defender"),
             ("grace_days", "7"),
-            ("links", "In vCenter, not in Tenable: https://assets.example.org/assets?seen_by=vcenter&not_seen_by=tenable\n"),
+            ("links", "Corporate Endpoints → Defender (Review Now): https://assets.example.org/reports/coverage-policies/1?bucket=review_now\n"),
         ),
     ),
     # 2.16.0: sent by services/invitations.send when an admin invites a person to set their own password.
@@ -306,13 +306,13 @@ TEMPLATES: dict[str, EmailTemplate] = {
 }
 
 
-# 2.50.0 (#110): emails only our support accounts receive. They are not built-in emails an organisation's admin can
-# reword (they never appear on Admin, Email, Wording), and stored wording never applies to them.
+# 2.50.0 (#110): internal operational emails sent to SUPPORT_EMAIL. They are not built-in emails an organisation's
+# admin can reword (they never appear on Admin, Email, Wording), and stored wording never applies to them.
 INTERNAL_TEMPLATES: dict[str, EmailTemplate] = {
     "job_failed": EmailTemplate(
         key="job_failed",
         name="Scheduled job failed",
-        description="Sent to support accounts when a scheduled job fails.",
+        description="Sent to SUPPORT_EMAIL when a scheduled job fails.",
         subject="{{ organisation }}: scheduled job {{ job }} failed",
         body=(
             "The scheduled job {{ job }} on {{ organisation }}'s register failed at {{ when }} "

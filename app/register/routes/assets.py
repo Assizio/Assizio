@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.responses import Response
 from starlette.datastructures import QueryParams
-from sqlalchemy import false, or_
+from sqlalchemy import false, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -227,15 +227,6 @@ def _join_tags(form: dict[str, str], values: dict[str, list[str]]) -> dict[str, 
 
 
 
-def _warranty_context(db: Session, asset: Asset) -> dict:
-    """2.46.0: the asset's last warranty lookup with its maker, as text (docs/CONNECTORS-FIXES-2.46.0-SPEC.md)."""
-    from app.register.services import warranty
-
-    return {
-        "warranty_lookup": warranty.lookup_for_asset(db, asset.id),
-        "warranty_source": warranty.date_source(asset),
-    }
-
 def _chosen_company(db: Session, user: User, form: dict[str, str], errors: list) -> Company | None:
     """The company the asset form chose (2.47.0, design call 5). None when the form carries no company (one
     company: the field is not shown). A value that is not in the list, or another company chosen by anyone but an
@@ -260,9 +251,9 @@ def _company_name(db: Session, asset: Asset) -> str | None:
 
 
 def _with_rendered(values: dict[str, str]) -> dict[str, str]:
-    """#495: the edit form's values plus the render-time value of each connector- or maker-refreshed field, which the
-    form posts back in hidden fields so a stale form does not pin a field it did not change."""
-    for field in (*constants.CONNECTOR_REFRESH_FIELDS, *constants.MAKER_REFRESH_FIELDS):
+    """#495 + Wave 14: the edit form's values plus the render-time value of each connector-managed or maker-refreshed
+    field, posted back in hidden fields so an unrelated edit never silently pins an untouched field as manual."""
+    for field in (*constants.CONNECTOR_MANAGED_FIELDS, *constants.MAKER_REFRESH_FIELDS):
         values[constants.RENDERED_PREFIX + field] = values.get(field, "")
     return values
 
@@ -302,10 +293,11 @@ def _form_context(db: Session, user: User, values: dict[str, str], errors: list[
         **_tag_context(db, asset_id),
         "ticked_tags": _ticked(values),
         "values": values,
-        # #495: on an edit, the render-time values carried through a re-draw after an error, never the person's own.
+        # #495 + Wave 14: on an edit, the render-time values carried through a re-draw after an error, never the person's own.
         "rendered": {f: values[constants.RENDERED_PREFIX + f]
-                     for f in (*constants.CONNECTOR_REFRESH_FIELDS, *constants.MAKER_REFRESH_FIELDS)
-                     if asset_id is not None and constants.RENDERED_PREFIX + f in values},
+                     for f in (*constants.CONNECTOR_MANAGED_FIELDS, *constants.MAKER_REFRESH_FIELDS)
+                     if asset_id is not None and constants.RENDERED_PREFIX + f in values
+                     and (show_people or f not in asset_service.PERSON_FIELDS)},
         "errors": errors,
         "several_companies": several,
         # #851: only an Owner may put the asset in another company, so everyone else is offered their own.
@@ -563,7 +555,7 @@ def asset_list(
 
     params: dict[str, Any] = {**flt.params(), "sort": sort or "", "dir": dir or ""}
     alert = _alert_context(request, user, flt)
-    handback = [(k, str(v)) for k, v in (("alert", alert["alert_param"]), ("coverage", alert["coverage_param"])) if v]
+    handback = [(k, str(v)) for k, v in (("alert", alert["alert_param"]),) if v]
     clock = [("comparison_at", coverage_dates.stamp(flt.tools.compared_at))] if comparison else []
     display = [("columns", ",".join(selected))] if "columns" in request.query_params else []
     context_pairs = (
@@ -614,10 +606,6 @@ def asset_list(
                                                     row_ctx["enabled_tools"])
     bulk_select = selection.list_state(db, user, "asset", request, total, "/assets", flt.tools.compared_at)  # X3
     view["bulk_select"] = bulk_select
-    if bulk_select is not None:
-        # X4: the bar's Print labels, a GET submit to /labels with the ticked ids or the filter. The bar itself stays
-        # with the people selection.list_state gives it (X3: send or tag), so Viewers print from the asset page.
-        bulk_select["can_label"] = permissions.can(db, user, "assets", "view")
     # X4: the suggestion marks for this page's rows, one call (services/suggestions.asset_marks).
     view["suggestion_marks"] = suggestions.asset_marks(db, user, [a.id for a in items], today_utc()) if items else {}
 
@@ -654,8 +642,6 @@ def asset_list(
             "next_url": f"/assets?{pin_query}" if pin_query else "/assets",
             "email_alert_href": (f"/admin/email-alerts/new?asset_filter={urlencode([('f', alert_query)])[2:]}"
                                  if can_admin_alerts and alert_query and not active_coverage_policy and not active_saved_query else None),
-            "coverage_alert_href": (f"/admin/coverage-alerts/new?asset_filter={urlencode([('f', alert_query)])[2:]}"
-                                    if can_admin_alerts and alert_query and not active_coverage_policy and not active_saved_query else None),
             "evidence_pack_href": "/export/assets.csv?" + urlencode(evidence_pairs),
         }
 
@@ -806,13 +792,13 @@ def _row_context(db: Session, items: list[Asset], tools_filter=sightings.ToolFil
 
 
 def _alert_context(request: Request, user: User, flt) -> dict[str, Any]:
-    """Email and coverage-gap alert filter hand-back (2.17.0 / 2.34.0), provided by Intelligence when active."""
+    """Email alert filter hand-back (2.17.0), provided by Intelligence when active."""
     from app.platform import extensions
 
     fn = extensions.load().capability("reporting.alert_filter_context")
     if callable(fn):
         return fn(request, user, flt)
-    return dict(alert_param="", alert_filter_link=None, coverage_param="", coverage_filter_link=None)
+    return dict(alert_param="", alert_filter_link=None)
 
 
 # ---------------------------------------------------------------------------
@@ -1083,12 +1069,15 @@ def _asset_verdict_context(db: Session, asset: Asset, user: User | None, checkou
                                                          fmt_date)
                  if s != verdict_service.QUIET]
     links: list[tuple[str, str]] = []
+    from app.collaboration.services import suggestion_rules
+
     found = suggestions.for_asset(db, user, asset, today) if user is not None else []
     own = list(sentences)
     for s in found:
-        sentences.append(verdict_service.Sentence(f"{s.why} {s.step}", "warn"))
-    for check in dict.fromkeys(s.check for s in found):  # one link per check, in the order shown
-        label = suggestions.CHECKS[check].label.lower()
+        text = s.why if (not s.step or s.step in s.why) else f"{s.why} {s.step}"
+        sentences.append(verdict_service.Sentence(text, "warn"))
+    for check in dict.fromkeys(s.check for s in found):  # one link per rule, in the order shown
+        label = suggestion_rules.rule_label(check).lower()
         links.append((f"See suggestions for {label}", f"/suggestions?check={check}"))
     missing = None
     if asset.missing_since is not None:
@@ -1096,8 +1085,8 @@ def _asset_verdict_context(db: Session, asset: Asset, user: User | None, checkou
         if asset.missing_stock_take_id is not None:
             take = asset.missing_stock_take_id
             sentences.append(verdict_service.Sentence(f"Missing since {when} (stock-take {take}).", "warn"))
-            links.append((f"See stock-take {take}", f"/stock-takes/{take}/results"))
-            missing = (f"Missing since {when} (stock-take {take}).", f"/stock-takes/{take}/results")
+            links.append((f"See historical count {take}", f"/reports/historical-counts/{take}"))
+            missing = (f"Missing since {when} (stock-take {take}).", f"/reports/historical-counts/{take}")
         else:
             sentences.append(verdict_service.Sentence(f"Missing since {when}.", "warn"))
             missing = (f"Missing since {when}.", "")
@@ -1160,11 +1149,58 @@ def _detail_context(
     from app.register.services import provenance
 
     ext = extensions.load()
+    user_scope = scope_for(user)
+    show_people = user is not None and permissions.can(db, user, "people")
     mini_graph_fn = ext.capability("explorer.build_mini_graph")
     mini_graph = (
-        mini_graph_fn(db, scope_for(user), "asset", asset.id, company_id=user.company_id)
+        mini_graph_fn(db, user_scope, "asset", asset.id, company_id=user.company_id)
         if callable(mini_graph_fn) and user is not None and tab == "overview"
         else None
+    )
+
+    raw_field_evidence: dict[str, Any] = {}
+    asset_reliability = None
+    if user is not None and asset.company_id == user.company_id and tab == "overview":
+        inspect_fn = ext.capability("reconcile.inspect_field_evidence")
+        if callable(inspect_fn):
+            raw_field_evidence = inspect_fn(db, asset, records=records) or {}
+        assess_fn = ext.capability("reconcile.assess_reliability")
+        if callable(assess_fn):
+            asset_reliability = assess_fn(db, asset, records=records, field_evidence=raw_field_evidence)
+
+    field_evidence_map = (
+        {k: v for k, v in raw_field_evidence.items() if show_people or k not in asset_service.PERSON_FIELDS}
+        if raw_field_evidence
+        else {}
+    )
+    field_provenance_map = provenance.build_asset_provenance(asset, records)
+    if not show_people:
+        for person_field in asset_service.PERSON_FIELDS:
+            field_provenance_map.pop(person_field, None)
+
+    visible_conflicting_fields = (
+        tuple(
+            f
+            for f in asset_reliability.conflicting_fields
+            if show_people or f not in asset_service.PERSON_FIELDS
+        )
+        if asset_reliability is not None
+        else ()
+    )
+    can_queue_field_conflicts = bool(
+        can_edit
+        and user is not None
+        and asset.company_id == user.company_id
+        and not asset.merged_into_asset_id
+        and user_scope.tag_limit is None
+        and bool(visible_conflicting_fields)
+        and entitlements.active_can_write(entitlements.INTELLIGENCE)
+    )
+    can_manage_field_priorities = bool(
+        user is not None
+        and user.role == "admin"
+        and asset.company_id == user.company_id
+        and user_scope.tag_limit is None
     )
 
     ext_panels: dict[str, Any] = {
@@ -1188,7 +1224,6 @@ def _detail_context(
     ext_panels = linked_records.mailbox_panel(db, user, asset, linked, ext_panels)
     return {
         **_tag_context(db, asset.id),  # 2.44.0: tags added by rules, shown marked
-        **_warranty_context(db, asset),
         **ext_panels,
         **stages,  # 3.13.0 (#201, #204, #194): stage history, disposal evidence, Receive
         # Record header (2.26.0): plain sentences from the facts below, most important first; X4 adds the suggestions
@@ -1198,7 +1233,11 @@ def _detail_context(
         **(_overview_context(db, asset, today, checkout_open) if tab == "overview" else {}),  # DDR-025
         "asset": asset,
         "asset_notes": linked_records.notes(asset, linked),
-        "field_provenance_map": provenance.build_asset_provenance(asset, records),
+        "field_provenance_map": field_provenance_map,
+        "field_evidence_map": field_evidence_map,
+        "asset_reliability": asset_reliability,
+        "can_queue_field_conflicts": can_queue_field_conflicts,
+        "can_manage_field_priorities": can_manage_field_priorities,
         "mini_graph": mini_graph,
         "triage_can_assign": can_edit and not asset.merged_into_asset_id,
         "company_name": _company_name(db, asset),  # 2.47.0: the Overview's Company line, with two companies only
@@ -1230,8 +1269,13 @@ def _detail_context(
         # Vulnerability and end-of-life summary (2.11.0): latest counts per tool, keyed "tenable" / "defender".
         "security_summary": security_summary,
         "not_a_device": sightings.not_a_device(db, asset.category),  # #628: no device cards on a SaaS or a record
-        "security_tools": {kind: enabled for kind, enabled in db.query(Integration.kind, Integration.enabled)
-                           .filter(Integration.kind.in_(device_security.SOURCES)).all()},
+        "security_tools": {kind: bool(enabled) for kind, enabled in db.query(
+                           Integration.kind, func.bool_or(Integration.enabled))
+                           .filter(
+                               Integration.kind.in_(device_security.SOURCES),
+                               Integration.company_id == asset.company_id,
+                           )
+                           .group_by(Integration.kind).all()},
         # 3.10.0 (#520 Slice 1C): the Endpoint software and posture card; the tools come from their manifests.
         **_software_posture_context(db, asset, tab, security_summary),
         "today": today,  # the date fields' default (review fix: W5 defaulted them to old dates)
@@ -1241,13 +1285,12 @@ def _detail_context(
         "freshness_rows": freshness_rows,
         "tool_letters": TOOL_LETTERS,  # the health panel's tool marks (2.26.0)
         "due_soon_days": confirmations.DUE_SOON_DAYS,  # the health panel's review row, as on My items
-        # 2.34.0: exclusions per tool, each with its review date and whether that date has passed.
+        # Wave 16: dated coverage policy exceptions for this asset (same company only).
         "coverage_exclusions": (
-            _cov_exclusions(db, asset.id)
+            _cov_exclusions(db, asset.id, user)
             if callable(_cov_exclusions := extensions.load().capability("reporting.asset_coverage_exclusions"))
             else []
         ),
-        "coverage_tools": [(kind, sightings.TOOL_LABELS[kind]) for kind in constants.CONNECTOR_KINDS],
         "configmgr_facts": _configmgr_facts(records),
         "azure_facts": _azure_facts(records),
         **{f"{kind}_missing_since": _missing_since(db, asset, kind) for kind in source_presence.SOURCE_LABELS},
@@ -1337,6 +1380,49 @@ def quick_assign_owner(
             "owner_name": owner_name,
         })
     request.session["flash"] = f"Updated owner for {asset.asset_tag}."
+    return RedirectResponse(f"/assets/{asset.id}", status_code=303)
+
+
+@router.post("/assets/{asset_id}/release-override")
+def release_asset_manual_override(
+    request: Request,
+    asset_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(user_dep("editor")),
+    _csrf: object = Depends(require_csrf),
+    form: dict[str, str] = Depends(form_fields),
+) -> Response:
+    """Explicitly release a manual override pin on one field so connectors can refresh it again (Wave 14, #638)."""
+    from app.register.services.search_scope import scope_for
+
+    asset = (
+        scope_for(user)
+        .restrict("asset", db.query(Asset).filter(Asset.id == asset_id))
+        .with_for_update()
+        .populate_existing()
+        .one_or_none()
+    )
+    if asset is None:
+        raise HTTPException(status_code=404, detail="Asset not found")
+    if asset.merged_into_asset_id is not None:
+        request.session["flash"] = "Merged assets cannot be edited."
+        return RedirectResponse(f"/assets/{asset.id}", status_code=303)
+    field = (form.get("field") or form.get("field_name") or "").strip()
+    if field in asset_service.PERSON_FIELDS and not permissions.can(db, user, "people"):
+        raise HTTPException(403, asset_service.PEOPLE_REFUSED)
+    try:
+        released = asset_service.release_manual_override(db, asset, field, user)
+    except ValueError:
+        request.session["flash"] = "Choose a supported field to release."
+        return RedirectResponse(f"/assets/{asset.id}", status_code=303)
+    if released:
+        db.commit()
+        request.session["flash"] = (
+            f"Released manual override for {field.replace('_', ' ')} on {asset.asset_tag}. "
+            "Connectors can now update this field on the next sync."
+        )
+    else:
+        request.session["flash"] = f"{field.replace('_', ' ').capitalize()} is not pinned as a manual override."
     return RedirectResponse(f"/assets/{asset.id}", status_code=303)
 
 

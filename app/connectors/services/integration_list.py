@@ -103,7 +103,7 @@ def observed(db, actor, params):
               Field("on", "Observing", "boolean", enabled)]
     columns = [Column("name", "Connection", True), Column("on", "Observing"), Column("run", "Last run")]
     return admin_lists.page(query.order_by(Integration.name, Integration.id), key, path, params,
-                            fields, columns, Integration.id, options=options)
+                            fields, columns, Integration.id, legacy=("company_id",), options=options)
 
 
 def missing(db, actor, params, kind, grace, integration_id, settings):
@@ -123,5 +123,7 @@ def missing(db, actor, params, kind, grace, integration_id, settings):
                Column("seen", "Last reported"), Column("days", "Days missing"), Column("stage", "Lifecycle stage")]
     if retire_missing(settings):
         columns.append(Column("retire", "Retired from"))
-    rows, listing = admin_lists.page(query, key, path, params, fields, columns, Asset.id, options=options)
+    rows, listing = admin_lists.page(
+        query, key, path, params, fields, columns, Asset.id, options=options, legacy=("integration_id",),
+    )
     return [source_presence.MissingMachine(asset, last, (now - last).days) for asset, last in rows], listing

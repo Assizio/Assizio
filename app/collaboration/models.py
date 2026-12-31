@@ -8,11 +8,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from datetime import date, datetime
-from decimal import Decimal
 
 if TYPE_CHECKING:
     from app.platform.models import User
-    from app.register.models import Asset, Supplier
+    from app.register.models import Asset
 
 from sqlalchemy import (
     Boolean,
@@ -23,7 +22,6 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
-    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -34,86 +32,6 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
 from app.models.common import utcnow
-
-
-class SoftwareRequest(Base):
-    """A new software / service request decided in Freshservice, recorded here once it is approved or denied.
-
-    The request, DPIA detail and reviews are run in Freshservice and the GRC tool; this is the
-    register's copy of the outcome, so approved software traces back to its approval and
-    denied software is on record. Added in 1.1 (revision 0002).
-    """
-
-    __tablename__ = "software_requests"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    fs_ticket: Mapped[str | None] = mapped_column(String(40), unique=True, default=None)  # e.g. SR-12345
-    fs_url: Mapped[str | None] = mapped_column(String(500), default=None)
-    application_name: Mapped[str] = mapped_column(String(300), index=True)
-    application_type: Mapped[str | None] = mapped_column(String(30), default=None)  # APPLICATION_TYPES key
-    version_required: Mapped[str | None] = mapped_column(String(100), default=None)
-    description: Mapped[str | None] = mapped_column(Text, default=None)
-    purpose: Mapped[str | None] = mapped_column(Text, default=None)
-    requester_email: Mapped[str | None] = mapped_column(String(254), default=None)
-    application_owner: Mapped[str | None] = mapped_column(String(200), default=None)
-    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True, default=None)
-    deployment: Mapped[str | None] = mapped_column(Text, default=None)
-    cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), default=None)  # exact (2.14.0)
-    currency: Mapped[str] = mapped_column(String(3), default="GBP")
-    needed_by: Mapped[date | None] = mapped_column(Date, default=None)
-    contract_term: Mapped[str | None] = mapped_column(String(100), default=None)
-
-    # company / supplier
-    supplier_id: Mapped[int | None] = mapped_column(ForeignKey("suppliers.id", ondelete="SET NULL"), index=True, default=None)
-    company_is_supplier: Mapped[str | None] = mapped_column(String(10), default=None)  # YES_NO_UNKNOWN
-
-    # data (the DPIA screening questions from the Freshservice form; the full DPIA lives in the GRC tool)
-    data_types_processed: Mapped[str | None] = mapped_column(String(300), default=None)
-    data_types_collected: Mapped[list | None] = mapped_column(JSONB, default=None)
-    contains_personal_data: Mapped[str | None] = mapped_column(String(10), default=None)  # YES_NO_UNKNOWN
-    data_storage: Mapped[str | None] = mapped_column(String(200), default=None)
-    data_location: Mapped[str | None] = mapped_column(String(200), default=None)
-    retained_for_contract: Mapped[str | None] = mapped_column(String(10), default=None)  # YES_NO_UNKNOWN
-    data_retention: Mapped[str | None] = mapped_column(String(300), default=None)
-    ai_used: Mapped[str | None] = mapped_column(String(10), default=None)  # YES_NO_UNKNOWN
-    dpia_required: Mapped[str | None] = mapped_column(String(10), default=None)  # YES_NO_UNKNOWN
-    grc_reference: Mapped[str | None] = mapped_column(String(120), default=None)
-
-    # outcome
-    decision: Mapped[str] = mapped_column(String(30), index=True)  # REQUEST_DECISIONS key
-    decision_date: Mapped[date | None] = mapped_column(Date, default=None)
-    decided_by: Mapped[str | None] = mapped_column(String(200), default=None)
-    conditions: Mapped[str | None] = mapped_column(Text, default=None)
-    asset_id: Mapped[int | None] = mapped_column(ForeignKey("assets.id", ondelete="SET NULL"), index=True, default=None)
-
-    created_by: Mapped[str | None] = mapped_column(String(254), default=None)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
-
-    supplier: Mapped[Supplier | None] = relationship()
-    owner: Mapped[User | None] = relationship()
-    asset: Mapped[Asset | None] = relationship()
-    reviews: Mapped[list[SoftwareReview]] = relationship(
-        back_populates="request", cascade="all, delete-orphan", order_by="SoftwareReview.id"
-    )
-
-
-class SoftwareReview(Base):
-    """One review stage's outcome for a software request (exported from Freshservice when the process ends)."""
-
-    __tablename__ = "software_reviews"
-    __table_args__ = (UniqueConstraint("request_id", "stage"),)
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    request_id: Mapped[int] = mapped_column(ForeignKey("software_requests.id", ondelete="CASCADE"), index=True)
-    stage: Mapped[str] = mapped_column(String(30))  # REVIEW_STAGES key
-    outcome: Mapped[str] = mapped_column(String(30), default="not_recorded")  # REVIEW_OUTCOMES key
-    reviewer: Mapped[str | None] = mapped_column(String(200), default=None)
-    review_date: Mapped[date | None] = mapped_column(Date, default=None)
-    reference: Mapped[str | None] = mapped_column(String(200), default=None)
-    notes: Mapped[str | None] = mapped_column(Text, default=None)
-
-    request: Mapped[SoftwareRequest] = relationship(back_populates="reviews")
 
 
 class AssetConfirmation(Base):
@@ -400,36 +318,15 @@ class ServiceRequestItem(Base):
     checked_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
 
 
-class SuggestionDismissal(Base):
-    """A suggestion dismissed for everyone (#97, docs/RECS-LABELS-SPEC.md call 3): until its facts change
-    (``fingerprint``) or until a date (``until``, a snooze). Exactly one record is set."""
-
-    __tablename__ = "suggestion_dismissals"
-    __table_args__ = (CheckConstraint("(asset_id IS NOT NULL)::int + (licence_product_id IS NOT NULL)::int"
-                                      " + (subject_key IS NOT NULL)::int = 1",
-                                      name="ck_suggestion_dismissals_one_record"),)
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    check_key: Mapped[str] = mapped_column(String(30))
-    asset_id: Mapped[int | None] = mapped_column(ForeignKey("assets.id", ondelete="CASCADE"), default=None, index=True)
-    licence_product_id: Mapped[int | None] = mapped_column(ForeignKey("licence_products.id", ondelete="CASCADE"),
-                                                           default=None, index=True)
-    # 3.6.0 (#422): an identity suggestion names its subject instead ("person:<id>", "account:<tenant>:<object id>",
-    # "app:<directory app id>"; docs/IDENTITY-SPEC.md call 17).
-    subject_key: Mapped[str | None] = mapped_column(String(120), default=None, index=True)
-    fingerprint: Mapped[str] = mapped_column(String(200), default="")
-    until: Mapped[date | None] = mapped_column(Date, default=None)
-    reason: Mapped[str] = mapped_column(String(300), default="")
-    dismissed_by: Mapped[str] = mapped_column(String(254), default="")
-    dismissed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
-
-
 # 3.12.0 (#522 Phase 3, Slice 3B, migration 0059): the unified suggestion record. Frozen vocabularies here; the
 # migration keeps its own copy.
 SUGGESTION_TIERS = ("deterministic", "ai_enrichment")
 SUGGESTION_SEVERITIES = ("critical", "high", "medium", "low", "info")
 SUGGESTION_STATUSES = ("pending", "accepted", "dismissed", "snoozed", "auto_resolved")
 SUGGESTION_OPEN_STATUSES = ("pending", "snoozed")
+SUGGESTION_RECHECK_OUTCOMES = ("still_open", "cleared", "kept_open_incomplete", "kept_open_stale", "not_supported")
+SUGGESTION_AUTO_CLOSE_POLICIES = ("safe_when_complete", "manual_confirm_only")
+SUGGESTION_EVIDENCE_COMPLETENESS = ("complete", "incomplete_feed", "stale_feed")
 
 
 def _suggestion_in(values) -> str:
@@ -437,8 +334,8 @@ def _suggestion_in(values) -> str:
 
 
 class Suggestion(Base):
-    """One proposal in the governance inbox (3.12.0, #522 Slice 3B): a deterministic risk found by a Tier 1 rule
-    (app/collaboration/services/suggestion_rules.py) or, from Slice 3C, an AI enrichment proposal.
+    """One proposal in the governance inbox (3.12.0, #522 Slice 3B; unified in 4.17.0 Wave 17): every finding —
+    deterministic risk, coverage gap, lifecycle check, identity review, or AI enrichment proposal — is stored here.
 
     ``fingerprint`` is the stable identity ``<rule_key>:<entity_type>:<entity_id>`` (or ``<rule_key>:subject:<key>``
     for an identity finding about something that is not a registry entity, kept in ``subject_key``). At most one open
@@ -458,6 +355,12 @@ class Suggestion(Base):
         CheckConstraint("confidence IS NULL OR (confidence >= 0 AND confidence <= 1)", name="ck_suggestions_confidence"),
         CheckConstraint("(entity_type IS NOT NULL AND entity_id IS NOT NULL) OR subject_key IS NOT NULL",
                         name="ck_suggestions_target"),
+        CheckConstraint(f"recheck_outcome IS NULL OR recheck_outcome IN ({_suggestion_in(SUGGESTION_RECHECK_OUTCOMES)})",
+                        name="ck_suggestions_recheck_outcome"),
+        CheckConstraint(f"auto_close_policy IN ({_suggestion_in(SUGGESTION_AUTO_CLOSE_POLICIES)})",
+                        name="ck_suggestions_auto_close_policy"),
+        CheckConstraint(f"evidence_completeness IN ({_suggestion_in(SUGGESTION_EVIDENCE_COMPLETENESS)})",
+                        name="ck_suggestions_evidence_completeness"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -483,6 +386,11 @@ class Suggestion(Base):
     resolved_by: Mapped[str | None] = mapped_column(String(254), default=None)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     dismiss_reason: Mapped[str | None] = mapped_column(String(300), default=None)
+    last_rechecked_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+    recheck_outcome: Mapped[str | None] = mapped_column(String(30), default=None)
+    auto_close_policy: Mapped[str] = mapped_column(String(30), default="safe_when_complete",
+                                                   server_default="safe_when_complete")
+    evidence_completeness: Mapped[str] = mapped_column(String(20), default="complete", server_default="complete")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, server_default=text("now()"))
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, server_default=text("now()"))
 
@@ -533,7 +441,7 @@ class FreshserviceReference(Base):
     __tablename__ = "freshservice_references"
     __table_args__ = (UniqueConstraint("company_id", "integration_id", "kind", "external_id"),
                       UniqueConstraint("company_id", "integration_id", "kind", "local_id"),
-                      CheckConstraint("kind IN ('asset','mapping','ticket','request')",
+                      CheckConstraint("kind IN ('asset','mapping','ticket','request','software_decision')",
                                       name="ck_freshservice_reference_kind"))
 
     id: Mapped[int] = mapped_column(primary_key=True)

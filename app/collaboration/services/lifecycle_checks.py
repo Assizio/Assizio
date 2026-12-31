@@ -17,8 +17,6 @@ Rules and their candidates (the record is the asset unless it says otherwise):
   asset Pending disposal for longer than ``disposal_days``.
 - ``loan_overdue`` and ``loan_due`` (only while the Check-outs module is on): an open check-out whose expected return
   date has passed, or falls within the next ``loan_due_days``.
-- ``stock_below_minimum`` (only while the Stockrooms module is on; the record is the stockroom location): a stockroom
-  that holds fewer In stock assets than a stock level's minimum. Filed in the company with most assets there.
 
 There is no rule for a leaver who still holds a loan: the legacy ``leaver`` check
 (app/collaboration/services/suggestions.py) already covers owner, custodian, assigned user and an open check-out.
@@ -266,45 +264,12 @@ def _loan_due(run: Run, company_id: int) -> list[Candidate]:
     return out
 
 
-# ------------------------------------------------------------------ stock_below_minimum
-def _stock_below_minimum(run: Run, company_id: int) -> list[Candidate]:
-    from app.register.services import categories, stockrooms
-
-    db = run.db
-    if not modules.enabled(db, "stockrooms"):
-        return []
-    rooms = run.cached("stockrooms", lambda: stockrooms.overview(db))
-    default = run.cached("first_company", lambda: db.execute(select(func.first_company_id())).scalar())
-    registry = run.cached("category_registry", lambda: categories.registry(db))
-    out = []
-    for room in rooms:
-        if (room.company_id or default) != company_id or not room.below:
-            continue
-        lines = []
-        for row in room.below:
-            model = f" {row.model}" if row.model else ""
-            lines.append(f"{registry.label(row.category)}{model}: {row.on_hand} in stock, minimum {row.minimum}")
-        none_left = any(r.on_hand == 0 for r in room.below)
-        out.append(Candidate(
-            "stock_below_minimum", company_id, "high" if none_left else "medium",
-            f"Stock below minimum: {room.location.name}",
-            f"{room.location.name} holds fewer than its minimum: {'; '.join(lines)}. "
-            "Order more, or move spares in from another stockroom.",
-            "location", room.location.id,
-            evidence={"lines": [{"category": r.category, "model": r.model, "in_stock": r.on_hand,
-                                 "minimum": r.minimum} for r in room.below],
-                      "step": "Order more, or move spares in from another stockroom.",
-                      "service_desk_template": "review", "signal_keys": []}))
-    return out
-
-
 RULES: tuple[Rule, ...] = (
     Rule("repair_overdue", "Repair overdue", _repair_overdue),
     Rule("transit_overdue", "Not received after sending", _transit_overdue),
     Rule("disposal_without_evidence", "Disposal without evidence", _disposal_without_evidence),
     Rule("loan_overdue", "Loan overdue", _loan_overdue),
     Rule("loan_due", "Loan due back soon", _loan_due),
-    Rule("stock_below_minimum", "Stock below minimum", _stock_below_minimum),
 )
 
 __all__ = ["RULES", "THRESHOLDS", "save_thresholds", "threshold_fields", "thresholds"]

@@ -29,16 +29,16 @@ from app.models import (
     Location,
     StockTake,
     Report,
-    SoftwareRequest,
+    SoftwareDecision,
     Supplier,
     User,
 )
 from app.models import ApiToken
 from app.deps import form_fields, get_db, user_dep
 from app.security import require_csrf
-from app.platform.services import audit, companies, modules, permissions
+from app.platform.services import audit, companies, permissions
 from app.platform.services.pseudonymise import is_erased
-from app.register.services import custom_fields, stocktake, supplier_directory, supplier_policy
+from app.register.services import custom_fields, supplier_directory, supplier_policy
 from app.collaboration.services import selection
 from app.collaboration.routes import discussion
 from app.register.services import suppliers as suppliers_service
@@ -596,7 +596,7 @@ def delete_person(
         .first()
         is not None
         or db.query(Contract.id).filter(Contract.owner_id == person.id).first() is not None
-        or db.query(SoftwareRequest.id).filter(SoftwareRequest.owner_id == person.id).first() is not None
+        or db.query(SoftwareDecision.id).filter(SoftwareDecision.reviewer_id == person.id).first() is not None
         or db.query(ApiToken.id)
         .filter(ApiToken.created_by == person.id, ApiToken.is_active.is_(True))
         .first()
@@ -613,7 +613,7 @@ def delete_person(
                 None,
                 "1",
                 scope_for(user),
-                error="This person is still referenced by assets, contracts, requests or API tokens and cannot be deleted.",
+                error="This person is still referenced by assets, contracts, software decisions or API tokens and cannot be deleted.",
             ),
         )
     handed = _hand_over_work(db, person, user)  # #344: their reports and dashboards go to the admin, not away
@@ -965,7 +965,7 @@ def delete_supplier(
     referenced = (
         db.query(Asset.id).filter(Asset.supplier_id == supplier.id).first() is not None
         or db.query(Contract.id).filter(Contract.supplier_id == supplier.id).first() is not None
-        or db.query(SoftwareRequest.id).filter(SoftwareRequest.supplier_id == supplier.id).first() is not None
+        or db.query(SoftwareDecision.id).filter(SoftwareDecision.supplier_id == supplier.id).first() is not None
         or supplier_policy.has_links(db, supplier.id)
     )
     if referenced:
@@ -975,7 +975,7 @@ def delete_supplier(
             nav="suppliers",
             **_supplier_context(
                 db, user, {},
-                error="This supplier is still referenced by assets, contracts, requests or links and cannot be deleted.",
+                error="This supplier is still referenced by assets, contracts, software decisions or links and cannot be deleted.",
             ),
         )
     audit.record(
@@ -999,13 +999,11 @@ def delete_supplier(
 # ---------------------------------------------------------------------------
 
 def _location_snapshot(location: Location) -> dict:
-    return {"name": location.name, "kind": location.kind, "address": location.address,
-            "is_stockroom": bool(location.is_stockroom)}
+    return {"name": location.name, "kind": location.kind, "address": location.address}
 
 
 def _location_to_form(location: Location) -> dict[str, str]:
-    return {"name": location.name or "", "kind": location.kind or "", "address": location.address or "",
-            "is_stockroom": "1" if location.is_stockroom else ""}
+    return {"name": location.name or "", "kind": location.kind or "", "address": location.address or ""}
 
 
 def _get_location_or_404(db: Session, location_id: int) -> Location:
@@ -1013,23 +1011,6 @@ def _get_location_or_404(db: Session, location_id: int) -> Location:
     if location is None:
         raise HTTPException(http_status.HTTP_404_NOT_FOUND, "Location not found")
     return location
-
-
-# X4: a location's "Print labels" link carries the ids of its assets (there is no location filter in the asset filters);
-# above this many the link would be too long to send, so the row says so instead.
-def _location_actions(db: Session, user: User | None, locations: list[Location]) -> dict:
-    """What each location row offers (X4): Print labels (the designer by location) for anyone who may view assets,
-    and Start a stock-take here for those who may run one."""
-    out: dict = {"stock_take": False, "labels": {}, "labels_over": set()}
-    if user is None:
-        return out
-    out["stock_take"] = stocktake.can_run(db, user)
-    if locations and permissions.can(db, user, "assets", "view"):
-        # The scope keeps to the reader's company (#1008): a place holding only another's offers no labels.
-        rows = (scope_for(user).restrict("asset", db.query(Asset.location_id))
-                .filter(Asset.location_id.in_([loc.id for loc in locations])).distinct().all())
-        out["labels"] = {lid: f"/labels?location={lid}" for (lid,) in rows}
-    return out
 
 
 def _location_context(db: Session, q: str | None, page: str, error: str | None = None,
@@ -1061,7 +1042,6 @@ def _location_context(db: Session, q: str | None, page: str, error: str | None =
         "prev_url": pager_url(page_number - 1) if page_number > 1 else None,
         "next_url": pager_url(page_number + 1) if page_number < pages else None,
         "asset_counts": {location_id: count for location_id, count in counts},
-        "location_actions": _location_actions(db, user, items),  # X4: Print labels and Start a stock-take per row
         "q": q or "",
         "error": error,
     }
@@ -1097,10 +1077,6 @@ def _validate_location_form(form: dict, db: Session, existing: Location | None) 
         "kind": kind,
         "address": address,
     }
-    # 3.13.0 (#203): the Stockroom tick box exists only while the module is on, so a form posted without it (module
-    # off) never clears the flag.
-    if modules.enabled(db, "stockrooms"):
-        values["is_stockroom"] = str(form.get("is_stockroom") or "").lower() in ("1", "on", "true", "yes")
     return values, errors
 
 
@@ -1200,18 +1176,7 @@ def edit_location_page(
         submit_label="Save changes",
         values=_location_to_form(location),
         errors=[],
-        stock_summary=_stock_summary(db, location),
     )
-
-
-def _stock_summary(db: Session, location: Location) -> dict | None:
-    """In stock here and how many lines are below minimum, for a stockroom's edit form (#203)."""
-    if not location.is_stockroom or not modules.enabled(db, "stockrooms"):
-        return None
-    from app.register.services import stockrooms
-
-    rooms = stockrooms.overview(db, [location.id])
-    return {"id": location.id, "in_stock": rooms[0].in_stock, "below": len(rooms[0].below)} if rooms else None
 
 
 @router.post("/locations/{location_id}/edit")

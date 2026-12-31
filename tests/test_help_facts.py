@@ -47,11 +47,12 @@ def test_every_help_page_and_connector_page_is_free_of_server_only_wording(admin
     monkeypatch.setenv("HOSTED_MODE", hosting)
     for path, page in _pages(admin_client).items():
         main = document_fromstring(page).xpath("//main[@id='main']")[0]
-        if hosting == "off" and path in {"/help/using", "/help/portal", "/help/getting-started"}:
-            # Only the public issue link may name GitHub in self-hosted Help.
-            links = main.xpath(".//a[@href='https://github.com/Assizio/Assizio/issues']")
-            assert len(links) == 1 and text(links[0]) == "GitHub", path
-            links[0].drop_tree()
+        if path == "/help":
+            # Only the public issue and feature links in Support and feedback may name GitHub.
+            support_links = main.xpath(".//section[@aria-labelledby='part-support']//a[starts-with(@href, 'https://github.com/Assizio/Assizio/issues/new?template=')]")
+            assert len(support_links) == 2, path
+            for link in support_links:
+                link.drop_tree()
         body = text(main)
         for word in SERVER_ONLY:
             assert word.lower() not in body.lower(), (path, word)

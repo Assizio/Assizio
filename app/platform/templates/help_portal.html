@@ -34,12 +34,6 @@
 <h2>Searching your items</h2>
 <p>The search box at the top looks through the items on My items: their tag, name, serial number, manufacturer and model. Part of a word is enough, and a small spelling mistake in a longer word is forgiven. You only find your own items.</p>
 
-<h2>Reporting a problem or asking for a feature</h2>
-{% if problem_reports_enabled %}
-<p>Anyone signed in can report a problem or ask for a feature from any page: choose <em>Report a problem</em> in your account menu, or the same name under <em>Help</em> in the sidebar. Say what happened, or what you need; the report keeps the page you came from, the version and the time, but nothing you had typed into that page. {% if hosted %}We read every report and write our reply back on{% else %}The support accounts on this register read every report and write a reply back on{% endif %} <a href="/my-reports">My reports</a>.</p>
-<p>For something new, ask for a feature instead: <a href="/feature-requests">Feature requests</a> shows what people in your organisation have already asked for, and you can add your name to one rather than asking again.</p>
-<p>Admins can read every report and every reply. What you write stays in your register{% if hosted %}, which is hosted in the UK; our support team answers from their own access, not an account your organisation manages.{% else %}. Replies come from the support accounts on this register, which the person who looks after its server adds.{% endif %}</p>
-{% else %}
-<p>For questions about your devices or account, ask your IT team or register administrator. To report a bug in Assizio or suggest a feature, open an issue on <a href="https://github.com/Assizio/Assizio/issues">GitHub</a>.</p>
-{% endif %}
+<h2>Support and feedback</h2>
+<p>For questions about your devices or account, ask your IT team or register administrator. To report a bug, suggest a feature, or contact support, see <a href="/help#part-support">Support and feedback</a> on the Help index.</p>
 {% endblock %}

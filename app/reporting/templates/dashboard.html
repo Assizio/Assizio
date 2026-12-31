@@ -59,7 +59,7 @@
       <span class="home-fig__label">Needs attention</span>
       <span class="home-fig__row"><span class="home-fig__n">{{ attention_total }}</span>{% if overdue_total %}<span class="badge bad">{{ overdue_total }} overdue</span>{% endif %}</span>
     </a>
-    {% set open_suggestions_total = (suggestions_panel.total if suggestions_panel else 0) + (summary.open_cases or 0) %}
+    {% set open_suggestions_total = summary.open_cases or 0 %}
     <a class="home-fig" href="{{ queue_links.suggestions }}" data-queue="suggestions"{% if queue == "suggestions" %} aria-current="true"{% endif %}>
       <span class="home-fig__label">Open suggestions</span>
       <span class="home-fig__row"><span class="home-fig__n">{{ open_suggestions_total }}</span></span>

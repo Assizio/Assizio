@@ -109,5 +109,36 @@ def publish(db, integration, run_id, devices, *, complete=True):
         WHERE company_id = :company AND integration_id = :connection AND closed_at IS NULL
         AND snapshot_id <> :snapshot AND device = ANY(:devices)"""), dict(params, devices=list(devices)))
     count = db.scalar(text("SELECT count(*) FROM pg_temp.inventory_stage"))
+    # Clear pre_install only when a staged observation on a linked asset in this company has an exact
+    # product_key(publisher, title, edition, platform) match with non-empty publisher and title.
+    pre_install_rows = db.execute(
+        text("SELECT id, product FROM software_decisions WHERE company_id = :company AND pre_install IS TRUE"),
+        {"company": integration.company_id},
+    ).all()
+    if pre_install_rows:
+        from app.connectors.services.software_catalogue import product_key
+
+        staged_pairs = db.execute(
+            text(
+                """
+                SELECT DISTINCT s.publisher, s.title, s.edition, s.platform
+                FROM pg_temp.inventory_stage s
+                JOIN source_records sr
+                  ON sr.integration_id = :connection AND sr.external_id = s.device
+                JOIN assets a
+                  ON a.id = sr.asset_id AND a.company_id = :company
+                WHERE s.publisher IS NOT NULL AND btrim(s.publisher) <> ''
+                  AND s.title IS NOT NULL AND btrim(s.title) <> ''
+                """
+            ),
+            {"connection": integration.id, "company": integration.company_id},
+        ).all()
+        observed_keys = {product_key(pub, title, edition, platform) for pub, title, edition, platform in staged_pairs}
+        matched_ids = [row_id for row_id, prod in pre_install_rows if prod in observed_keys]
+        if matched_ids:
+            db.execute(
+                text("UPDATE software_decisions SET pre_install = FALSE WHERE id = ANY(:ids)"),
+                {"ids": matched_ids},
+            )
     db.execute(text("DROP TABLE pg_temp.inventory_stage"))
     return count

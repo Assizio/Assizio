@@ -77,7 +77,7 @@ def test_the_database_password_placeholder_is_found_inside_the_address(settings,
     assert "DATABASE_URL" in message and "APP_DB_PASSWORD" in message and "@db" not in message
 
 
-@pytest.mark.parametrize("field", ["secret_key", "encryption_key", "bootstrap_admin_password", "problem_intake_key"])
+@pytest.mark.parametrize("field", ["secret_key", "encryption_key", "bootstrap_admin_password"])
 def test_a_placeholder_given_to_the_settings_directly_is_refused(settings, field):
     assert field.upper() in _refused(replace(settings, **{field: "replace_with_" + "x" * 40}))
 

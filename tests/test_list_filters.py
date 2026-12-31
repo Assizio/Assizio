@@ -34,7 +34,7 @@ def test_adapter(db, make_asset):
     day = date(2026, 12, 12)
     a = make_asset(name="LON-*%_", model=None, warranty_end=day)
     b = make_asset(name="Lon-a22", model="tool", warranty_end=date(2026, 12, 11))
-    make_asset(name="PAR-04", model="  ", warranty_end=date(2026, 12, 10))
+    c = make_asset(name="PAR-04", model="  ", warranty_end=date(2026, 12, 10))
 
     def ids(*conditions):
         expr = lf.parse(params(*conditions), FIELDS)
@@ -43,7 +43,12 @@ def test_adapter(db, make_asset):
     assert ids(term("name", "matches", r"lon-\*??")) == {a.id}
     assert ids(term("name", "contains", "*%_")) == {a.id}
     assert ids(term("name", "matches", "LON-*")) == {a.id, b.id}
-    assert ids(term("model", "not_contains", "foo")) == {b.id}
+    # Canonical NULL/blank semantics: negative comparisons include blank/NULL rows.
+    assert ids(term("model", "not_contains", "foo")) == {a.id, b.id, c.id}
+    assert ids(term("model", "not_contains", "tool")) == {a.id, c.id}
+    assert ids(term("model", "not_contains", "tool"), term("model", "not_empty")) == set()
+    assert ids(term("model", "empty")) == {a.id, c.id}
+    assert ids(term("model", "not_empty")) == {b.id}
     assert ids(term("date", "within", "2")) == {a.id, b.id}
     assert ids(term("date", "between", "2026-12-11", "2026-12-12")) == {a.id, b.id}
     assert ids(term("id", "between", str(a.id), str(b.id))) == {a.id, b.id}

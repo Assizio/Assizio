@@ -130,7 +130,7 @@ from typing import Any as _Any  # noqa: E402
 # field registry (Assizio Intelligence) lists the same kinds; ee/tests/test_report_engine.py keeps the two equal.
 RECORD_AREAS: dict[str, str] = {
     "assets": "assets", "software": "assets", "people": "people", "teams": "people", "contracts": "contracts",
-    "licences": "licences", "suppliers": "suppliers", "requests": "requests", "sites": "sites", "apps": "apps",
+    "licences": "licences", "suppliers": "suppliers", "sites": "sites", "apps": "apps",
     "gaps": "assets",
 }
 

@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, empty_note with context %}
+{% block title %}Historical stock-take {{ take.id }} &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head("Historical stock-take " ~ take.id, purpose="Read-only audit record for " ~ (take.location_name or "this location") ~ ".") %}
+  <a class="btn secondary" href="/reports/historical-counts">Back to historical stock-takes</a>
+{% endcall %}
+
+<section class="card">
+  <h2>Summary</h2>
+  <dl class="facts">
+    <dt>Location</dt><dd>{{ take.location_name or "Unknown location" }}</dd>
+    <dt>Status</dt><dd><span class="badge muted">{{ take.status | replace("_", " ") | title }}</span></dd>
+    <dt>Started</dt><dd>{{ take.started_at | datetime }}{% if take.started_by %} by {{ take.started_by }}{% endif %}</dd>
+    {% if take.finished_at %}
+    <dt>Finished</dt><dd>{{ take.finished_at | datetime }}{% if take.finished_by %} by {{ take.finished_by }}{% endif %}</dd>
+    {% endif %}
+  </dl>
+  {% if take.snapshot_from_upgrade and take.snapshot_at %}
+  <p class="notice">Recorded outcomes were written down on {{ take.snapshot_at | datetime }}, when the register was upgraded, from the register as it stood then.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Recorded outcomes</h2>
+  {% if results %}
+  <div class="table-wrap">
+    <table class="list">
+      <thead>
+        <tr>
+          <th scope="col">Asset ID</th>
+          <th scope="col">Name</th>
+          <th scope="col">Outcome</th>
+          <th scope="col">Recorded location</th>
+          <th scope="col">Seen</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in results %}
+        <tr>
+          <th scope="row">{% if row.asset_id and row.asset_id in visible_ids %}<a href="/assets/{{ row.asset_id }}">{{ row.asset_tag }}</a>{% else %}{{ row.asset_tag }}{% endif %}</th>
+          <td>{{ row.asset_name or "Not recorded" }}</td>
+          <td><span class="badge {{ outcome_tones.get(row.outcome, 'muted') }}">{{ outcome_labels.get(row.outcome, row.outcome) }}</span></td>
+          <td>{{ row.location_name or "Not recorded" }}</td>
+          <td>{{ row.seen_at | datetime if row.seen_at else "Not seen" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% elif items %}
+  <div class="table-wrap">
+    <table class="list">
+      <thead>
+        <tr>
+          <th scope="col">Asset ID</th>
+          <th scope="col">Seen</th>
+          <th scope="col">Recorded by</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in items %}
+        <tr>
+          <th scope="row">{% if item.asset_id and item.asset_id in visible_ids %}<a href="/assets/{{ item.asset_id }}">{{ item.asset_tag }}</a>{% else %}{{ item.asset_tag }}{% endif %}</th>
+          <td>{{ item.seen_at | datetime }}</td>
+          <td>{{ item.seen_by or "Not recorded" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  {{ empty_note("No visible asset outcomes were recorded in this stock-take.") }}
+  {% endif %}
+</section>
+{% endblock %}

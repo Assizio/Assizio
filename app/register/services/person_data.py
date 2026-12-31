@@ -10,8 +10,9 @@ from urllib.parse import parse_qsl, quote_plus, urlencode
 from sqlalchemy import or_, update
 
 from app.models import (
-    AccessLimit, Asset, AssetMove, AssetRepair, AssetStageChange, Contract, DisposalBatch, DisposalEvidence, LabelPreference,
-    ListView, SavedFilter, StockTake, StockTakeItem, StockTakeResult, Supplier, Team, TeamMember, User,
+    AccessLimit, Asset, AssetDoNotMerge, AssetMove, AssetRepair, AssetStageChange, Contract, CsvImportJob,
+    CsvImportMapping, DisposalBatch, DisposalEvidence, ListView, ReconciliationDecision, ReconciliationQueueItem,
+    SavedFilter, StockTake, StockTakeItem, StockTakeResult, Supplier, Team, TeamMember, User,
 )
 from app.platform.services.pseudonymise import Ident, Kind, delete_rows, replace
 
@@ -86,6 +87,51 @@ def _batch_where(i: Ident):
                i.name_match(DisposalBatch.performed_by), i.contains_email(DisposalBatch.notes))
 
 
+def _csv_import_jobs_where(i: Ident):
+    return or_(
+        CsvImportJob.user_id == i.person_id,
+        i.email_match(CsvImportJob.actor_email),
+        i.contains_email(CsvImportJob.error_message),
+        i.json_contains_email(CsvImportJob.summary_json),
+    )
+
+
+def _reconciliation_queue_where(i: Ident):
+    return or_(
+        i.email_match(ReconciliationQueueItem.resolved_by),
+        i.contains_email(ReconciliationQueueItem.incoming_label),
+        i.json_contains_email(ReconciliationQueueItem.incoming_payload),
+    )
+
+
+def _scrub_dnm(db, ident: Ident) -> int:
+    n = replace(AssetDoNotMerge, emails=["created_by_email"], text=["reason"])(db, ident)
+    res = db.execute(
+        update(AssetDoNotMerge)
+        .where(
+            AssetDoNotMerge.created_by_id == ident.person_id,
+            AssetDoNotMerge.created_by_email != ident.token_email,
+        )
+        .values(created_by_email=ident.token_email)
+        .execution_options(synchronize_session=False)
+    )
+    return n + int(getattr(res, "rowcount", 0) or 0)
+
+
+def _scrub_decisions(db, ident: Ident) -> int:
+    n = replace(ReconciliationDecision, emails=["reviewer_email"], text=["reason"])(db, ident)
+    res = db.execute(
+        update(ReconciliationDecision)
+        .where(
+            ReconciliationDecision.reviewer_id == ident.person_id,
+            ReconciliationDecision.reviewer_email != ident.token_email,
+        )
+        .values(reviewer_email=ident.token_email)
+        .execution_options(synchronize_session=False)
+    )
+    return n + int(getattr(res, "rowcount", 0) or 0)
+
+
 def _person_where(i: Ident):
     return User.id == i.person_id
 
@@ -128,9 +174,6 @@ KINDS: tuple[Kind, ...] = (
     Kind("saved_filters", "Saved filters", SavedFilter, lambda i: or_(_own_filters(i), i.contains_email(SavedFilter.query)),
          _filters_scrub, "Filters they saved, and their address inside anyone's filter",
          "Their own filters deleted; their address inside others' replaced"),
-    Kind("label_preferences", "Label preferences", LabelPreference, lambda i: LabelPreference.user_id == i.person_id,
-         delete_rows(LabelPreference, lambda i: LabelPreference.user_id == i.person_id),
-         "Their last label choices", "Deleted"),
     Kind("access_limits", "Tag access limits", AccessLimit, lambda i: AccessLimit.user_id == i.person_id,
          delete_rows(AccessLimit, lambda i: AccessLimit.user_id == i.person_id),
          "Tags their access was limited to", "Deleted"),
@@ -167,6 +210,40 @@ KINDS: tuple[Kind, ...] = (
     Kind("disposal_evidence", "Disposal evidence they added", DisposalEvidence,
          lambda i: i.email_match(DisposalEvidence.added_by), replace(DisposalEvidence, emails=["added_by"]),
          "Their address as who added an evidence item", "Replaced by their token address"),
+    Kind("csv_import_mappings", "Saved CSV import column mappings they updated", CsvImportMapping,
+         lambda i: i.email_match(CsvImportMapping.updated_by), replace(CsvImportMapping, emails=["updated_by"]),
+         "Their address as who saved a column mapping", "Replaced by their token address"),
+    Kind("csv_import_jobs", "CSV imports they ran", CsvImportJob,
+         _csv_import_jobs_where,
+         replace(CsvImportJob, _csv_import_jobs_where, emails=["actor_email"], text=["error_message"],
+                 json_cols=["summary_json"], set_none=["payload_gzip"]),
+         "Their link, address, and any address recorded in import summaries or errors",
+         "Address replaced by their token and any stored upload payload cleared",
+         ("id", "filename", "status", "total_rows", "created_count", "updated_count", "unchanged_count",
+          "ambiguous_count", "error_count", "created_at", "completed_at")),
+    Kind("reconciliation_queue", "Reconciliation queue items involving them", ReconciliationQueueItem,
+         _reconciliation_queue_where,
+         replace(ReconciliationQueueItem, emails=["resolved_by"], text=["incoming_label"],
+                 json_cols=["incoming_payload"]),
+         "Their address as who resolved a queue item, or in a queued incoming row",
+         "Replaced by their token address",
+         ("id", "source_kind", "status", "reason", "match_key", "created_at", "resolved_at", "resolved_by")),
+    Kind("asset_do_not_merge", "Do-not-merge rules they created", AssetDoNotMerge,
+         lambda i: or_(AssetDoNotMerge.created_by_id == i.person_id,
+                       i.email_match(AssetDoNotMerge.created_by_email),
+                       i.contains_email(AssetDoNotMerge.reason)),
+         _scrub_dnm,
+         "Their link, address, and any address in the reason on a do-not-merge rule",
+         "Replaced by their token address",
+         ("id", "asset_low_id", "asset_high_id", "created_at")),
+    Kind("reconciliation_decisions", "Reconciliation decisions they recorded", ReconciliationDecision,
+         lambda i: or_(ReconciliationDecision.reviewer_id == i.person_id,
+                       i.email_match(ReconciliationDecision.reviewer_email),
+                       i.contains_email(ReconciliationDecision.reason)),
+         _scrub_decisions,
+         "Their link, address, and any address in the reason on reconciliation decisions",
+         "Replaced by their token address",
+         ("id", "decision", "surviving_asset_id", "merged_asset_id", "rule_outcome", "created_at")),
     # Last: the person's own record, which every other kind's link points at.
     Kind("person", "The person", User, _person_where, _pseudonymise_person,
          "Name, email, department, description, notes, state in Microsoft 365",

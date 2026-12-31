@@ -35,8 +35,7 @@
     {% if can("assets", "edit") and not asset.merged_into_asset_id %}
     <a class="more-menu__item" href="/assets/{{ asset.id }}/merge">Merge into another asset</a>
     {% endif %}
-    {# X4: the labels for this asset (services/labels, the designer at /labels) #}
-    <a class="more-menu__item" href="/labels?asset={{ asset.id }}">Print labels</a>
+    {# X4: asset header actions #}
     {% if installed_href and not software_card_on %}
     <p class="more-menu__group">Go to</p>
     <a class="more-menu__item" href="{{ installed_href }}">Installed software</a>
@@ -489,35 +488,38 @@
 
 {% if entitled("intelligence") %}
 <div class="card">
-  <h2>Coverage gap alerts</h2>
-  <p class="panel-purpose">An asset kept out of a tool on purpose can be excluded from that tool. Every alert leaves it out of that tool's gaps.</p>
+  <h2>Coverage policy exceptions</h2>
+  <p class="panel-purpose">Dated, approved coverage exceptions on enabled policies keep an asset out of Review Now across dashboards, reports, Governance Inbox, and policy notifications until their expiry date. Exceptions on paused policies do not take effect until the policy is enabled.</p>
   {% if coverage_exclusions %}
   <div class="table-wrap">
     <table>
       <thead>
         <tr>
-          <th scope="col">Tool</th>
+          <th scope="col">Policy</th>
+          <th scope="col">Required tool</th>
           <th scope="col">Reason</th>
-          <th scope="col">Review by</th>
-          <th scope="col">Excluded</th>
+          <th scope="col">Expires</th>
+          <th scope="col">Approved by</th>
           <th scope="col"></th>
         </tr>
       </thead>
       <tbody>
         {% for exclusion in coverage_exclusions %}
         <tr>
+          <td><a href="/reports/coverage-policies/{{ exclusion.policy.id }}">{{ exclusion.policy.name }}</a></td>
           <td>{{ exclusion.tool_label }}</td>
           <td>{{ exclusion.row.reason or "No reason given" }}</td>
           <td>
-            {% if exclusion.row.review_on %}{{ exclusion.row.review_on | date }}{% else %}No review date{% endif %}
-            {% if exclusion.lapsed %}<span class="badge warn">Review date passed</span>{% endif %}
+            {{ exclusion.row.expires_at | date }}
+            {% if exclusion.lapsed %}<span class="badge warn">Expired</span>{% elif exclusion.policy_paused %}<span class="badge muted">Policy paused</span>{% else %}<span class="badge ok">Active</span>{% endif %}
           </td>
-          <td>{{ exclusion.row.created_by }} on {{ exclusion.row.created_at | date }}</td>
+          <td>{{ exclusion.row.approved_by_label or exclusion.row.created_by }} on {{ exclusion.row.created_at | date }}</td>
           <td>
-            {% if can("assets", "edit") %}
-            <form method="post" action="/assets/{{ asset.id }}/coverage-exclusion/{{ exclusion.row.tool }}/delete" data-confirm="Include {{ asset.asset_tag }} in coverage gap alerts for {{ exclusion.tool_label }} again?">
+            {% if exclusion.can_revoke %}
+            <form method="post" action="/reports/coverage-policies/{{ exclusion.policy.id }}/exceptions/{{ exclusion.row.id }}/revoke" data-confirm="Revoke this coverage policy exception for {{ asset.asset_tag }}?">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-              <button type="submit" class="btn secondary small" aria-label="Include again in alerts for {{ exclusion.tool_label }}">Include again</button>
+              <input type="hidden" name="revoke_reason" value="Revoked from asset detail">
+              <button type="submit" class="btn secondary small" aria-label="Revoke exception for {{ exclusion.policy.name }}">Revoke</button>
             </form>
             {% endif %}
           </td>
@@ -527,37 +529,12 @@
     </table>
   </div>
   {% if coverage_exclusions | selectattr("lapsed") | list %}
-  <p class="help">The review date has passed for an exclusion above. It no longer counts, and a later alert run removes it.</p>
+  <p class="help">An expired exception above no longer exempts this asset from Review Now.</p>
   {% endif %}
   {% else %}
-  <p>Not excluded from any tool.</p>
+  <p>No active coverage policy exceptions on this asset.</p>
   {% endif %}
-  {% if can("assets", "edit") %}
-  <form method="post" action="/assets/{{ asset.id }}/coverage-exclusion">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <div class="form-grid">
-      <div class="wide">
-        <label for="coverage-tool">Tool it is kept out of</label>
-        <select id="coverage-tool" name="tool">
-          {% for kind, label in coverage_tools %}
-          <option value="{{ kind }}">{{ label }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="wide">
-        <label for="coverage-reason">Reason (optional)</label>
-        <input type="text" id="coverage-reason" name="reason" maxlength="300">
-        <div class="help">Why this asset should stay out of that tool's gaps.</div>
-      </div>
-      <div class="wide">
-        <label for="coverage-review">Review by (optional)</label>
-        <input type="date" id="coverage-review" name="review_on">
-        <div class="help">After this date the exclusion ends and the asset is alerted again.</div>
-      </div>
-    </div>
-    <p class="actions"><button type="submit" class="btn secondary">Exclude from this tool</button></p>
-  </form>
-  {% endif %}
+  <p class="actions"><a class="btn secondary" href="/reports/coverage-policies">Manage coverage policies</a></p>
 </div>
 {% endif %}
 

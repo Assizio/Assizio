@@ -28,7 +28,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
 from app.constants import ROLES
-from app.models import EndedSession, SignInAccount, SupportOperator, User, utcnow
+from app.models import EndedSession, SignInAccount, User, utcnow
 
 # ---------------------------------------------------------------- passwords
 # scrypt from the standard library; parameters follow the OWASP minimum
@@ -128,34 +128,34 @@ ATTEMPT_SECONDS = 30
 _ATTEMPT_SCOPE = "account_attempt"
 
 
-def _attempt_key(ident: int, operator: bool) -> dict:
-    """The rate_limits row holding an account's running checks. Support accounts number apart from people."""
-    return {"scope": "support_attempt" if operator else _ATTEMPT_SCOPE, "key": str(ident)}
+def _attempt_key(ident: int) -> dict:
+    """The rate_limits row holding an account's running checks."""
+    return {"scope": _ATTEMPT_SCOPE, "key": str(ident)}
 
 
-def _attempt_account(ident: int, operator: bool, *columns):
-    """The account's own row, locked: a register account, or a support account."""
-    model = SupportOperator if operator else SignInAccount
-    key = SupportOperator.id if operator else SignInAccount.person_id
-    return select(*(getattr(model, name) for name in columns)).where(key == ident).with_for_update(key_share=True)
+def _attempt_account(ident: int, *columns):
+    """The account's own row, locked."""
+    return select(*(getattr(SignInAccount, name) for name in columns)).where(
+        SignInAccount.person_id == ident
+    ).with_for_update(key_share=True)
 
 
-def reserve_attempt(db: Session, ident: int, most_wrong_codes: int | None = None, *, operator: bool = False) -> bool:
+def reserve_attempt(db: Session, ident: int, most_wrong_codes: int | None = None) -> bool:
     """Take one of the account's remaining tries before a password or code is checked (after 3.19.1). Commits.
 
     Only LOCKOUT_THRESHOLD wrong answers lock an account, so no more than that many may be checked at once: the
     wrong answers already counted plus the checks still running must stay under it. Without this, requests sent
     together all pass the lock test and are all checked before the first is counted. The account row is locked only
     while the try is taken, never while the hash runs. False when the account is locked or has no try left.
-    ``most_wrong_codes`` adds the code step's own limit (local_mfa.MAX_FAILURES). ``operator`` means ``ident`` is a
-    support account. Every True must be followed by ``release_attempt``.
+    ``most_wrong_codes`` adds the code step's own limit (local_mfa.MAX_FAILURES). Every True must be followed by
+    ``release_attempt``.
     """
     columns = ["failed_logins", "locked_until"] + (["mfa_failures"] if most_wrong_codes is not None else [])
-    row = db.execute(_attempt_account(ident, operator, *columns)).one_or_none()
+    row = db.execute(_attempt_account(ident, *columns)).one_or_none()
     if row is None or (row.locked_until is not None and row.locked_until > utcnow()):
         db.commit()
         return False
-    key = {**_attempt_key(ident, operator), "window": float(ATTEMPT_SECONDS)}
+    key = {**_attempt_key(ident), "window": float(ATTEMPT_SECONDS)}
     running = db.execute(_ALLOW_SQL, key).scalar() or 0
     if (row.failed_logins or 0) + running >= LOCKOUT_THRESHOLD or (
             most_wrong_codes is not None and (row.mfa_failures or 0) + running >= most_wrong_codes):
@@ -166,11 +166,11 @@ def reserve_attempt(db: Session, ident: int, most_wrong_codes: int | None = None
     return True
 
 
-def release_attempt(db: Session, ident: int, *, operator: bool = False) -> None:
+def release_attempt(db: Session, ident: int) -> None:
     """Give a reserved try back. Does not commit: the caller commits it with whatever the check decided."""
     # The account row first, as reserve_attempt takes them, so the two can never wait on each other.
-    db.execute(_attempt_account(ident, operator, "failed_logins"))
-    db.execute(_RELEASE_SQL, _attempt_key(ident, operator))
+    db.execute(_attempt_account(ident, "failed_logins"))
+    db.execute(_RELEASE_SQL, _attempt_key(ident))
 
 
 def _count_failure(db: Session, person_id: int, now) -> None:
@@ -459,7 +459,7 @@ class LoginThrottle(RateWindow):
 
 
 def throttle(request: Request, name: str) -> LoginThrottle:
-    """The limiter ``request.app.state.<name>`` (login_throttle, support_throttle, reset_throttle, invite_throttle), bound to this
+    """The limiter ``request.app.state.<name>`` (login_throttle, reset_throttle, invite_throttle), bound to this
     app's database and given its scope on first use. Tests that put their own limiter on the app get the same."""
     limiter: LoginThrottle = getattr(request.app.state, name)
     if limiter.factory is None:
@@ -507,8 +507,8 @@ _ACQUIRE_SQL = text(
 
 
 def purge_rate_limits(db: Session) -> int:
-    """Delete the limiter rows whose newest event left its window (#412). The scheduled per-minute job calls it
-    through services/ai_access.clean_up; it does not commit. Returns the number of rows deleted."""
+    """Delete the limiter rows whose newest event left its window (#412). Core ``notifications-housekeeping`` and
+    hourly ``ai-housekeeping`` call it; it does not commit. Returns the number of rows deleted."""
     return cast(CursorResult[Any], db.execute(text(f"DELETE FROM rate_limits WHERE expires_at < {_NOW}"))).rowcount or 0
 
 

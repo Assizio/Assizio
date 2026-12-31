@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head %}
+{% block title %}Manage views &middot; {{ list_label }} &middot; Assizio{% endblock %}
+{% block content %}
+{% call page_head("Manage personal views", "Personal views save your chosen columns, sort order, and filters for " ~ list_label ~ ". " ~ own_count ~ " of " ~ max_views ~ " personal views used.") %}
+  <a class="btn secondary" href="{{ back_url or action }}">&larr; Back to {{ list_label }}</a>
+{% endcall %}
+
+{% if has_column_pref %}
+<section class="card lv-manage-card" aria-labelledby="lv-col-pref-head">
+  <div class="lv-manage-row">
+    <div>
+      <h2 id="lv-col-pref-head">Saved column order</h2>
+      <p class="muted">You have a custom default column order remembered for {{ list_label }}.</p>
+    </div>
+    <form method="post" action="/list-views/column-preference/reset?action={{ action|urlencode }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="key" value="{{ list_key }}">
+      <input type="hidden" name="return_to" value="manage">
+      <button type="submit" class="btn secondary">Reset column order</button>
+    </form>
+  </div>
+</section>
+{% endif %}
+
+<section class="card lv-manage-card" aria-labelledby="lv-own-head">
+  <div class="lv-manage-head">
+    <h2 id="lv-own-head">Your views ({{ own_count }}/{{ max_views }})</h2>
+  </div>
+  {% if own_views %}
+  <ul class="lv-manage-list">
+    {% for v in own_views %}
+    <li class="lv-manage-item">
+      <form method="post" action="/list-views/{{ v.id }}/update?action={{ action|urlencode }}" class="lv-manage-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="key" value="{{ list_key }}">
+        <input type="hidden" name="return_to" value="manage">
+        <input type="hidden" name="default_present" value="1">
+        <div class="lv-manage-fields">
+          <label class="lv-manage-field">
+            <span>View name</span>
+            <input type="text" name="name" value="{{ v.label }}" maxlength="100" required>
+          </label>
+          {% if can_share and teams %}
+          <label class="lv-manage-field">
+            <span>Share with</span>
+            <select name="team_id">
+              <option value="">Only you</option>
+              {% for team in teams %}
+              <option value="{{ team.value }}"{% if v.team_id == team.value %} selected{% endif %}>{{ team.label }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          {% endif %}
+          <label class="lv-manage-check">
+            <input type="checkbox" name="default" value="1"{% if v.is_default %} checked{% endif %}>
+            <span>Default view</span>
+          </label>
+        </div>
+        <div class="lv-manage-actions">
+          <a class="btn ghost small" href="{{ v.href }}" aria-label="Open view {{ v.label }}">Open</a>
+          <button type="submit" class="btn secondary small" aria-label="Save changes to view {{ v.label }}">Save changes</button>
+        </div>
+      </form>
+      <form method="post" action="/list-views/{{ v.id }}/delete?action={{ action|urlencode }}" class="lv-manage-delete">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="key" value="{{ list_key }}">
+        <input type="hidden" name="return_to" value="manage">
+        <button type="submit" class="btn danger small" aria-label="Delete view {{ v.label }}">Delete</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">You have no saved personal views for {{ list_label }} yet.</p>
+  {% endif %}
+</section>
+
+{% if current_query and save_url %}
+<section class="card lv-manage-card" aria-labelledby="lv-save-head">
+  <h2 id="lv-save-head">Save current view</h2>
+  <form method="post" action="{{ save_url }}" class="lv-manage-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="key" value="{{ list_key }}">
+    <input type="hidden" name="query" value="{{ current_query }}">
+    <div class="lv-manage-fields">
+      <label class="lv-manage-field">
+        <span>View name</span>
+        <input type="text" name="name" maxlength="100" required>
+      </label>
+      {% if can_share and teams %}
+      <label class="lv-manage-field">
+        <span>Share with</span>
+        <select name="team_id">
+          <option value="">Only you</option>
+          {% for team in teams %}
+          <option value="{{ team.value }}">{{ team.label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      {% endif %}
+      <label class="lv-manage-check">
+        <input type="checkbox" name="default" value="1">
+        <span>Use as your default</span>
+      </label>
+    </div>
+    <div class="lv-manage-actions">
+      <button type="submit" class="btn">Save view</button>
+    </div>
+  </form>
+</section>
+{% endif %}
+
+{% if shared_views %}
+<section class="card lv-manage-card" aria-labelledby="lv-shared-head">
+  <h2 id="lv-shared-head">Shared with your teams</h2>
+  <ul class="lv-manage-shared">
+    {% for v in shared_views %}
+    <li><a href="{{ v.href }}">{{ v.label }}</a> <span class="muted">Shared</span></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}

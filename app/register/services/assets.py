@@ -161,10 +161,12 @@ def _shared_serial_clause() -> ColumnElement[bool]:
 
 
 def _coverage_gap_clause(today: date) -> ColumnElement[bool]:
-    """Active device missing a recent sighting from at least one enabled connector for its company."""
+    """Active device missing a recent sighting from at least one enabled connector for its company (excluding active policy exceptions)."""
     from datetime import datetime, time, timedelta
     from sqlalchemy import and_, exists, or_
-    from app.models import Integration, SourceRecord
+    from app.connectors.services import sightings
+    from app.models import Integration, SourceRecord, today_utc, utcnow
+    from app.platform import extensions
 
     cutoff = datetime.combine(today - timedelta(days=constants.STALE_DAYS), time.min)
     recent_sighting = exists(
@@ -172,11 +174,21 @@ def _coverage_gap_clause(today: date) -> ColumnElement[bool]:
         .where(
             SourceRecord.asset_id == Asset.id,
             SourceRecord.source == Integration.kind,
+            sightings.same_company(Asset.company_id),
+            sightings.device_record(),
             SourceRecord.retired_in_source.is_(False),
             func.coalesce(SourceRecord.last_seen, SourceRecord.synced_at) >= cutoff,
         )
         .correlate(Asset, Integration)
     )
+    exempt_clause_fn = extensions.load().capability("coverage.exempt_asset_exists_clause")
+    not_exempted_parts = []
+    if callable(exempt_clause_fn):
+        is_historical = today < today_utc()
+        ref_now = datetime(today.year, today.month, today.day, 23, 59, 59, 999999) if is_historical else utcnow()
+        exc_cl = exempt_clause_fn(Integration.kind, ref_now, historical=is_historical)
+        if exc_cl is not None:
+            not_exempted_parts.append(~exc_cl)
     missing_enabled = exists(
         select(1)
         .where(
@@ -184,6 +196,7 @@ def _coverage_gap_clause(today: date) -> ColumnElement[bool]:
             Integration.kind.in_(constants.CONNECTOR_KINDS),
             or_(Integration.company_id == Asset.company_id, Integration.company_id.is_(None)),
             ~recent_sighting,
+            *not_exempted_parts,
         )
         .correlate(Asset)
     )
@@ -373,7 +386,7 @@ def untouched_refresh_fields(asset: Asset, form: dict) -> dict:
     if asset.id is None:
         return form
     out = None
-    for field in (*constants.CONNECTOR_REFRESH_FIELDS, *constants.MAKER_REFRESH_FIELDS):
+    for field in (*constants.CONNECTOR_MANAGED_FIELDS, *constants.MAKER_REFRESH_FIELDS):
         key = constants.RENDERED_PREFIX + field
         if key not in form or field not in form:
             continue
@@ -381,6 +394,41 @@ def untouched_refresh_fields(asset: Asset, form: dict) -> dict:
             out = dict(form) if out is None else out
             out[field] = _form_text(asset, field)
     return form if out is None else out
+
+
+def release_manual_override(db: Session, asset: Asset, field: str, actor: User) -> bool:
+    """Explicitly release a ``MANUAL_SOURCE`` pin on ``field`` so connectors may update it again (audited)."""
+    from app.platform.services import audit
+
+    if field not in constants.RELEASABLE_MANUAL_FIELDS:
+        raise ValueError("Unsupported field for releasing manual override.")
+    attrs = dict(asset.attributes or {})
+    owners = dict(attrs.get("field_sources") or {})
+    if owners.get(field) != constants.MANUAL_SOURCE:
+        return False
+    owners.pop(field, None)
+    if owners:
+        attrs["field_sources"] = owners
+    else:
+        attrs.pop("field_sources", None)
+    released = sorted(set(attrs.get("released_overrides") or ()) | {field})
+    attrs["released_overrides"] = released
+    asset.attributes = attrs or None
+    audit.record(
+        db,
+        actor.email,
+        "update",
+        "asset",
+        asset.id,
+        f"Released manual override on {field} for {asset.asset_tag}",
+        changes={"field_sources." + field: [constants.MANUAL_SOURCE, None]},
+    )
+    from app.platform import extensions
+
+    invalidate_reliability = extensions.load().capability("reconcile.invalidate_reliability_cache")
+    if callable(invalidate_reliability):
+        invalidate_reliability(db, asset.id)
+    return True
 
 
 SYNCED_OWNER_MARKS: tuple[str, ...] = (
@@ -412,7 +460,7 @@ def apply_asset_form(asset: Asset, form: dict, db: Session, settings: Settings) 
     errors: list[str] = []
     form = untouched_refresh_fields(asset, form)  # #495: a stale form does not overwrite or pin a refreshed field
     refreshed_before = {f: getattr(asset, f)
-                        for f in (*constants.CONNECTOR_REFRESH_FIELDS, *constants.MAKER_REFRESH_FIELDS)}
+                        for f in (*constants.CONNECTOR_MANAGED_FIELDS, *constants.MAKER_REFRESH_FIELDS)}
     stored_months, stored_due = asset.confirm_every_months, asset.next_review  # 2.9.0, see below
     had_owner = bool(asset.owner_id is not None or (asset.owner_group or "").strip())
     stored_category, stored_stage = asset.category, asset.lifecycle_stage  # 2.12.0, see below
@@ -687,10 +735,12 @@ def apply_asset_form(asset: Asset, form: dict, db: Session, settings: Settings) 
         # A person changing a field that connectors refresh takes ownership of it, so the next
         # sync does not undo the edit (app/connectors/reconcile.py). Clearing it hands it back.
         owners = dict(attributes.get("field_sources") or {})
+        released = set(attributes.get("released_overrides") or ())
         for field, old in refreshed_before.items():
             new = getattr(asset, field)
             if new == old:
                 continue
+            released.discard(field)
             if new in (None, "", []):
                 owners.pop(field, None)
             else:
@@ -699,6 +749,10 @@ def apply_asset_form(asset: Asset, form: dict, db: Session, settings: Settings) 
             attributes["field_sources"] = owners
         else:
             attributes.pop("field_sources", None)
+        if released:
+            attributes["released_overrides"] = sorted(released)
+        else:
+            attributes.pop("released_overrides", None)
         if asset.owner_id != owner_before:
             for mark_key in SYNCED_OWNER_MARKS:
                 attributes.pop(mark_key, None)

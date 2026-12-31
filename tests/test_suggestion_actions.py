@@ -317,8 +317,9 @@ def test_legacy_checks_are_dismissed_on_the_suggestions_page(db, make_asset):
                      entity_id=asset.id, title="Warranty ends soon")
     db.add(row)
     db.commit()
-    with pytest.raises(SuggestionConflict):
-        dismiss_suggestion(db, row.id, _admin(db))
+    dismiss_suggestion(db, row.id, _admin(db), reason="Accepted warranty risk")
+    db.commit()
+    assert db.get(Suggestion, row.id).status == "dismissed"
 
 
 def test_the_allowlist_never_names_a_read_only_field():

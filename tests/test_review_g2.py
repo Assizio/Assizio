@@ -19,7 +19,7 @@ from sqlalchemy import event
 
 from app.connectors import entra, reconcile
 from app.connectors.base import Connector, ConnectorError, DiscoveredSoftware, HttpClient, check_base_url, json_body
-from app.connectors.reconcile import aggregate_software, execute_sync, run_sync
+from app.connectors.reconcile import execute_sync, run_sync
 from app.models import Asset, AuditEvent, Integration, IntegrationRun
 from tests.helpers_connectors_microsoft import TENANT  # noqa: F401
 from tests.test_reconcile import FakeConnector, dev, sync  # noqa: F401
@@ -36,23 +36,25 @@ def integration(db):
     return _make
 
 
-def test_software_vendor_normalisation_merges_titles(db, integration) -> None:
-    """Old code keyed software titles on the raw vendor string, so " Microsoft " and
-    "Microsoft" made two assets and a blank vendor was stored as-is."""
+def test_software_ingestion_uses_observations_and_preserves_manual_software_assets(db, integration) -> None:
+    """Wave 15 (Item 21): connectors publish software to SoftwareObservation without creating or mutating manual software assets."""
+    from app.models import SoftwareObservation
+
+    manual = Asset(asset_tag="SW-ISO-1", name="Teams", category="software", manufacturer="Microsoft",
+                   discovered=False, source="manual", lifecycle_stage="in_use")
+    db.add(manual)
+    db.commit()
     row = integration("vcenter")
     sync(db, row, software=[DiscoveredSoftware("vcenter", " Microsoft ", "Teams", "6.0", "d1")])
     sync(db, row, software=[DiscoveredSoftware("vcenter", "Microsoft", "Teams", "6.1", "d2")])
     software_assets = db.query(Asset).filter_by(category="software").all()
-    assert [a.name for a in software_assets] == ["Teams"]
-    assert software_assets[0].manufacturer == "Microsoft"
-    sync(db, row, software=[DiscoveredSoftware("vcenter", "  ", "Odd App", "1.0", "d3")])
-    odd = db.query(Asset).filter_by(category="software", name="Odd App").one()
-    assert odd.manufacturer is None
+    assert [a.asset_tag for a in software_assets] == ["SW-ISO-1"]
+    assert db.query(SoftwareObservation).filter_by(integration_id=row.id, closed_at=None).count() == 2
 
 
 # --------------------------------------------- item 3: no N+1 software query
 class _StubIndex:
-    def __init__(self, db, company_id=None):  # 2.47.0: the index takes the connection's company
+    def __init__(self, db, company_id=None, devices=None):  # 2.47.0 / Wave 12: accepts company_id and optional devices
         pass
 
     def __getattr__(self, name):
@@ -65,13 +67,15 @@ class _StubTags:
     def __init__(self, db):
         pass
 
+    def prelock_categories(self, categories):
+        return []
+
     def allocate(self, category: str) -> str:
         return f"SW-T{next(self._n)}"
 
 
 def test_software_sync_loads_existing_titles_with_one_query(db, integration, monkeypatch) -> None:
-    """Old code ran one SELECT per software title (N+1); the new code loads every
-    existing software asset once into a dict."""
+    """Unified software sync stages observations without N+1 asset queries (only one candidate check in retire_flat)."""
     monkeypatch.setattr(reconcile, "_Index", _StubIndex)
     monkeypatch.setattr(reconcile, "_TagAllocator", _StubTags)
     row = integration("vcenter")
@@ -94,10 +98,11 @@ def test_software_sync_loads_existing_titles_with_one_query(db, integration, mon
     assert len(asset_reads) == 1, f"expected one bulk asset SELECT, got {len(asset_reads)}: {asset_reads}"
 
 
-# ----------------------------------------- item 4: aggregate_software split
-def test_aggregate_software_is_a_public_streaming_step() -> None:
-    """Old reconcile had no aggregate_software step (aggregation lived inside the DB
-    write loop over a materialised list)."""
+# ----------------------------------------- item 4: unified streaming software ingestion
+def test_software_inventory_streams_iterators_into_observations(db, integration) -> None:
+    """Software ingestion streams an iterator into SoftwareObservation without materialising flat assets."""
+    from app.models import SoftwareObservation
+
     seen = []
 
     def items():
@@ -105,22 +110,13 @@ def test_aggregate_software_is_a_public_streaming_step() -> None:
             seen.append(i)
             yield DiscoveredSoftware("vcenter", "Adobe", "Reader", "24.1", f"d{i}")
 
-    titles = aggregate_software(items())          # must accept an iterator, not a list
-    assert list(titles) == [("adobe", "reader")]
-    entry = titles[("adobe", "reader")]
-    assert entry["devices"] == {"d0", "d1", "d2", "d3"}
-    assert entry["versions"] == {"24.1": {"d0", "d1", "d2", "d3"}}
-    assert entry["vendor"] == "Adobe" and entry["name"] == "Reader"
-
-
-def test_software_truncation_note_survives_the_split(db, integration, monkeypatch) -> None:
-    """MAX_SOFTWARE_TITLES ranking kept its truncation note after the split."""
-    monkeypatch.setattr(reconcile, "MAX_SOFTWARE_TITLES", 2)
     row = integration("vcenter")
-    titles = [DiscoveredSoftware("vcenter", "V", f"App {i}", "1.0", f"d{i}") for i in range(3)]
-    result = sync(db, row, software=titles)
-    assert any("truncated" in n for n in result.notes)
-    assert db.query(Asset).filter_by(category="software").count() == 2
+    result = run_sync(db, row, FakeConnector(devices=(), software=items()), "connector:vcenter")
+    db.commit()
+    assert seen == [0, 1, 2, 3]
+    assert result.software_titles == 0
+    assert db.query(Asset).filter_by(category="software").count() == 0
+    assert db.query(SoftwareObservation).filter_by(integration_id=row.id, closed_at=None).count() == 4
 
 
 # ------------------------------------------- item 5: lookups built after fetch
@@ -398,26 +394,3 @@ def test_reconcile_caps_and_dedupes_connector_ips_like_manual_entries(db, integr
     assert len(stored) == 64
     assert len(set(stored)) == 64
     assert stored == list(dict.fromkeys(ips))[:64]
-
-
-def test_software_sync_updates_the_oldest_of_existing_duplicates(db):
-    """Review fix: duplicates left by the old whitespace bug; the sync must keep updating the first row."""
-    from app.connectors.base import DiscoveredSoftware
-    from app.models import Asset
-    from app.connectors.reconcile import SyncResult, _sync_software, _TagAllocator, aggregate_software
-
-    first = Asset(asset_tag="SW-000901", name="Edge", category="software", manufacturer=" Microsoft ",
-                  classification="Internal")
-    db.add(first)
-    db.flush()
-    second = Asset(asset_tag="SW-000902", name="Edge", category="software", manufacturer="Microsoft",
-                   classification="Internal")
-    db.add(second)
-    db.commit()
-    titles = aggregate_software([DiscoveredSoftware(source="defender", vendor="Microsoft", name="Edge",
-                                                    version="1", device_external_id="d1", last_seen=None)])
-    _sync_software(db, "defender", titles, _TagAllocator(db), "t", SyncResult())
-    db.commit()
-    assert db.query(Asset).filter(Asset.name == "Edge").count() == 2
-    assert "defender" in (db.get(Asset, first.id).attributes or {}).get("discovery", {})
-    assert "defender" not in ((db.get(Asset, second.id).attributes or {}).get("discovery") or {})

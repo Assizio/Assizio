@@ -6,9 +6,9 @@ from time import monotonic, sleep
 import pytest
 from sqlalchemy import text
 
-from app.models import Asset, AssetStageChange, AuditEvent, DisposalBatch, Location, User
+from app.models import Asset, DisposalBatch, Location, User
 from app.platform.services import access
-from app.register.services import disposal, moves, stocktake, tags
+from app.register.services import disposal, moves, tags
 from tests import paid_rows
 
 
@@ -111,30 +111,6 @@ def test_batch_writers_wait_for_current_membership(app, db, batch, make_asset, f
         assert batch.status == "closed" and len(members) == (1 if first == "close" else 2)
         assert all(asset.lifecycle_stage == "disposed" for asset in members)
     assert (b.disposal_batch_id, b.lifecycle_stage) == (None, "in_use")
-
-
-@pytest.mark.parametrize("finished", [False, True])
-def test_stock_take_rechecks_disposal_before_moving(db, editor, batch, make_asset, finished):
-    store, office = Location(name="Store"), Location(name="Office")
-    db.add_all([store, office])
-    db.commit()
-    old, current = [make_asset(location_id=store.id) for _ in range(2)]
-    take = stocktake.start(db, editor, office.id)
-    for asset in (old, current):
-        stocktake.record_seen(db, editor, take, asset.asset_tag, "")
-    if finished:
-        stocktake.finish(db, editor, take)
-    disposal.add_assets(db, editor.email, batch, [old])
-    disposal.close_batch(db, editor.email, batch)
-    db.commit()
-    history = db.query(AssetStageChange).filter_by(asset_id=old.id)
-    events = db.query(AuditEvent).filter_by(entity_type="asset", entity_id=old.id)
-    before = history.count(), events.count()
-    assert stocktake.move_here(db, editor, take, [old.id, current.id]) == 1
-    db.commit()
-    assert (old.location_id, old.lifecycle_stage, old.disposal_date) == (store.id, "disposed", batch.disposal_date)
-    assert (history.count(), events.count()) == before
-    assert current.location_id == office.id
 
 
 def test_complete_membership_required_without_disclosing_hidden_assets(db, batch, editor, make_asset):

@@ -24,7 +24,6 @@ AREAS = {
     "people": "People and teams",
     "contracts": "Contracts",
     "suppliers": "Suppliers",
-    "requests": "Software requests",
     "licences": "Licences",
     "sites": "SharePoint sites",
     "apps": "Apps and agents",
@@ -36,7 +35,6 @@ ACTIONS = {
     "manage_tags": "Manage tags and rules",
     "see_reports": "See reports",
     "send_records": "Send records by email",  # #266: off by default
-    "run_stock_takes": "Run stock-takes",  # #95: off by default
 }
 SIGNED_IN = ("signed_in",)
 BUILT_IN = ("built_in",)
@@ -59,7 +57,7 @@ _RULES: list[tuple[frozenset[str] | None, str, tuple]] = [
     # Whole-register or settings pages that stay with built-in roles whatever the prefix.
     (None, r"/export/register", BUILT_IN),
     (None, r"/assets/saved-filters/shared/.*", BUILT_IN),
-    (None, r"/(assets|people|contracts|suppliers|requests|locations|business-apps|services)/\{[a-z_]+\}/delete", BUILT_IN),
+    (None, r"/(assets|people|contracts|suppliers|locations|business-apps|services)/\{[a-z_]+\}/delete", BUILT_IN),
     (None, r"/teams/\{team_id\}/limits", BUILT_IN),
     # #498: erasing a person and exporting everything held about them cross every access limit: built-in Admins only.
     (None, r"/people/\{person_id\}/(erase|export)", BUILT_IN),
@@ -77,7 +75,7 @@ _RULES: list[tuple[frozenset[str] | None, str, tuple]] = [
     (None, r"/ai/changes/\{preview_id\}(/(confirm|reject))?", SIGNED_IN),
     (None, r"/account/notifications", SIGNED_IN),
     (frozenset(READ_METHODS), r"/editions", SIGNED_IN),
-    (frozenset({"POST"}), r"/list-views", SIGNED_IN),
+    (None, r"/list-views(/.*)?", SIGNED_IN),
     (None, r"/admin/notifications", BUILT_IN),
     (None, r"/admin/setup(/.*)?", BUILT_IN),
     (None, r"/admin/service-desk(/.*)?", BUILT_IN),
@@ -89,39 +87,39 @@ _RULES: list[tuple[frozenset[str] | None, str, tuple]] = [
     # (and tags) the person can view, so a role with view on contracts only still gets contracts, never assets.
     (frozenset({"POST"}), r"/bulk/export", SIGNED_IN),
     # #403: a personal saved filter is the person's own view of the list, so view on assets is enough to keep one.
-    (frozenset({"POST"}), r"/assets/saved-filters(/\{filter_id\}/delete)?", _area("assets", "view")),
+    (frozenset({"POST"}), r"/assets/saved-filters(/\{filter_id\}/(delete|rename))?", _area("assets", "view")),
     # A5 (docs/RECS-LABELS-SPEC.md): suggestions and labels keep to what the reader may see (services/suggestions,
     # the asset scope); the short link answers like the asset page and lets Staff confirm their own devices; the
     # thresholds are Admins'. Stock-takes: reading needs view on assets, running needs the action.
     (None, r"/admin/suggestions(/lifecycle)?", BUILT_IN),
-    # The page lists asset and licence suggestions; custom roles reach it with view on assets (licence suggestions
-    # still need view on licences, services/suggestions). Dismissing checks the record's area in the service.
+    # Unified Governance Inbox (Wave 17, Item 15): every finding is one stored case. Reading needs view on assets
+    # (identity findings also check identity.can_view); actions check visibility, edit rights, and module write access.
     (frozenset({"GET"}), r"/suggestions", _area("assets", "view")),
-    (None, r"/suggestions/(dismiss|restore)", SIGNED_IN),
-    # 3.12.0 (#522 Slice 3C): the governance inbox. The page lists what the reader may see (identity findings need
-    # view on apps, services/inbox_view); accepting, dismissing and snoozing check the record's area in the service.
+    (frozenset({"POST"}), r"/suggestions/refresh", _area("assets", "edit")),
     (frozenset({"GET"}), r"/suggestions/inbox", _area("assets", "view")),
-    (frozenset({"POST"}), r"/suggestions/inbox/\{suggestion_id\}/(accept|dismiss|snooze|case|relationship)", SIGNED_IN),
+    (frozenset({"GET"}), r"/suggestions/inbox/\{suggestion_id\}/\{form_name\}", SIGNED_IN),
+    (frozenset({"POST"}), r"/suggestions/inbox/\{suggestion_id\}/(accept|dismiss|snooze|case|recheck|relationship)", SIGNED_IN),
     (None, r"/a/\{tag\}(/confirm)?", SIGNED_IN),
-    (frozenset({"POST"}), r"/labels\.pdf", SIGNED_IN),  # the route checks view on assets (call 12)
-    (None, r"/labels(/.*)?", _area("assets", "view")),
-    (frozenset({"GET"}), r"/stock-takes(/\{stock_take_id\}(/results(\.csv)?)?)?", _area("assets", "view")),
-    (None, r"/stock-takes(/.*)?", _action("run_stock_takes")),
+    (READ_METHODS, r"/reports/historical-counts(/\{stock_take_id\})?", _area("assets", "view")),
+    (frozenset({"POST"}), r"/assets/\{asset_id\}/missing/clear", _area("assets", "edit")),
     # #271: the mailbox settings hold the Exchange worker's certificate, so built-in Admins only.
     (None, r"/mailboxes/(settings|certificate(/replace|\.cer)?)", BUILT_IN),
+    (None, r"/mailboxes/worker-certificate(/clear)?", BUILT_IN),
     # Actions.
     (frozenset({"POST"}), r"/integrations/\{kind\}/sync", _action("run_connectors")),
     (frozenset({"POST"}), r"/integrations/c/\{integration_id\}/sync", _action("run_connectors")),  # one connection
     (frozenset({"GET"}), r"/connections/sync", _action("run_connectors")),  # #276: the Sync page, no settings
     (frozenset({"POST"}), r"/(directory|sharepoint|licences|mailboxes)/import", _action("run_connectors")),
     (frozenset({"POST"}), r"/admin/people-import/entra/run", _action("run_connectors")),
-    (frozenset({"POST"}), r"/admin/warranty/run", _action("run_connectors")),
-    (None, r"/admin/(coverage-alerts|email-alerts)(/.*)?", _action("manage_alerts")),
+    (None, r"/admin/email-alerts(/.*)?", _action("manage_alerts")),
+    (None, r"/admin/field-priorities(/.*)?", BUILT_IN),
     (None, r"/admin/tags(/.*)?", _action("manage_tags")),
-    # Wave 6 (#632): Coverage policy deletion stays built-in only; creating/editing policies & managing exceptions need assets:edit.
+    # Wave 6 (#632) + Wave 16: Coverage policy deletion & migration notice stay built-in only; creating/editing policies, running notifications & managing exceptions need assets:edit.
     (None, r"/reports/coverage-policies/\{policy_id\}/delete", BUILT_IN),
+    (frozenset({"POST"}), r"/reports/coverage-policies/migration-notice/dismiss", BUILT_IN),
     (frozenset(READ_METHODS), r"/reports/coverage-policies/(new|\{policy_id\}/edit)", _area("assets", "edit")),
-    (frozenset({"POST"}), r"/reports/coverage-policies(/\{policy_id\}(/exceptions(/\{exception_id\}/revoke)?)?)?", _area("assets", "edit")),
+    (frozenset({"POST"}), r"/reports/coverage-policies(/\{policy_id\}(/notify|/exceptions(/\{exception_id\}/revoke)?)?)?", _area("assets", "edit")),
+    (frozenset({"POST"}), r"/reports/first-discovery/snapshot", BUILT_IN),
     (None, r"/reports(/.*)?", _action("see_reports")),
     (frozenset({"POST"}), r"/api/v1/queries/run", _action("see_reports")),
     (frozenset(READ_METHODS), r"/api/v1/coverage-policies(/\{policy_id\})?", _action("see_reports")),
@@ -134,22 +132,23 @@ _RULES: list[tuple[frozenset[str] | None, str, tuple]] = [
     (frozenset(READ_METHODS), r"/api/v1/people/\{person_id\}/access", _area("apps", "view")),
     # Areas.
     (None, r"/(assets|discovered)(/.*)?", _area("assets")),
-    (None, r"/import/assets", _area("assets", "edit")),
+    (None, r"/import/assets(/.*)?", _area("assets", "edit")),
+    (None, r"/reconciliation(/.*)?", _area("assets", "edit")),
     (None, r"/export/assets\.csv", _area("assets", "view")),
     # 3.10.0 (#520) / 3.11.0 (#521): the explorer pages, graph/search APIs and manual links enforce per-area
     # SearchScope and edit checks in services/explorer.py.
     (frozenset({"GET"}), r"/explore", SIGNED_IN),
-    (frozenset(READ_METHODS), r"/api/explorer/(graph|search|criticality)", SIGNED_IN),
+    (frozenset(READ_METHODS), r"/api/explorer/(graph|search|criticality|relationship-evidence)", SIGNED_IN),
     (frozenset({"POST"}), r"/explore/links", SIGNED_IN),
     (None, r"/explore/asset/.*", _area("assets", "view")),
     (None, r"/explore/supplier/.*", _area("suppliers", "view")),
     (None, r"/explore/(publisher|product)/.*", _area("suppliers", "view")),
     (None, r"/software/evidence/review", BUILT_IN),
     (None, r"/admin/software-sources(/.*)?", BUILT_IN),
+    (None, r"/admin/observed-connections(/.*)?", BUILT_IN),
     (None, r"/(api/v1/)?software(\.csv|/.*)?", _area("assets")),
     (None, r"/search/assets", _area("assets", "view")),
     (None, r"/locations(/.*)?", _area("assets")),
-    (None, r"/stock(/.*)?", _area("assets")),  # 3.13.0 (#203): the Stock page and its minimum levels
     # 3.13.0 (#201): repairs, moves and disposal batches sit in the register beside the assets they record.
     (None, r"/(repairs|moves|disposals)(/.*)?", _area("assets")),
     # 3.10.0 (#520 Slice 1C): business applications sit in the register beside the assets they run on.
@@ -167,8 +166,6 @@ _RULES: list[tuple[frozenset[str] | None, str, tuple]] = [
     (None, r"/api/v1/contracts(/.*)?", _area("contracts")),
     (None, r"/suppliers(\.csv|/.*)?", _area("suppliers")),
     (None, r"/quick/suppliers", _area("suppliers", "edit")),
-    (None, r"/requests(/.*)?", _area("requests")),
-    (None, r"/api/v1/requests(/.*)?", _area("requests")),
     (frozenset(READ_METHODS), r"/licences(/.*)?", _area("licences", "view")),
     (frozenset(READ_METHODS), r"/sharepoint(/.*)?", _area("sites", "view")),
     (frozenset(READ_METHODS), r"/directory(/.*)?", _area("apps", "view")),
@@ -177,6 +174,7 @@ _RULES: list[tuple[frozenset[str] | None, str, tuple]] = [
     (frozenset({"POST"}), r"/identities/\{identity_id\}/owner", _area("apps", "edit")),
     (frozenset({"POST"}), r"/identities/\{identity_id\}/owner-suggestion/ask", _area("apps", "edit")),
     (frozenset({"POST"}), r"/my-assets/nhi-ownership/\{suggestion_id\}", SIGNED_IN),
+    (frozenset({"POST"}), r"/my-assets/ai-proposals/\{proposal_id\}", SIGNED_IN),
     (frozenset(READ_METHODS), r"/mailboxes(/.*)?", _area("apps", "view")),  # #271: as the Microsoft 365 page
 ]
 _COMPILED = [(methods, re.compile(pattern + r"\Z"), rule) for methods, pattern, rule in _RULES]

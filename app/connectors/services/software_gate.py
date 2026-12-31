@@ -1,15 +1,15 @@
-"""Flat software rows and Endpoint Software Posture (3.13.0, #539 Gate or deprecate legacy flat Defender software assets).
+"""Retiring legacy connector-synthesised flat software rows (3.13.0 #539; consolidated in 4.15.0 Item 21).
 
-A connector whose manifest provides ``software_posture`` (app/connectors/services/software_posture.py) no longer
-creates or updates flat ``software`` assets: its stream feeds summaries and, where enabled, the separate inventory.
-Connectors without either capability still use flat rows. There is no switch.
+Connectors no longer create or update flat ``software`` assets: every software stream feeds
+``SoftwareSnapshot`` / ``SoftwareObservation`` (Software Catalogue) and, where supported,
+``DeviceSoftwarePosture`` rollups. Manual ISO 27002 software assets (``discovered=False``) are never touched.
 
-Flat rows an earlier sync already made are retired on that connector's next sync (``retire_flat``), so they leave
-All assets. A person can bring one back by setting its stage again. A row is kept, never retired, when a person has
-touched it or the register uses it:
+Flat rows an earlier sync already made are retired on that connector's next complete sync (``retire_flat``),
+so they leave All assets. A person can bring one back by setting its stage again. A row is kept, never retired,
+when a person has touched it or the register uses it:
 
 - a person changed it (an audit event for the asset whose actor is not ``connector:...`` or ``system``);
-- a software request is linked to it, or names the same title (case and spacing ignored);
+- a Software Catalogue decision in the same company names the same title (case and spacing ignored);
 - it is linked to a contract or a business application;
 - a person linked it to another record (an entity link whose origin is ``manual``, or an asset link a connector did not make);
 - it has a comment, a tag put on by hand, or a custom field value;
@@ -36,7 +36,7 @@ from app.models import (
     Comment,
     ContractAsset,
     EntityLink,
-    SoftwareRequest,
+    SoftwareDecision,
     SourceRecord,
 )
 from app.platform.services import audit
@@ -83,7 +83,17 @@ def kept_ids(db: Session, assets: list[Asset], kind: str) -> dict[int, str]:
         if asset_id is not None:
             kept.setdefault(asset_id, reason)
 
-    request_titles = {_title(name) for (name,) in db.query(SoftwareRequest.application_name).all()}
+    company_ids = {asset.company_id for asset in assets if asset.company_id is not None}
+    decision_titles = (
+        {
+            (cid, _title(title))
+            for cid, title in db.query(SoftwareDecision.company_id, SoftwareDecision.title)
+            .filter(SoftwareDecision.title.is_not(None), SoftwareDecision.company_id.in_(company_ids))
+            .all()
+        }
+        if company_ids
+        else set()
+    )
     for asset in assets:
         if _other_discovery(asset, kind):
             keep(asset.id, "another source")
@@ -91,16 +101,14 @@ def kept_ids(db: Session, assets: list[Asset], kind: str) -> dict[int, str]:
             keep(asset.id, "custom field value")
         if asset.tags:
             keep(asset.id, "tags")
-        if _title(asset.name) in request_titles:
-            keep(asset.id, "software request")
+        if (asset.company_id, _title(asset.name)) in decision_titles:
+            keep(asset.id, "software decision")
     ids = [asset.id for asset in assets]
     for batch in _chunks(ids):
         for (asset_id,) in db.query(AuditEvent.entity_id).filter(
                 AuditEvent.entity_type == "asset", AuditEvent.entity_id.in_(batch),
                 ~AuditEvent.actor.startswith(CONNECTOR_ACTOR_PREFIX), AuditEvent.actor != AUTOMATED_ACTOR).distinct():
             keep(asset_id, "changed by a person")
-        for (asset_id,) in db.query(SoftwareRequest.asset_id).filter(SoftwareRequest.asset_id.in_(batch)).distinct():
-            keep(asset_id, "software request")
         for (asset_id,) in db.query(SourceRecord.asset_id).filter(
                 SourceRecord.asset_id.in_(batch), SourceRecord.source != kind).distinct():
             keep(asset_id, "another source")
@@ -138,7 +146,8 @@ def retire_flat(db: Session, kind: str, company_id: int | None, actor: str) -> t
         Asset.lifecycle_stage.not_in(constants.INACTIVE_STAGES))
     if company_id is not None:
         query = query.filter(Asset.company_id == company_id)
-    candidates = query.order_by(Asset.id).all()
+    candidates = query.order_by(Asset.id).with_for_update(skip_locked=True).populate_existing().all()
+    candidates = [a for a in candidates if a.discovered and a.lifecycle_stage not in constants.INACTIVE_STAGES]
     if not candidates:
         return 0, 0
     kept = kept_ids(db, candidates, kind)
@@ -151,8 +160,8 @@ def retire_flat(db: Session, kind: str, company_id: int | None, actor: str) -> t
         asset.lifecycle_stage = "retired"
         audit.record(
             db, actor, "retire", "asset", asset.id,
-            f"Retired {asset.asset_tag} ({asset.name}): {kind} now reports software as a rollup on each device, "
-            f"not as separate software assets. Set the stage back to bring it back.",
+            f"Retired {asset.asset_tag} ({asset.name}): {kind} now reports software into the software catalogue "
+            f"and device rollups instead of separate software assets. Set the stage back to bring it back.",
             changes=audit.diff(old, asset_snapshot(asset)))
         retired += 1
     return retired, len(candidates) - retired

@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block title %}Import progress &middot; {{ branding.product_name }}{% endblock %}
+{% block head %}
+{% if job.status in ("queued", "running") %}
+<noscript><meta http-equiv="refresh" content="3"></noscript>
+{% endif %}
+{% endblock %}
+{% block content %}
+{% call page_head("Asset import progress", purpose="Track background CSV import progress and review any possible duplicates queued for review.") %}
+  <a class="btn secondary" href="/assets">Back to assets</a>
+  <a class="btn secondary" href="/import/assets">New import</a>
+{% endcall %}
+
+<div class="card" role="status" aria-live="polite" data-import-job-status="/import/assets/jobs/{{ job.token }}/status" data-import-state="{{ job.status }}">
+  <h2>{{ job.filename }}</h2>
+  <p>
+    Status:
+    <strong data-import-field="status">
+      {% if job.status == "queued" %}Queued for worker
+      {% elif job.status == "running" %}Importing&hellip;
+      {% elif job.status == "completed" %}Completed
+      {% elif job.status == "failed" %}Failed
+      {% else %}{{ job.status | capitalize }}{% endif %}
+    </strong>
+  </p>
+  <p>
+    Processed <span data-import-field="processed">{{ job.processed_rows }}</span> of
+    <span data-import-field="total">{{ job.total_rows }}</span> rows:
+    <span data-import-field="created">{{ job.created_count }}</span> created,
+    <span data-import-field="updated">{{ job.updated_count }}</span> updated,
+    <span data-import-field="unchanged">{{ job.unchanged_count }}</span> unchanged,
+    <span data-import-field="ambiguous">{{ job.ambiguous_count }}</span> possible duplicate(s) queued.
+  </p>
+  {% if job.error_message %}
+  <p class="field-error" data-import-field="error">{{ job.error_message }}</p>
+  {% endif %}
+  {% if job.status in ("queued", "running") %}
+  <p class="help">This page refreshes automatically while the background worker processes the file.</p>
+  {% endif %}
+</div>
+
+{% if queued_items %}
+<div class="card">
+  <h2>Possible duplicates queued for review ({{ job.ambiguous_count }})</h2>
+  <p class="help">These rows matched more than one existing asset or conflicted with an existing serial number, so no duplicate asset was created.{% if job.ambiguous_count > queued_items | length %} Showing the first {{ queued_items | length }} of {{ job.ambiguous_count }} queued items.{% endif %}</p>
+  <div class="table-wrap">
+    <table class="list">
+      <thead>
+        <tr>
+          <th scope="col">Incoming row</th>
+          <th scope="col">Reason</th>
+          <th scope="col">Match key</th>
+          <th scope="col">Candidate assets</th>
+          <th scope="col">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in queued_items %}
+        <tr>
+          <td>{{ item.incoming_label }}</td>
+          <td>{{ item.reason }}</td>
+          <td><code>{{ item.match_key }}: {{ item.match_value }}</code></td>
+          <td>{{ item.candidate_asset_ids | length }} candidate(s)</td>
+          <td><a class="btn secondary" href="/reconciliation/items/{{ item.id }}" aria-label="Review {{ item.incoming_label or ('item #' ~ item.id) }}">Review</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+{% if job.status in ("queued", "running") %}
+<script src="{{ static_url('js/import-progress.js') }}" defer></script>
+{% endif %}
+{% endblock %}

@@ -25,7 +25,7 @@ from app.models import (
     Asset, AssetCheckout, AssetConfirmation, AssetLink, AssetTag, AuditEvent, BusinessApplication,
     BusinessApplicationAsset, Comment, Company, ContractAsset, DeviceSecurity, DeviceSecurityHistory,
     DeviceSoftwarePosture, DeviceSoftwarePostureHistory, EntityLink, Integration, RecordFollow, SourceRecord,
-    StockTake, StockTakeItem, Suggestion, SuggestionDismissal, Tag, User,
+    StockTake, StockTakeItem, Suggestion, Tag, User,
 )
 from app.register.services import asset_merge, tags
 from tests import paid_rows
@@ -192,7 +192,6 @@ def _populate(db, asset, other_user, key="a"):
         RecordFollow(user_id=other_user.id, asset_id=asset.id),
         Suggestion(company_id=contract_company, rule_key="no_owner", fingerprint=f"no_owner:asset:{asset.id}",
                    entity_type="asset", entity_id=asset.id, status="pending", title="t"),
-        SuggestionDismissal(check_key="no_owner", asset_id=asset.id),
         AssetCheckout(asset_id=asset.id, recipient_email="a@example.test", recipient_name="A", checked_out_at=NOW,
                       checked_out_by="x", returned_at=NOW),
         AssetConfirmation(asset_id=asset.id, kind="editor", actor="x"),
@@ -220,7 +219,7 @@ def test_every_kind_of_child_moves_to_the_survivor(db, pair, editor, make_contra
     for table, column in (("source_records", "asset_id"), ("device_security", "asset_id"),
                           ("device_security_history", "asset_id"), ("device_software_posture", "asset_id"),
                           ("device_software_posture_history", "asset_id"), ("contract_assets", "asset_id"),
-                          ("business_application_assets", "asset_id"), ("suggestion_dismissals", "asset_id"),
+                          ("business_application_assets", "asset_id"),
                           ("comments", "asset_id"), ("asset_checkouts", "asset_id"),
                           ("asset_confirmations", "asset_id"), ("stock_take_items", "asset_id"),
                           ("asset_tags", "asset_id"), ("record_follows", "asset_id")):

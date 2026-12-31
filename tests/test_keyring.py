@@ -15,8 +15,7 @@ import pytest
 from cryptography.fernet import Fernet, InvalidToken
 
 from app.models import AppSetting
-from app.platform.services import keyring
-from app.register.services import warranty
+from app.platform.services import keyring, sso
 from tests.template_files import product_code  # noqa: F401
 
 
@@ -24,9 +23,6 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 ACTOR = "admin@example.test"
-
-
-LENOVO = "lenovo-client-id-8c7d"
 
 
 REFUSED_CHECK = ("ENCRYPTION_KEY cannot decrypt this register's stored check value: it is not the key this register's "
@@ -124,7 +120,14 @@ def test_the_first_check_value_is_refused_when_the_key_cannot_read_a_stored_secr
     ring = settings.encryption_key
     with app.state.session_factory() as db:
         db.query(AppSetting).filter(AppSetting.key == keyring.CHECK_SETTING).delete()
-        assert warranty.save_settings(db, ring, {"lenovo_key": LENOVO}, ACTOR) == []
+        assert sso.save(db, ring, {
+            "client_secret": "sso-secret-8c7d",
+            "tenant_id": "11111111-2222-3333-4444-555555555555",
+            "client_id": "66666666-7777-8888-9999-aaaaaaaaaaaa",
+            "redirect_base": "https://org.example",
+            "password_sign_in": "on",
+            "_checkboxes": "1",
+        }, ACTOR) == []
         db.commit()
         problems = keyring.check(db, gen())
         assert len(problems) == 1 and "cannot decrypt the secrets already stored" in problems[0]

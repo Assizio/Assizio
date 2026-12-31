@@ -63,7 +63,7 @@ def _upload(client, content: str):
 
 
 def test_a_refused_import_has_one_summary_that_takes_focus(admin_client):
-    doc = document_fromstring(_upload(admin_client, "nonsense\n1\n").text)
+    doc = document_fromstring(_upload(admin_client, "name,name\n1,2\n").text)
     summary = one(doc.find_class("errors"), "error summary")
     assert (summary.get("id"), summary.get("role"), summary.get("tabindex")) == ("form-errors", "alert", "-1")
     assert text(summary) and not doc.xpath("//h2[.='Dry run summary']")

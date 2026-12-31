@@ -1,5 +1,5 @@
 """Filters built from a field, an operator and values (2.39.0, FINAL; docs/FILTER-BUILDER-SPEC.md, design calls 8 to
-19): the new operators on the asset, contract and software request filters, their edges, the canonical order, the
+19): the new operators on the asset and contract filters, their edges, the canonical order, the
 strict messages and the API's 400s.
 
 Core's tests. Those that need ee/ are in ee/tests/test_filter_builder_foundation.py.
@@ -13,9 +13,7 @@ from urllib.parse import urlencode
 import pytest
 from starlette.datastructures import QueryParams
 
-from app import constants
-from app.collaboration.services import request_filters as rf
-from app.models import Asset, Contract, SoftwareRequest, SourceRecord, Supplier, User, today_utc, utcnow
+from app.models import Asset, Contract, SourceRecord, Supplier, User, today_utc, utcnow
 from app.register.services import asset_filters as af, contract_filters as cf, custom_fields, filter_ops
 
 
@@ -251,7 +249,7 @@ def test_the_api_takes_the_new_operators(admin_client, estate):
     assert [item["asset_tag"] for item in response.json()["items"]] == [estate["a"]]
 
 
-# ---------------------------------------------------------------- contracts and software requests
+# ---------------------------------------------------------------- contracts
 @pytest.fixture()
 def contracts(db, make_contract):
     owner = User(email="cora@example.test", display_name="Cora", role="viewer", is_active=True)
@@ -331,32 +329,3 @@ def test_contract_pager_keeps_every_filter(admin_client, db, contracts, make_con
         make_contract(name=f"Bulk {i}", kind="support", status="upcoming", supplier_id=int(contracts["acme"]))
     page = admin_client.get(f"/contracts?supplier={contracts['acme']}&not_status=renewed")
     assert f"/contracts?supplier={contracts['acme']}&amp;not_status=renewed&amp;page=2" in page.text
-
-
-@pytest.fixture()
-def requests_(db):
-    today = today_utc()
-    for name, decision, kind, days in (("Alpha", "approved", None, 0), ("Beta", "denied", None, 10),
-                                       ("Gamma", "approved_conditions", None, None)):
-        db.add(SoftwareRequest(application_name=name, fs_ticket=name[:2].upper(), requester_email=f"{name}@x.test",
-                               decision=decision, application_type=kind,
-                               decision_date=None if days is None else today - timedelta(days=days)))
-    db.commit()
-    return today
-
-
-def test_request_operators(db, requests_):
-    def names(raw):
-        return sorted(r.application_name for r in rf.apply(db.query(SoftwareRequest),
-                                                           rf.parse(db, QueryParams(raw)), requests_).all())
-
-    assert names("not_decision=approved") == ["Beta", "Gamma"]
-    assert names("decision=approved&decision=denied") == ["Alpha", "Beta"]
-    assert names("decision_date_within=5") == ["Alpha"]
-    assert names("decision_date_before=" + requests_.isoformat()) == ["Beta"]
-    assert names("application_name_contains=MM") == ["Gamma"]
-    assert names("requester_email_contains=beta%40") == ["Beta"]
-    first = next(iter(constants.APPLICATION_TYPES))
-    assert names(f"not_application_type={first}") == ["Alpha", "Beta", "Gamma"]   # no type is not that type
-    with pytest.raises(rf.FilterError, match="^Unknown decision: nope$"):
-        rf.parse(db, QueryParams("decision=nope"), strict=True)

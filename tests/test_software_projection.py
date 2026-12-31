@@ -103,7 +103,7 @@ def described(items, omitted):
     result = []
     for p in items:
         row = software_views.summary(p, {"company_id": "1", "context": "internal", "comparison_at": STAMP})
-        result.append((row, p.profile, p.supplier_id, p.explanation, p.requests, sorted(p.devices),
+        result.append((row, p.profile, p.supplier_id, p.explanation, sorted(p.devices),
                        p.observations, p.people, sorted({r.state for r in p.rows})))
     return result, omitted
 

@@ -49,19 +49,6 @@
         {% endfor %}
         <td>
           <div class="row-actions">
-            {# X4: the labels for this location's assets, and a stock-take here (services/stocktake.can_run). #}
-            {% if location_actions.labels.get(location.id) %}
-            <a class="btn secondary small" href="{{ location_actions.labels[location.id] }}" aria-label="Print labels for this location, {{ location.name }}">Print labels for this location</a>
-            {% elif location.id in location_actions.labels_over %}
-            <span class="help">Too many assets to print labels for at once.</span>
-            {% endif %}
-            {% if location_actions.stock_take %}
-            <form method="post" action="/stock-takes/new">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-              <input type="hidden" name="location_id" value="{{ location.id }}">
-              <button type="submit" class="btn secondary small" aria-label="Start a stock-take here, {{ location.name }}">Start a stock-take here</button>
-            </form>
-            {% endif %}
             {% if can("assets", "edit") %}
             {{ edit_link('/locations/' ~ location.id ~ '/edit', location.name) }}
             {% endif %}

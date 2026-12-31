@@ -14,7 +14,7 @@ from lxml.html import document_fromstring, tostring
 from sqlalchemy import event
 
 from app.connectors.base import SecurityCounts
-from app.models import Integration, SoftwareRequest, SourceRecord, User, utcnow
+from app.models import Integration, SourceRecord, User, utcnow
 from app.register.routes.assets import SORT_FIELDS
 from app.connectors.services import device_security
 from app.register.services import list_view
@@ -475,7 +475,6 @@ def test_an_empty_register_offers_new_asset_only_to_editors(app, db):
     ("/people", "/people?q=zzzz", "No people", "/people/new"),
     ("/suppliers", "/suppliers?q=zzzz", "No suppliers", "/suppliers/new"),
     ("/locations", "/locations?q=zzzz", "No locations", "/locations/new"),
-    ("/requests", "/requests?decision=denied", "No ", "/requests/new"),
 ])
 def test_other_lists_have_both_empty_states(app, db, path, filtered, title, action):
     # DDR-019: a filter that finds nothing keeps the toolbar and shows the small "no matches" message; a list with
@@ -486,8 +485,7 @@ def test_other_lists_have_both_empty_states(app, db, path, filtered, title, acti
     assert not doc.find_class("empty")
     state = one(doc.find_class("no-matches"), "no matches")
     assert text(one(state.find_class("empty-inline__title"), "title")).startswith(title)
-    # Requests always asks for the whole list, so a default view is not applied again (#812).
-    clear = one(state.xpath(".//a[@href=$url]", url=path + ("?all=1" if path == "/requests" else "")), "clear link")
+    clear = one(state.xpath(".//a[@href=$url]", url=path), "clear link")
     assert text(clear) == "Clear the search and filters"
     if path != "/people":  # people always holds the signed-in user
         page = editor.get(path).text
@@ -511,20 +509,6 @@ def test_contract_chips_name_the_values_and_ignore_bad_ones(admin_client, db, ma
     assert _chip_links(page)[0] == f"/contracts?owner={owner.id}&due=90"
     page = admin_client.get("/contracts?kind=bogus&due=7").text
     assert "data-chip-remove" not in page and "Clear all" not in page
-
-
-def test_request_chips(admin_client, db):
-    db.add(SoftwareRequest(application_name="Visio", requester_email="a@example.test", decision="approved"))
-    db.commit()
-    paused = admin_client.get("/requests?decision=approved&application_type=nonsense")
-    assert paused.status_code == 400 and "View paused" in paused.text
-    assert "Visio" not in paused.text and "data-chip-remove" not in paused.text
-    page = admin_client.get("/requests?decision=approved").text
-    assert "Visio" in page and _matches(page) == "1 match"
-    assert ("Decision is", "Approved") in _chips(page)
-    group = one(document_fromstring(page).find_class("fchips"), "applied filters")
-    assert "Application type" not in tostring(group, encoding="unicode", with_tail=False)
-    assert _chip_links(page) == ["/requests"]
 
 
 @pytest.mark.parametrize("path,key", [("/people", "people"), ("/suppliers", "suppliers"),
@@ -557,7 +541,6 @@ def test_each_list_shows_its_result_count(admin_client, path, key):
     ("/people", "Everyone who can own assets or sign in"),
     ("/teams", "Groups of people who own assets together."),
     ("/locations", "The sites and rooms where physical assets are kept"),
-    ("/requests", "Record each decision here so approved software traces back to its approval."),
 ])
 def test_each_list_page_has_a_purpose_line(admin_client, path, purpose):
     page = admin_client.get(path).text
@@ -570,8 +553,8 @@ def test_the_list_templates_carry_no_dashes_in_their_wording():
     from pathlib import Path
 
     root = TemplateTree()
-    for name in ("assets_list", "discovered", "import", "contracts_list", "renewals", "suppliers_list",
-                 "people_list", "teams_list", "locations_list", "requests_list"):
+    for name in ("assets_list", "discovered", "import_wizard", "contracts_list", "renewals", "suppliers_list",
+                 "people_list", "teams_list", "locations_list"):
         text = (root / f"{name}.html").read_text()
         assert "—" not in text and "–" not in text and "&mdash;" not in text, name
 

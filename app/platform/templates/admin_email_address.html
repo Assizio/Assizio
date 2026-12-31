@@ -7,7 +7,7 @@
 {{ form_errors(register_address_errors, lead="The address was not saved.") }}
 <form method="post" action="/admin/email/register-address">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <p class="form-purpose">Every link the register sends starts from it: invitations, password resets{% if entitled("intelligence") %}, email alerts, coverage gap alerts{% endif %} and notifications. Leave it blank to clear it.</p>
+  <p class="form-purpose">Every link the register sends starts from it: invitations, password resets{% if entitled("intelligence") %}, email alerts, coverage policy notifications{% endif %} and notifications. Leave it blank to clear it.</p>
   <div class="form-grid">
     <div>
       <label for="register_address">The register's address</label>

@@ -2,8 +2,8 @@
 
 Every scheduled ``python -m app.cli`` command (the ``JOBS`` below) records one ``job_runs`` row: when it started and
 finished, whether it worked, its exit code, how long it took and its own short summary (scrubbed like a log line).
-A failed or crashed run also writes an error log line and emails the support accounts (``support_operators``,
-2.36.0), never the organisation's own people: a failing job is ours to fix. The email goes through the register's
+A failed or crashed run also writes an error log line and emails ``SUPPORT_EMAIL`` (if configured), never the
+organisation's own people: a failing job is for the operator to fix. The email goes through the register's
 own mail settings; when those are not set up, the log line is the alert (the server's journal is watched).
 """
 from __future__ import annotations
@@ -18,16 +18,15 @@ from sqlalchemy.orm import Session
 
 from app.db import timeout_reason
 from app.logging_setup import JOB, scrub
-from app.models import JobRun, SupportOperator, utcnow
+from app.models import JobRun, utcnow
 
 log = logging.getLogger("assizio.jobs")
 
 JOBS = frozenset({
     "sync", "owner-confirmations", "people-import", "licence-import",
-    "warranty-lookup", "problem-reports-send",
-    "backup-check", "telemetry-housekeeping", "telemetry-warnings",  # 2.51.0
+    "backup-check",  # 2.51.0
     "notifications-housekeeping", "notifications-digest",  # A4
-    "suggestions-weekly",  # A5
+    "suggestions-evaluate", "suggestions-weekly",  # A5 + Wave 17 daily evaluation
     "audit-seal",  # 3.13.0 (#541)
     "loan-reminders",  # 3.13.0 (#202)
 })
@@ -42,7 +41,7 @@ def all_jobs() -> frozenset[str]:
 
 
 KEEP_DAYS = 400
-QUIET_ON_OK = frozenset({"quick-answers", "audit-seal"})  # 1-minute polling job: avoid 576k no-op rows and per-minute DELETEs (#475)
+QUIET_ON_OK = frozenset({"ai-housekeeping", "audit-seal"})  # periodic housekeeping/sealing: avoid noisy no-op rows (#475)
 TEMPLATE_KEY = "job_failed"  # a built-in email (app/platform/services/mail.py BUILT_INS)
 
 
@@ -131,23 +130,19 @@ def record(db: Session, job: str, started, code: int, duration_ms: int, message:
 
 
 def notify_support(db: Session, row: JobRun, settings=None) -> bool:
-    """Email every active support account about a failed run. True when at least one email went."""
-    from app.platform.services import branding as branding_service, mail
+    """Email the configured SUPPORT_EMAIL address about a failed run. True when sent."""
+    from app.platform.services import branding as branding_service, mail, support_links
 
     mail_key = getattr(settings, "encryption_key", "") or ""
-
-    operators = db.query(SupportOperator).filter(SupportOperator.is_active.is_(True)).order_by(SupportOperator.id).all()
-    if not operators or not mail_key or not mail.load(db).ready:
-        log.error("job %s failed and no support email could be sent (no support account or email not set up)", row.job)
+    recipient = support_links.clean_support_email(getattr(settings, "support_email", ""))
+    if not recipient or not mail_key or not mail.load(db).ready:
+        log.error("job %s failed and no support email could be sent (SUPPORT_EMAIL unset or email not set up)", row.job)
         return False
     values = {"job": row.job, "when": row.started_at.strftime("%d %b %Y %H:%M UTC"), "exit_code": str(row.exit_code),
               "summary": row.message}
-    sent = False
     branding = branding_service.load(db, settings)
-    for op in operators:
-        outcome = mail.send(db, mail_key, TEMPLATE_KEY, op.email, values, branding, "job monitor")
-        sent = sent or outcome.ok
-    return sent
+    outcome = mail.send(db, mail_key, TEMPLATE_KEY, recipient, values, branding, "job monitor")
+    return outcome.ok
 
 
 def latest(db: Session, limit: int = 50) -> list[JobRun]:

@@ -3,7 +3,7 @@
 {% block title %}Help and guidance &middot; {{ branding.product_name }}{% endblock %}
 {% block content %}
 {%- set icon_for = {"getting-started": "i-home", "categories": "i-register", "ownership": "i-people", "lifecycle": "i-clock",
-                    "suppliers": "i-file", "requests": "i-inbox", "connectors": "i-orgs", "iso27001": "i-crystal",
+                    "suppliers": "i-file", "connectors": "i-orgs", "iso27001": "i-crystal",
                     "signing-in": "i-key", "email": "i-report", "portal": "i-bag", "setting-up": "i-settings",
                     "using": "i-search"} %}
 {# 2.48.0: the index in parts. Setting up is for admins; Using the register for everyone but Staff; the connector
@@ -17,7 +17,7 @@ canonical_example: {{ card(href, title, summary, "i-home") }}
 <li>
   <a href="{{ href }}">
     <span class="help-cards__icon" aria-hidden="true"><svg class="i"><use href="/static/icons/sprite.svg#{{ icon }}"></use></svg></span>
-    <div><h2>{{ title }}</h2><p>{{ summary }}</p></div>
+    <div><h3>{{ title }}</h3><p>{{ summary }}</p></div>
   </a>
 </li>
 {%- endmacro %}
@@ -71,5 +71,42 @@ canonical_example: {{ card(href, title, summary, "i-home") }}
       {% endif %}
     </ul>
   </section>
+
+  {% if support %}
+  <section class="help-part" aria-labelledby="part-support">
+    <h2 id="part-support">Support and feedback</h2>
+    <p class="help-part__intro">Report a bug, suggest a feature, or contact support outside the register.</p>
+    <ul class="help-cards">
+      <li>
+        <a href="{{ support.report_problem_url }}" target="_blank" rel="noopener noreferrer">
+          <span class="help-cards__icon" aria-hidden="true"><svg class="i"><use href="/static/icons/sprite.svg#i-inbox"></use></svg></span>
+          <div><h3>Report a problem<span class="visually-hidden"> (opens in a new tab)</span></h3><p>Open a bug report on GitHub Issues with steps to reproduce.</p></div>
+        </a>
+      </li>
+      <li>
+        <a href="{{ support.feature_request_url }}" target="_blank" rel="noopener noreferrer">
+          <span class="help-cards__icon" aria-hidden="true"><svg class="i"><use href="/static/icons/sprite.svg#i-orgs"></use></svg></span>
+          <div><h3>Request a feature<span class="visually-hidden"> (opens in a new tab)</span></h3><p>Propose an improvement or new capability on GitHub Issues.</p></div>
+        </a>
+      </li>
+      {% if support.private_support_url %}
+      <li>
+        <a href="{{ support.private_support_url }}" target="_blank" rel="noopener noreferrer">
+          <span class="help-cards__icon" aria-hidden="true"><svg class="i"><use href="/static/icons/sprite.svg#i-help"></use></svg></span>
+          <div><h3>Contact support privately<span class="visually-hidden"> (opens in a new tab)</span></h3><p>Open a private support ticket through your organisation's support channel.</p></div>
+        </a>
+      </li>
+      {% endif %}
+      {% if support.private_support_email %}
+      <li>
+        <a href="mailto:{{ support.private_support_email }}">
+          <span class="help-cards__icon" aria-hidden="true"><svg class="i"><use href="/static/icons/sprite.svg#i-report"></use></svg></span>
+          <div><h3>Email support</h3><p>Send a private email to {{ support.private_support_email }}.</p></div>
+        </a>
+      </li>
+      {% endif %}
+    </ul>
+  </section>
+  {% endif %}
 </div>
 {% endblock %}

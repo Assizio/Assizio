@@ -129,8 +129,6 @@ _ENTRA = "entra_client_factory"
 _IMPORTS: dict[str, _Import] = {
     "import.entra": _Import("people-import", "app.register.services.teams", "import_from_entra", _ENTRA, lambda app: {}),
     "import.licences": _Import("licence-import", "app.m365.services.licences", "import_licences", _ENTRA, lambda app: {}),
-    "lookup.warranty": _Import("warranty-lookup", "app.register.services.warranty", "run_lookups", "warranty_client_factory",
-                               lambda app: {}),
 }
 
 
@@ -287,3 +285,22 @@ def run_service_desk_send(app, job: Job) -> Outcome:
     if done.error:
         raise MailStopped(done.error)
     return Outcome(not done.failed, f"{done.sent} email(s) sent, {done.failed} failed")
+
+
+@handler("csv_import")
+def run_csv_import(app, job: Job) -> Outcome:
+    """Execute a queued background CSV asset import from its PostgreSQL-stored gzip payload (Wave 12)."""
+    from app.register.services import csv_import_service
+
+    import_job_id = int((job.payload or {}).get("import_job_id") or 0)
+    if import_job_id <= 0:
+        return Outcome(False, "Import job reference is missing.")
+    session = app.state.session_factory()
+    try:
+        ok, message, _stats = csv_import_service.execute_import_job(session, app.state.settings, import_job_id)
+        return Outcome(ok, message)
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()

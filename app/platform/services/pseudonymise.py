@@ -38,7 +38,7 @@ MAX_EXPORT_ROWS = 20000  # per kind; an export that reaches it says so on its Ab
 SECRET_COLUMNS = frozenset({
     "password_hash", "mfa_secret", "token_sha256", "code_hash", "code_sha256", "access_sha256", "refresh_sha256",
     "old_refresh_sha256", "preview_sha256", "arguments_sha256", "result_key_hash", "secrets_encrypted",
-    "collector_secrets", "stamp",
+    "collector_secrets", "stamp", "payload_gzip",
 })
 
 

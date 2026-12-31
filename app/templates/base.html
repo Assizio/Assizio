@@ -71,7 +71,7 @@ canonical_example: {{ account_menu(wide=true) }}
     <p class="menu__who"><b>{{ user.display_name }}</b><span>{{ ROLE_LABELS[user.role] }}</span></p>
     <a href="/account"{% if nav == "account" %} aria-current="page"{% endif %}>Account</a>
     <a href="/help">Help and guidance</a>
-    {% if problem_reports_enabled %}<a href="/report?from={{ request.url.path | urlencode }}">Report a problem</a>{% endif %}
+    <a href="/help#part-support">Support and feedback</a>
     <hr>
     <div class="menu__pref theme-switch" role="group" aria-labelledby="pref-theme" hidden>
       <span class="menu__label" id="pref-theme">Theme</span>
@@ -322,7 +322,6 @@ canonical_example: {{ account_menu(wide=true) }}
     <span data-sheet-kind="people">Person</span>
     <span data-sheet-kind="contracts">Contract</span>
     <span data-sheet-kind="suppliers">Supplier</span>
-    <span data-sheet-kind="requests">Software request</span>
     <span data-sheet-msg="loading">Loading the record.</span>
     <span data-sheet-msg="refused">This record is not part of your access.</span>
     <span data-sheet-msg="missing">This record no longer exists, or the link is out of date.</span>

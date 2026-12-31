@@ -9,5 +9,6 @@ tests/test_domain_layout.py fails when one is missing.
 ROUTER_MODULES = [
     "dashboard",
     "dashboard_pages",  # /dashboard/edit and /admin/dashboard: arranging Home (2.48.0)
+    "first_discovery",  # /reports/first-discovery: First-Discovery Report & pilot diff (Wave 21, #587)
     "exports",  # CSV exports and ISO 27001 5.9 register
 ]

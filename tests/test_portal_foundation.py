@@ -29,7 +29,13 @@ from app.platform.services import portal, sso
 STAFF_ROUTES = {
     ("GET", "/"),                                   # redirects staff to /my-assets
     ("POST", "/list-views"),  # only the person’s own portal, notifications and search
+    ("GET", "/list-views/manage"),
+    ("POST", "/list-views/{view_id}/update"),
+    ("POST", "/list-views/{view_id}/default"),
+    ("POST", "/list-views/{view_id}/delete"),
+    ("POST", "/list-views/column-preference/reset"),
     ("GET", "/my-assets"), ("POST", "/my-assets/confirm-all"),
+    ("POST", "/my-assets/nhi-ownership/{suggestion_id}"),  # 4.9.0 (#966): confirm/decline own NHI ownership request
     # #95: a label's short link; Staff may confirm their own device there (services/confirmations decides)
     ("GET", "/a/{tag}"), ("POST", "/a/{tag}/confirm"),
     # #268: everyone's own notification centre (services/notifications re-checks what Staff may see)
@@ -46,10 +52,6 @@ STAFF_ROUTES = {
     ("GET", "/help"), ("GET", "/help/{slug}"),      # only help.STAFF_PAGES for staff
     ("GET", "/help/connectors/{kind}"),           # 2.48.0: answers 403 to staff, like the help pages not theirs
     ("GET", "/whats-new"), ("GET", "/roadmap"),      # 2.35.0: for everyone signed in
-    # 2.36.0: everyone signed in reports problems and asks for features; My reports lists only the person's own
-    # (problem_reports.mine) and the feature request page shows every request by design.
-    ("GET", "/report"), ("POST", "/report"), ("GET", "/my-reports"), ("GET", "/feature-requests"),
-    ("POST", "/feature-requests/{report_id}/support"),
     # 2.37.0: search finds only the person's own items for staff (search_scope.own_items_clause).
     ("GET", "/search"), ("GET", "/search/all"),
 }
@@ -125,6 +127,8 @@ def test_only_the_listed_routes_are_open_to_staff(app):
     expected = set(STAFF_ROUTES)
     if not extensions.load().has("ee.intelligence"):
         expected = {(m, p) for m, p in expected if not p.startswith("/account/assistants")}
+    if not extensions.load().has("ee.identity"):
+        expected = {(m, p) for m, p in expected if p != "/my-assets/nhi-ownership/{suggestion_id}"}
     reachable = _staff_reachable(app)
     assert reachable == expected, (
         f"open to staff but not listed: {sorted(reachable - expected)}; "

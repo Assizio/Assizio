@@ -35,9 +35,9 @@ from app.platform.services import audit_chain, demo_data, demo_org, entitlements
 INTELLIGENCE_TABLES = (
     "business_services", "entity_links", "observed_connections", "relationship_feeds", "relationship_runs",
     "relationship_facts", "relationship_resets", "relationship_identities", "tags", "tag_rules", "asset_tags",
-    "access_limits", "custom_roles", "service_accounts", "coverage_alerts", "coverage_alert_people",
-    "coverage_alert_teams", "coverage_alert_exclusions", "coverage_gaps", "coverage_policies",
-    "coverage_policy_versions", "coverage_policy_exceptions", "alert_lists", "alert_list_people",
+    "access_limits", "custom_roles", "service_accounts", "coverage_policies",
+    "coverage_policy_versions", "coverage_policy_exceptions", "coverage_policy_notifications",
+    "coverage_policy_alerted_assets", "field_source_priorities", "asset_reliability_cache", "alert_lists", "alert_list_people",
     "alert_sends", "asset_daily_facts", "licence_daily_facts", "reports", "device_security", "device_security_history",
     "device_software_posture", "device_software_posture_history", "collectors", "freshservice_references",
 )

@@ -45,7 +45,6 @@ KINDS: dict[str, KindInfo] = {
     "owner_confirmation": KindInfo("Owner confirmations due", "email", staff=True),
     "leaver": KindInfo("Leavers still holding assets", "email"),
     "connector_failure": KindInfo("Connector failures", "app", admins_only=True),
-    "problem_reply": KindInfo("Replies to problem reports", "app", staff=True),
     "whats_new": KindInfo("What's new", "app"),
     "checkout": KindInfo("Check-outs", "app", staff=True),
     "suggestions": KindInfo("Weekly suggestions", "app"),  # #97
@@ -76,7 +75,6 @@ STANDALONE = {
     ("checkout", "in_transit"): ("An asset is on its way to you. Confirm receipt when it arrives.",
                                  "/my-assets", "My items"),
     ("connector_failure", "failed"): ("A connector sync or Microsoft 365 import failed.", "/integrations", "Connectors"),
-    ("problem_reply", "replied"): ("Your problem report has a reply.", "/my-reports", "Your reports"),
     ("whats_new", "released"): ("A new version is available. See what is new.", "/whats-new", "What's new"),
     ("suggestions", "weekly"): ("Your weekly suggestions are ready.", "/suggestions", "Suggestions"),
     ("token_expiry", "expiring"): ("An API token expires within 14 days. Rotate it or replace it.", "/admin/tokens",
@@ -94,13 +92,10 @@ def sentence(event: str, actor: str, record: str) -> str:
     return " ".join(p for p in parts if p).rstrip(":") + "."
 
 
-def offered_kinds(*, problem_reports: bool = True) -> list[str]:
+def offered_kinds() -> list[str]:
     """The kinds this register can send, in the order shown."""
     alerts = entitlements.active_can_read(entitlements.INTELLIGENCE)
-    return [
-        kind for kind in KINDS
-        if (alerts or kind not in ALERT_KINDS) and (problem_reports or kind != "problem_reply")
-    ]
+    return [kind for kind in KINDS if alerts or kind not in ALERT_KINDS]
 
 
 def defaults(db: Session) -> dict[str, str]:
@@ -324,8 +319,8 @@ def send_emails(db: Session, notification_ids: Iterable[int], mailer=None, now: 
 
 
 def _shown(db: Session, user: User, row: Notification, cache: dict | None = None) -> bool:
-    # #394: the kind is re-checked for every row, standalone ones too, so a demoted Admin stops seeing admin-only kinds.
-    if row.kind in KINDS and not may_receive(db, user, row.kind):
+    # #394: unknown/retired kinds are skipped and known kinds are re-checked so a demoted Admin stops seeing admin-only kinds.
+    if row.kind not in KINDS or not may_receive(db, user, row.kind):
         return False
     where = records.kind_of(row)
     if where is None:

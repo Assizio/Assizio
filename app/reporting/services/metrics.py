@@ -312,9 +312,10 @@ INTENTIONAL_DIFFERENCES: tuple[Difference, ...] = (
                "have already passed in view so nothing overdue drops out of a reminder."),
     Difference("renewals_due", "Home's renewals table and the renewal calendar",
                "The count starts at today; the table and calendar use renewal_window_clause, overdue included."),
-    Difference("coverage gap grid and /assets?seen_by=A&not_seen_by=B", "coverage gap alerts",
-               "The grid and the list count assets in every lifecycle stage; alerts are sent only for active assets, "
-               "leave out assets excused for the missing tool, and date each gap from its first sighting."),
+    Difference("coverage gap grid and /assets?seen_by=A&not_seen_by=B", "coverage policy notifications",
+               "The grid and the list count assets in every lifecycle stage; policy notifications alert only on active "
+               "Review Now assets, respect dated policy exceptions and grace periods, and withhold conclusions when "
+               "connector evidence is stale or incomplete."),
     Difference("coverage gap grid (inventory sightings)", "agent coverage report and the Devices missing Defender "
                "count (device activity)",
                "Sightings judge each tool against its own period from its records' sync time; device activity looks "

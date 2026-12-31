@@ -24,7 +24,7 @@ from urllib.parse import urlencode
 from sqlalchemy import ColumnClause, ColumnElement, Text, and_, case, func, literal, literal_column, or_, select
 from sqlalchemy.orm import Session
 
-from app.models import Asset, Contract, LicenceProduct, Location, SoftwareRequest, Supplier, Team, User
+from app.models import Asset, Contract, LicenceProduct, Location, Supplier, Team, User
 from app.register.services import custom_fields, search_scope
 from app.register.services.search_scope import SearchScope
 
@@ -36,7 +36,6 @@ KIND_LABELS = {
     "team": "Teams",
     "contract": "Contracts",
     "supplier": "Suppliers",
-    "request": "Software requests",
     "location": "Locations",
     "licence": "Microsoft 365 licences",
 }
@@ -52,13 +51,13 @@ PAGE_SIZE = 50
 CUSTOM_TEXT_TYPES = ("text", "long_text", "url", "date", "yes_no_unknown", "choice", "number")
 
 MODELS: dict[str, type[Any]] = {"asset": Asset, "person": User, "team": Team, "contract": Contract, "supplier": Supplier,
-          "request": SoftwareRequest, "location": Location, "licence": LicenceProduct}
+          "location": Location, "licence": LicenceProduct}
 TABLES = {"asset": "assets", "person": "users", "team": "teams", "contract": "contracts", "supplier": "suppliers",
-          "request": "software_requests", "location": "locations", "licence": "licence_products"}
+          "location": "locations", "licence": "licence_products"}
 _JSON_LISTS = {"tags", "mac_addresses", "ip_addresses", "certifications"}
 _FULL_FIELDS = {"asset": search_scope.ASSET_FIELDS, "person": search_scope.PERSON_FIELDS,
                 "team": search_scope.TEAM_FIELDS, "contract": search_scope.CONTRACT_FIELDS,
-                "supplier": search_scope.SUPPLIER_FIELDS, "request": search_scope.REQUEST_FIELDS,
+                "supplier": search_scope.SUPPLIER_FIELDS,
                 "location": search_scope.LOCATION_FIELDS, "licence": search_scope.LICENCE_FIELDS}
 
 
@@ -150,8 +149,6 @@ def _columns(kind: str):
         return Contract.name, (Contract.reference,)
     if kind == "supplier":
         return Supplier.name, (Supplier.country,)
-    if kind == "request":
-        return SoftwareRequest.application_name, (SoftwareRequest.fs_ticket,)
     if kind == "licence":
         return func.coalesce(func.nullif(LicenceProduct.product_name, ""), LicenceProduct.sku_part_number), \
             (LicenceProduct.sku_part_number,)
@@ -205,9 +202,6 @@ def _search_kind(db: Session, scope: SearchScope, kind: str, text: str, wds: lis
             query = query.filter(listing_guard.tenant(db, scope, LicenceProduct.tenant_id))
     if kind in ("person", "contract"):
         query = query.filter(scope.company_clause(model.company_id))
-    if kind == "request":
-        linked = SoftwareRequest.asset_id.in_(select(Asset.id).where(scope.asset_clause()))
-        query = query.filter(linked if scope.tag_limit is not None else or_(SoftwareRequest.asset_id.is_(None), linked))
     query = query.add_columns(func.count().over())
     rows = (query.order_by(case((and_(*as_typed), 0), else_=1),
                            func.word_similarity(literal(text, type_=Text), visible).desc(),

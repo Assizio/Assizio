@@ -21,7 +21,7 @@
 {% call callout() %}Microsoft accepting an email means it will try to deliver it, so check that it arrived.{% endcall %}
 
 <h2>Changing the wording</h2>
-<p>Each email the register sends has built-in wording. Under Change the wording of the emails you can change the subject and text of each one and go back to the built-in wording at any time. Words in double braces, such as {{ "{{ organisation }}" }}, are filled in when the email is sent; each email lists the ones it can use and anything else is refused. The email goes out as plain text with a copy in your organisation's colour and name from Settings, <a href="/admin/branding">Branding</a>.{% if entitled("intelligence") %} The register also sends coverage gap alerts when an admin switches them on under Settings, Alerts, <a href="/admin/coverage-alerts">Coverage gap alerts</a>; their wording is on the same wording page.{% endif %}</p>
+<p>Each email the register sends has built-in wording. Under Change the wording of the emails you can change the subject and text of each one and go back to the built-in wording at any time. Words in double braces, such as {{ "{{ organisation }}" }}, are filled in when the email is sent; each email lists the ones it can use and anything else is refused. The email goes out as plain text with a copy in your organisation's colour and name from Settings, <a href="/admin/branding">Branding</a>.{% if entitled("intelligence") %} The register also sends coverage policy notifications when switched on under Governance, <a href="/reports/coverage-policies">Coverage policies</a>; their wording is on the same wording page.{% endif %}</p>
 
 {% if entitled("intelligence") %}
 <h2>Email alerts</h2>

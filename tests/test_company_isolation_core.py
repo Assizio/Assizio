@@ -21,7 +21,7 @@ from app.models import (
     ServiceAccount, ServiceRequest, StockTake, StockTakeItem, Team, TeamMember, User, issue_token,
 )
 from app.platform.services import audit, companies, site
-from app.register.services import filter_values, labels, search, stocktake
+from app.register.services import filter_values, search
 from app.register.services.search_scope import LEVEL_OWN, LEVEL_REGISTER, SearchScope, scope_for
 from tests import paid_rows
 
@@ -97,45 +97,6 @@ def _post(client, path, **data):
 def _flash(client, path="/assets"):
     """The message waiting for the person, as the next page shows it."""
     return html.unescape(client.get(path).text)
-
-
-@pytest.fixture()
-def printed(monkeypatch):
-    """What each PDF would hold, without drawing it."""
-    seen = []
-    monkeypatch.setattr(labels, "pdf", lambda items, preset, start=1: seen.append(
-        (items, labels.sheet_html(items, preset, start))) or b"%PDF-1.4")
-    return seen
-
-
-# ------------------------------------------------------------------ 3.1 S-H1: labels for a location
-
-@pytest.mark.parametrize("role", ROLES)
-def test_location_labels_print_only_the_viewers_company(world, printed, role):
-    client = world.client(world.people[role])
-    for choice in (f"location={world.office.id}", "query=" + "location%3D" + str(world.office.id), "query=q%3Da"):
-        page = client.get(f"/labels?{choice}").text
-        assert "1 label<" in page, choice
-        assert client.get(f"/labels/preview.pdf?{choice}").status_code == 200
-        assert [i.tag for i in printed[-1][0]] == [world.own.asset_tag], choice
-    assert _post(client, "/labels.pdf", location=str(world.office.id)).status_code == 200
-    assert [i.tag for i in printed[-1][0]] == [world.own.asset_tag]
-
-
-def test_the_other_company_prints_its_own_location_labels(world, printed):
-    client = world.client(world.theirs["viewer"])
-    assert client.get(f"/labels/preview.pdf?location={world.office.id}").status_code == 200
-    assert [i.tag for i in printed[-1][0]] == [world.asset.asset_tag]
-
-
-def test_a_location_offers_labels_only_for_the_viewers_own_assets(db, world):
-    """The link itself said that another company holds something there."""
-    theirs = _add(db, Location(name="Zzbplace"))
-    world.asset.location_id = theirs.id
-    db.commit()
-    ours = world.client(world.people["viewer"]).get("/locations").text
-    assert f"/labels?location={world.office.id}" in ours and f"/labels?location={theirs.id}" not in ours
-    assert f"/labels?location={theirs.id}" in world.client(world.theirs["viewer"]).get("/locations").text
 
 
 # ------------------------------------------------------------------ 3.2 S-H2: no company, no records
@@ -497,40 +458,27 @@ def test_a_disposal_batch_never_says_a_tag_is_another_companys(db, world, role):
     assert f"{world.own.asset_tag} is in the batch" in _flash(client, batch)
 
 
-# ------------------------------------------------------------------ 3.7 S-M3: stock-takes
+# ------------------------------------------------------------------ 3.7 S-M3: historical counts (read-only stock-take archive)
 
-def _start(client, location) -> int:
-    response = _post(client, "/stock-takes/new", location_id=str(location.id))
-    return int(response.headers["location"].rsplit("/", 1)[1])
+def _historical_take(db, company_id, location, started_by: str) -> StockTake:
+    take = _add(db, StockTake(
+        company_id=company_id, location_id=location.id, location_name=location.name,
+        status="finished", started_by=started_by, finished_by=started_by,
+    ))
+    audit.record(db, started_by, "create", "stock_take", take.id, f"Historical count at {location.name}")
+    db.commit()
+    return take
 
 
-@pytest.mark.parametrize("scanned", [False, True])
 @pytest.mark.parametrize("role", ROLES)
-def test_stock_takes_of_another_company_do_not_exist(db, world, role, scanned):
+def test_historical_counts_of_another_company_do_not_exist(db, world, role):
     theirs, client = world.client(world.theirs["editor"]), world.client(world.people[role])
-    foreign = _start(theirs, world.office)
-    if scanned:
-        _post(theirs, f"/stock-takes/{foreign}/seen", code=world.asset.asset_tag)
-    page = client.get("/stock-takes").text
-    assert "zzbeditor" not in page and f"/stock-takes/{foreign}" not in page
-    assert ">0 matches<" in client.get("/stock-takes?q=zzbeditor").text
-    for path in ("", "/results", "/results.csv"):
-        assert client.get(f"/stock-takes/{foreign}{path}").status_code == 404, path
-    for action in ("seen", "pause", "resume", "finish", "move", "missing"):
-        response = _post(client, f"/stock-takes/{foreign}/{action}", code=world.own.asset_tag, confirm="1",
-                         ids=str(world.own.id))
-        assert response.status_code == (403 if role == "viewer" else 404), action
-    if role != "viewer":
-        said = [client.post(f"/stock-takes/{n}/seen", headers={"accept": "application/json"},
-                            data={"csrf_token": client.csrf, "code": world.own.asset_tag}) for n in (foreign, 999_999)]
-        assert (said[0].status_code, said[0].json()) == (said[1].status_code, said[1].json())
-    db.expire_all()
-    assert db.get(StockTake, foreign).status == "open"
-    assert db.query(StockTakeItem).count() == int(scanned)
-    assert f"/stock-takes/{foreign}" in theirs.get("/stock-takes").text
-    assert _post(theirs, f"/stock-takes/{foreign}/finish", confirm="1").status_code == 303
-    assert client.get(f"/stock-takes/{foreign}/results").status_code == 404
-    assert theirs.get(f"/stock-takes/{foreign}/results").status_code == 200
+    foreign = _historical_take(db, world.b.id, world.office, world.theirs["editor"].email)
+    page = client.get("/reports/historical-counts").text
+    assert "zzbeditor" not in page and f"/reports/historical-counts/{foreign.id}" not in page
+    assert client.get(f"/reports/historical-counts/{foreign.id}").status_code == 404
+    assert f"/reports/historical-counts/{foreign.id}" in theirs.get("/reports/historical-counts").text
+    assert theirs.get(f"/reports/historical-counts/{foreign.id}").status_code == 200
 
 
 def test_the_database_keeps_a_company_that_has_stock_takes(db, world):
@@ -548,26 +496,26 @@ def test_the_database_keeps_a_company_that_has_stock_takes(db, world):
 def test_the_activity_log_keeps_stock_takes_to_their_company(db, world):
     from app.platform.services import audit_scope
 
-    foreign, own = (_start(world.client(p["editor"]), world.office) for p in (world.theirs, world.people))
+    foreign = _historical_take(db, world.b.id, world.office, world.theirs["editor"].email).id
+    own = _historical_take(db, world.a.id, world.office, world.people["editor"].email).id
     clause = audit_scope.clause(db, world.people["admin"])
     seen = {e.entity_id for e in db.query(AuditEvent).filter(clause, AuditEvent.entity_type == "stock_take")}
     assert seen == {own} and foreign != own
 
 
-def test_a_stock_take_with_no_company_shows_only_in_a_single_company_register(db, world):
-    take = _add(db, StockTake(location_name="Old place", started_by="gone@example.test"))
+def test_a_historical_count_with_no_company_shows_only_in_a_single_company_register(db, world):
+    take = _add(db, StockTake(location_name="Old place", started_by="gone@example.test", status="finished"))
     for people in (world.people, world.theirs):
         for role in ROLES:
             client = world.client(people[role])
-            assert "Old place" not in client.get("/stock-takes").text
-            assert client.get(f"/stock-takes/{take.id}").status_code == 404
-        assert not stocktake.in_reach(db, people["admin"], take)
+            assert "Old place" not in client.get("/reports/historical-counts").text
+            assert client.get(f"/reports/historical-counts/{take.id}").status_code == 404
 
 
-def test_a_stock_take_with_no_company_stays_in_a_single_company_register(db, admin_client):
-    take = _add(db, StockTake(location_name="Old place", started_by="gone@example.test"))
-    assert "Old place" in admin_client.get("/stock-takes").text
-    assert admin_client.get(f"/stock-takes/{take.id}").status_code == 200
+def test_a_historical_count_with_no_company_stays_in_a_single_company_register(db, admin_client):
+    take = _add(db, StockTake(location_name="Old place", started_by="gone@example.test", status="finished"))
+    assert "Old place" in admin_client.get("/reports/historical-counts").text
+    assert admin_client.get(f"/reports/historical-counts/{take.id}").status_code == 200
 
 
 # ------------------------------------------------------------------ 3.8 S-M4: the Host header
@@ -575,22 +523,6 @@ def test_a_stock_take_with_no_company_stays_in_a_single_company_register(db, adm
 @pytest.fixture()
 def forged(world):
     return world.client(world.people["editor"], base_url=f"http://{FORGED}")
-
-
-def test_labels_never_take_the_address_from_the_request(db, world, forged, printed):
-    choice = f"asset={world.own.id}"
-    assert "without a QR code" in forged.get(f"/labels?{choice}").text
-    assert forged.get(f"/labels/preview.pdf?{choice}").status_code == 200
-    items, sheet = printed[-1]
-    assert [i.url for i in items] == [""] and "<svg" not in sheet and FORGED not in sheet
-    assert world.own.asset_tag in sheet
-
-    assert site.save_register_address(db, ADDRESS, True, "tests") == []
-    db.commit()
-    assert "without a QR code" not in forged.get(f"/labels?{choice}").text
-    forged.get(f"/labels/preview.pdf?{choice}")
-    items, sheet = printed[-1]
-    assert [i.url for i in items] == [f"{ADDRESS}/a/{world.own.asset_tag}"] and "<svg" in sheet
 
 
 def _send(client, db, asset):
@@ -637,44 +569,15 @@ def test_an_address_stored_from_an_old_request_is_not_mailed(db, world, monkeypa
     assert world.own.asset_tag in out[0].text
 
 
-def test_a_scanned_link_is_read_only_against_the_saved_address(db, world, forged):
-    take = _start(forged, world.office)
-
-    def scan(address):
-        return forged.post(f"/stock-takes/{take}/seen", headers={"accept": "application/json"},
-                           data={"csrf_token": forged.csrf, "code": f"{address}/a/{world.own.asset_tag}"})
-
-    refused = scan(f"http://{FORGED}")
-    assert refused.status_code == 422 and "address is not set" in refused.json()["message"]
-    assert not db.query(StockTakeItem).count()
-    assert site.save_register_address(db, ADDRESS, True, "tests") == []
-    db.commit()
-    assert scan(f"http://{FORGED}").status_code == 422
-    assert scan(ADDRESS).json()["tag"] == world.own.asset_tag
-
-
-def test_a_typed_tag_needs_no_address(db, world, forged):
-    take = _start(forged, world.office)
-    _post(forged, f"/stock-takes/{take}/seen", code=world.own.asset_tag)
-    assert db.query(StockTakeItem).one().how == "typed"
-
-
 # ------------------------------------------------------------------ one journey through both companies
 
-def test_a_working_day_in_each_company(db, world, printed):
-    """Print, count, dispose and discuss in one company, then look for any of it from the other."""
+def test_a_working_day_in_each_company(db, world):
+    """View historical counts, dispose and discuss in one company, then look for any of it from the other."""
     ours, theirs = world.client(world.people["editor"]), world.client(world.theirs["admin"])
-    ours.get(f"/labels/preview.pdf?location={world.office.id}")
-    assert [i.tag for i in printed[-1][0]] == [world.own.asset_tag]
-    take = _start(ours, world.office)
-    _post(ours, f"/stock-takes/{take}/seen", code=world.own.asset_tag)
-    _post(ours, f"/stock-takes/{take}/finish", confirm="1")
-    assert world.own.asset_tag in ours.get(f"/stock-takes/{take}/results").text
+    take = _historical_take(db, world.a.id, world.office, world.people["editor"].email)
     _post(ours, f"/records/team/{world.shared.id}/comments", body="Alphacomment")
-    log = db.query(AuditEvent).filter(AuditEvent.entity_type == "stock_take", AuditEvent.entity_id == take)
-    assert [e.action for e in log.order_by(AuditEvent.id)] == ["create", "update"]
-    for path in ("/stock-takes", f"/stock-takes/{take}/results", f"/teams/{world.shared.id}", "/disposals", "/assets",
-                 "/notifications", f"/labels?location={world.office.id}"):
+    for path in ("/reports/historical-counts", f"/reports/historical-counts/{take.id}",
+                 f"/teams/{world.shared.id}", "/disposals", "/assets", "/notifications"):
         assert not re.search("alpha", theirs.get(path).text.replace("Alpha team", ""), re.I), path
 
 

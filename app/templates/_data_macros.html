@@ -164,6 +164,75 @@ canonical_example: {{ field_provenance(field_provenance_map, "hostname") }}
 {%- endmacro %}
 
 {# @component
+when_to_use: Display per-field multi-source evidence, active priority rule, and explicit manual-override release control in an Asset Details rail.
+not_for: Non-connector fields or pages outside Asset Detail.
+canonical_example: {{ field_evidence_disclosure(field_provenance_map, field_evidence_map, "os_name", asset, can("assets", "edit"), csrf_token) }}
+#}{% macro field_evidence_disclosure(provenance, evidence_map, key, asset, can_edit, csrf_token, label_prefix=None) -%}
+  {%- set p = provenance.get(key) if provenance else none -%}
+  {%- set ev = evidence_map.get(key) if evidence_map else none -%}
+  {%- if not label_prefix -%}
+    {{ field_provenance(provenance, key) }}
+  {%- endif -%}
+  {%- if ev and (ev.observations or ev.is_manual_locked or ev.is_untracked_protected or ev.custom_rule_configured) -%}
+  <details class="field-ev" data-field-evidence="{{ key }}">
+    <summary class="field-ev__summary">
+      {%- if label_prefix %}{{ label_prefix }}: {% endif -%}
+      {%- if ev.conflicting -%}
+        <span class="badge bad">Conflict</span> {{ ev.observations | length }} sources
+      {%- elif ev.is_manual_locked -%}
+        Manual override{% if ev.observations %} &middot; {{ ev.observations | length }} source{{ 's' if (ev.observations | length) != 1 }}{% endif %}
+      {%- elif ev.observations -%}
+        Source evidence ({{ ev.observations | length }})
+      {%- else -%}
+        Priority rule
+      {%- endif -%}
+    </summary>
+    <div class="field-ev__body">
+      {%- if ev.is_manual_locked -%}
+      <p class="field-ev__note"><strong>Pinned by manual edit.</strong> Connected tools will not overwrite this field until the override is released.</p>
+      {%- elif ev.is_untracked_protected -%}
+      <p class="field-ev__note"><strong>Protected untracked value.</strong> Preserved until matched or edited.</p>
+      {%- endif -%}
+      <p class="field-ev__rule">
+        <strong>Active priority ({{ "custom" if ev.custom_rule_configured else "default" }}):</strong>
+        Manual edit{% for lbl in ev.active_rule_labels[:4] %} &rarr; {{ lbl }}{% endfor %}{% if (ev.active_rule_labels | length) > 4 %} +{{ (ev.active_rule_labels | length) - 4 }} more{% endif %}
+      </p>
+      {%- if ev.observations -%}
+      <ul class="field-ev__list">
+        {%- for obs in ev.observations -%}
+        <li>
+          <strong>{{ obs.source_label }}:</strong> {{ obs.display_value }}
+          {%- if obs.chosen %} <span class="badge ok">Chosen</span>{% endif -%}
+          {%- if obs.observed_at %}<span class="quiet"> &middot; {{ obs.observed_at.strftime("%d %b %Y, %H:%M UTC") }}</span>{% endif -%}
+        </li>
+        {%- endfor -%}
+      </ul>
+      {%- endif -%}
+      {%- if ev.is_manual_locked and can_edit and not asset.merged_into_asset_id -%}
+      <form method="post" action="/assets/{{ asset.id }}/release-override" class="field-ev__release" data-confirm="Release the manual override on {{ ev.label }}? Connected tools will be allowed to update this field on the next sync.">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="field" value="{{ key }}">
+        <button type="submit" class="btn secondary small">Release manual override</button>
+      </form>
+      {%- endif -%}
+    </div>
+  </details>
+  {%- elif p and p.pinned and can_edit and not asset.merged_into_asset_id -%}
+  <details class="field-ev" data-field-evidence="{{ key }}">
+    <summary class="field-ev__summary">{% if label_prefix %}{{ label_prefix }}: {% endif %}Manual override</summary>
+    <div class="field-ev__body">
+      <p class="field-ev__note"><strong>Pinned by manual edit.</strong> Connected tools will not overwrite this field until the override is released.</p>
+      <form method="post" action="/assets/{{ asset.id }}/release-override" class="field-ev__release" data-confirm="Release the manual override on this field? Connected tools will be allowed to update it on the next sync.">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="field" value="{{ key }}">
+        <button type="submit" class="btn secondary small">Release manual override</button>
+      </form>
+    </div>
+  </details>
+  {%- endif -%}
+{%- endmacro %}
+
+{# @component
 when_to_use: Render a compact server-drawn 1-hop static SVG context map card on a record Overview page with an accessible neighbour list.
 not_for: Full multi-hop interactive exploration (use Explorer) or pages without graph relationships.
 canonical_example: {{ mini_graph_card(mini_graph) }}

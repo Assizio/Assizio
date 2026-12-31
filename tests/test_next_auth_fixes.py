@@ -118,26 +118,6 @@ def test_unlinking_from_a_microsoft_session_explains_the_sign_out(app, db):
     assert "Your Microsoft account is disconnected." in page.text and "authenticator" in page.text
 
 
-# ------------------------------------------------------------------ #382 support sign-in hands the connection back
-def test_support_sign_in_ends_the_read_transaction_before_hashing(app, db):
-    from dataclasses import replace
-    from app.platform.services import support_access as sa
-    from tests.test_support_access import PASSWORD as SUPPORT_PASSWORD, _code, _operator
-
-    app.state.settings = replace(app.state.settings, support_access=True)
-    op, secret = _operator(db, app)
-    seen = []
-    real = security.verify_password
-
-    def spy(password, hashed):
-        seen.append(db.in_transaction())
-        return real(password, hashed)
-
-    with patch.object(security, "verify_password", spy):
-        got = sa.authenticate(db, app.state.settings, op.email, SUPPORT_PASSWORD, _code(secret))
-    assert got is not None and seen == [False]
-
-
 # ------------------------------------------------------------------ #383 invitations
 def _invite(db, **kw):
     user = User(email="new@example.test", display_name="New", role="viewer", is_active=True, **kw)

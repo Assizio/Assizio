@@ -37,7 +37,7 @@ NEW_PAGES = ("setting-up", "using")
 
 CONNECTOR_KINDS = {
     "defender", "intune", "tenable", "snow", "vcenter", "configmgr", "azure",
-    "people-import", "licences", "directory", "sharepoint", "warranty", "mailboxes",
+    "people-import", "licences", "directory", "sharepoint", "mailboxes",
 }
 
 

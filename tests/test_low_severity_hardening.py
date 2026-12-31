@@ -12,11 +12,10 @@ from fastapi.testclient import TestClient
 
 from app.models import ApiToken, Asset, AssetMove, AssetTag, AuditEvent, Company, User, UserInvitation, issue_token, \
     today_utc, utcnow
-from app.platform.services import app_settings, demo_backend, demo_data, demo_org, invitations, support_access
+from app.platform.services import app_settings, demo_backend, demo_data, demo_org, invitations
 from app.register.services import assets as asset_service
 from app.register.services import tags, teams
 from tests import paid_rows
-from tests.test_support_access import _operator, _support_client, on  # noqa: F401
 
 PASSWORD = "a long enough passphrase 9"
 
@@ -153,21 +152,6 @@ def test_opening_and_using_a_good_link_costs_nothing(db, admin_client):
     _user_row, token = _invited(db)
     assert {admin_client.get(f"/invite/{token}").status_code for _ in range(25)} == {200}
     assert _accept(admin_client, token).status_code == 303
-
-
-# ------------------------------------------------------------------ S-L3: the support stamp's own key
-def test_the_support_stamp_has_a_key_of_its_own(on, db):  # noqa: F811
-    op, secret = _operator(db, on)
-    key = on.state.settings.secret_key
-    material = f"support|{op.id}|{op.password_hash}|mfa:{op.mfa_counter}".encode()
-    stamp = support_access.stamp(op, key)
-    raw = hmac.new(key.encode(), material, hashlib.sha256).hexdigest()[:32]
-    from app.security import _credential_stamp_key
-
-    register = hmac.new(_credential_stamp_key(key), material, hashlib.sha256).hexdigest()[:32]
-    assert len(stamp) == 32 and stamp not in (raw, register)
-    assert stamp == support_access.stamp(op, key) != support_access.stamp(op, key + "x")
-    assert _support_client(on, db, op, secret).get("/support/reports").status_code == 200
 
 
 # ------------------------------------------------------------------ S-L4: where confirming receipt leads

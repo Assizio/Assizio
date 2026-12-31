@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
+{% block title %}Add software decision &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head("Add software decision", "Record an approval or refusal in the Software Catalogue before any device installs the title. Once discovered by a connector, installations match this decision automatically.") %}
+  <a class="btn secondary" href="/software?company_id={{ scope.company }}">Back to software</a>
+{% endcall %}
+
+{% set label_ai = {"none": "None", "feature": "AI feature", "service": "AI service"} %}
+<section class="card">
+  {{ form_errors(errors, ids={'title': 'dec-title', 'publisher': 'dec-publisher', 'decision': 'dec-choice', 'next_review': 'dec-review', 'personal_data': 'dec-pd', 'ai_use': 'dec-ai', 'conditions': 'dec-conditions', 'service_desk_ref': 'dec-ref', 'service_desk_url': 'dec-url', 'business_app_id': 'dec-app', 'supplier_id': 'dec-supplier', 'notes': 'dec-notes'}) }}
+  <form method="post" action="/software/decisions/new?company_id={{ scope.company }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="form-grid">
+      <div class="col-6">
+        <label for="dec-title">Software title</label>
+        <input type="text" id="dec-title" name="title" maxlength="300" required value="{{ values.title or '' }}" placeholder="Slack"{{ invalid(errors, 'title') }}>
+        {{ field_error(errors, 'title') }}
+      </div>
+      <div class="col-6">
+        <label for="dec-publisher">Publisher or vendor</label>
+        <input type="text" id="dec-publisher" name="publisher" maxlength="300" required value="{{ values.publisher or '' }}" placeholder="Slack Technologies"{{ invalid(errors, 'publisher') }}>
+        {{ field_error(errors, 'publisher') }}
+      </div>
+      <div class="col-3">
+        <label for="dec-choice">Decision</label>
+        <select id="dec-choice" name="decision"{{ invalid(errors, 'decision') }}>
+          <option value="approved"{% if values.decision == 'approved' %} selected{% endif %}>Approved</option>
+          <option value="denied"{% if values.decision == 'denied' %} selected{% endif %}>Not approved</option>
+        </select>
+        {{ field_error(errors, 'decision') }}
+      </div>
+      <div class="col-3">
+        <label for="dec-review">Next review</label>
+        <input type="date" id="dec-review" name="next_review" value="{{ values.next_review or '' }}"{{ invalid(errors, 'next_review') }}>
+        {{ field_error(errors, 'next_review') }}
+      </div>
+      <div class="col-3">
+        <label for="dec-pd">Personal data</label>
+        <select id="dec-pd" name="personal_data"{{ invalid(errors, 'personal_data') }}>
+          <option value="">Not assessed</option>
+          <option value="yes"{% if values.personal_data == 'yes' %} selected{% endif %}>Yes</option>
+          <option value="no"{% if values.personal_data == 'no' %} selected{% endif %}>No</option>
+        </select>
+        {{ field_error(errors, 'personal_data') }}
+      </div>
+      <div class="col-3">
+        <label for="dec-ai">AI use</label>
+        <select id="dec-ai" name="ai_use"{{ invalid(errors, 'ai_use') }}>
+          <option value="">Not assessed</option>
+          {% for key, text in label_ai.items() %}<option value="{{ key }}"{% if values.ai_use == key %} selected{% endif %}>{{ text }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, 'ai_use') }}
+      </div>
+      <div class="col-4">
+        <label for="dec-ref">Service desk / GRC reference</label>
+        <input type="text" id="dec-ref" name="service_desk_ref" maxlength="120" value="{{ values.service_desk_ref or '' }}" placeholder="SR-12345"{{ invalid(errors, 'service_desk_ref') }}>
+        {{ field_error(errors, 'service_desk_ref') }}
+      </div>
+      <div class="col-4">
+        <label for="dec-url">Reference link</label>
+        <input type="url" id="dec-url" name="service_desk_url" maxlength="500" value="{{ values.service_desk_url or '' }}" placeholder="https://..."{{ invalid(errors, 'service_desk_url') }}>
+        {{ field_error(errors, 'service_desk_url') }}
+      </div>
+      <div class="col-4">
+        <label for="dec-supplier">Supplier</label>
+        <select id="dec-supplier" name="supplier_id"{{ invalid(errors, 'supplier_id') }}>
+          <option value="">None</option>
+          {% for sup in suppliers %}<option value="{{ sup.id }}"{% if values.supplier_id == (sup.id|string) %} selected{% endif %}>{{ sup.name }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, 'supplier_id') }}
+      </div>
+      <div class="col-6">
+        <label for="dec-app">Linked business application</label>
+        <select id="dec-app" name="business_app_id"{{ invalid(errors, 'business_app_id') }}>
+          <option value="">None</option>
+          {% for app in apps %}<option value="{{ app.id }}"{% if values.business_app_id == (app.id|string) %} selected{% endif %}>{{ app.name }}</option>{% endfor %}
+        </select>
+        {{ field_error(errors, 'business_app_id') }}
+      </div>
+      <div class="wide">
+        <label for="dec-conditions">Conditions</label>
+        <textarea id="dec-conditions" name="conditions" rows="2" maxlength="2000" placeholder="Optional approval conditions or restrictions"{{ invalid(errors, 'conditions') }}>{{ values.conditions or '' }}</textarea>
+        {{ field_error(errors, 'conditions') }}
+      </div>
+      <div class="wide">
+        <label for="dec-notes">Notes</label>
+        <textarea id="dec-notes" name="notes" rows="3" maxlength="2000"{{ invalid(errors, 'notes') }}>{{ values.notes or '' }}</textarea>
+        {{ field_error(errors, 'notes') }}
+      </div>
+    </div>
+    <div class="actions">
+      <button type="submit" class="btn">Save decision</button>
+      <a class="btn secondary" href="/software?company_id={{ scope.company }}">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

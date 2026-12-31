@@ -29,6 +29,9 @@ from pathlib import Path
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 MAX_IMPORT_ROWS = 5000
+MAX_BACKGROUND_UPLOAD_BYTES = 50 * 1024 * 1024
+MAX_BACKGROUND_ROWS = 100_000
+MAX_COLUMNS = 200
 PENDING_MAX_AGE = 3600  # seconds
 PENDING_MAX_FILES = 50  # pending uploads kept on disk
 SESSION_KEY = "pending_import"
@@ -148,6 +151,85 @@ def _unquote(value: str) -> str:
     if _QUOTED.match(value):
         return value[1:]
     return value
+
+
+def parse_raw_csv(
+    data: bytes,
+    *,
+    max_bytes: int | None = None,
+    max_rows: int | None = None,
+) -> tuple[list[str], list[list[str]]]:
+    """Decode any UTF-8 CSV without requiring pre-known headers (for the Wave 12 column-mapping wizard).
+
+    Returns ``(raw_headers, raw_rows)`` with whitespace stripped and formula-export quotes undone.
+    Rejects oversized files, invalid UTF-8, empty files, duplicate/blank headers, and rows with
+    unexpected extra non-blank cells (unquoted commas).
+    """
+    byte_limit = MAX_BACKGROUND_UPLOAD_BYTES if max_bytes is None else max_bytes
+    row_limit = MAX_BACKGROUND_ROWS if max_rows is None else max_rows
+    if len(data) > byte_limit:
+        mb = max(1, byte_limit // (1024 * 1024))
+        raise CsvImportError(f"The file is larger than {mb} MB.")
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise CsvImportError("The file must be UTF-8 encoded CSV.") from exc
+    reader = csv.reader(io.StringIO(text))
+    try:
+        raw_header = next(reader)
+    except StopIteration as exc:
+        raise CsvImportError("The file is empty.") from exc
+    except csv.Error as exc:
+        raise CsvImportError(f"The file could not be read as CSV: {exc}") from exc
+
+    if len(raw_header) > MAX_COLUMNS:
+        raise CsvImportError(f"The file has more than {MAX_COLUMNS} columns.")
+    headers: list[str] = []
+    seen: set[str] = set()
+    for name in raw_header:
+        cleaned = name.strip()
+        key = cleaned.lower()
+        if key in seen:
+            raise CsvImportError(f"Duplicate column: {key or '(blank)'}.")
+        seen.add(key)
+        headers.append(cleaned)
+    if not any(headers):
+        raise CsvImportError("The file has no recognised header row.")
+
+    rows: list[list[str]] = []
+    width = len(headers)
+    try:
+        for line in reader:
+            if not any(cell.strip() for cell in line):
+                continue
+            if row_limit is not None and len(rows) >= row_limit:
+                raise CsvImportError(f"The file has more than {row_limit} rows.")
+            if len(line) > width and any(cell.strip() for cell in line[width:]):
+                raise CsvImportError(
+                    f"Row {reader.line_num} has {len(line)} cells but the header has {width}."
+                    " Check for unquoted commas."
+                )
+            cells = [_unquote(c.strip()) for c in line[:width]] + [""] * max(0, width - len(line))
+            rows.append(cells)
+    except csv.Error as exc:
+        raise CsvImportError(f"The file could not be read as CSV: {exc}") from exc
+    return headers, rows
+
+
+def apply_column_map(
+    raw_headers: Sequence[str],
+    raw_rows: Sequence[Sequence[str]],
+    column_map: dict[str, str],
+) -> list[dict[str, str]]:
+    """Project raw CSV rows into ``{target_field: value}`` dicts using ``column_map`` (ignoring skipped columns)."""
+    active = [(idx, target) for idx, h in enumerate(raw_headers) if (target := (column_map.get(h) or "").strip())]
+    out: list[dict[str, str]] = []
+    for line in raw_rows:
+        row: dict[str, str] = {}
+        for idx, target in active:
+            row[target] = line[idx] if idx < len(line) else ""
+        out.append(row)
+    return out
 
 
 # ------------------------------------------------------- pending uploads

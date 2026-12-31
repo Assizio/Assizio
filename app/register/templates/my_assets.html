@@ -129,8 +129,17 @@ canonical_example: {{ asset_shown(asset) }}
         <div class="my-hub-row__title">
           {% if item.href %}<a href="{{ item.href }}">{{ item.title }}</a>{% else %}<strong>{{ item.title }}</strong>{% endif %}
           {% if item.kind_badge %}<span class="badge muted">{{ item.kind_badge }}</span>{% endif %}
+          {% if item.status_badge %}<span class="badge {{ item.status_badge_tone }}">{{ item.status_badge }}</span>{% endif %}
         </div>
+        {% if item.diff_field and item.diff_after %}
+        <div class="my-hub-diff">
+          <span class="my-hub-diff__field">{{ item.diff_field }}</span>
+          {% if item.diff_before %}<span class="my-hub-diff__before">{{ item.diff_before }}</span><span class="my-hub-diff__arrow" aria-hidden="true">&rarr;</span>{% endif %}
+          <span class="my-hub-diff__after">{{ item.diff_after }}</span>
+        </div>
+        {% endif %}
         {% if item.subtitle %}<span class="my-hub-row__sub">{{ item.subtitle }}</span>{% endif %}
+        {% if item.warning_text %}<p class="my-hub-stale" role="alert">{{ item.warning_text }}</p>{% endif %}
         {% if item.meta_line %}<span class="my-hub-row__sub">{{ item.meta_line }}</span>{% endif %}
       </div>
       {% if item.buttons %}
@@ -139,7 +148,7 @@ canonical_example: {{ asset_shown(asset) }}
         <form method="post" action="{{ btn.action_url }}"{% if btn.confirm_text %} data-confirm="{{ btn.confirm_text }}"{% endif %}>
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           {% for fk, fv in btn.fields %}<input type="hidden" name="{{ fk }}" value="{{ fv }}">{% endfor %}
-          <button type="submit" class="btn small{% if btn.style == 'secondary' %} secondary{% endif %}" aria-label="{{ btn.aria_label }}">{{ btn.label }}</button>
+          <button type="submit" class="btn small{% if btn.style == 'secondary' %} secondary{% elif btn.style == 'danger' %} danger{% endif %}" aria-label="{{ btn.aria_label }}">{{ btn.label }}</button>
         </form>
         {% endfor %}
       </div>

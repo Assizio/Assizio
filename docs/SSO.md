@@ -16,3 +16,13 @@ On your first sign-in, Assizio looks for your email address. If you have no acco
 6. Compare the displayed redirect URI with the Web URI in Entra. They must match exactly. Test in a private browser window with an authorised account.
 
 Before turning off general password sign-in, mark an administrator with a working password as **break-glass** under **Register users**. Test that account and store its [local MFA recovery codes](LOCAL-MFA.md) securely. It gives you access if Microsoft sign-in fails.
+
+## Multiple Microsoft 365 tenants
+
+An Assizio instance serves one organisation and can accept sign-ins from more than one Microsoft 365 tenant.
+
+1. Open **Settings → People and sign-in → Sign-in**, scroll to **Organisation and Microsoft 365 tenants**, and add each additional directory (tenant) ID.
+2. In Microsoft Entra ID, set the sign-in app registration’s supported account types to **Accounts in any organizational directory**.
+3. Add the register’s address followed by `/admin/sso/consented` (for example `https://assets.example.org/admin/sso/consented`) as a **Web** redirect URI on the app registration.
+4. Open the **Open admin consent link** shown beside each listed tenant so an administrator of that tenant can approve the application once.
+

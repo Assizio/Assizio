@@ -6,7 +6,13 @@ from lxml.html import document_fromstring
 
 from app.models import Company, User
 from tests.html_query import one, text
-from tests.test_problem_reports_pages import _make, _support, _user
+
+
+def _user(db, email, role="viewer", name=None):
+    user = User(display_name=name or email.split("@")[0], email=email, role=role, is_active=True)
+    db.add(user)
+    db.commit()
+    return user
 
 
 def group(*children, match="all"):
@@ -66,22 +72,6 @@ def test_hidden_predicate_pauses_entire_view_but_old_display_column_is_omitted(a
     for bad in ({"sort": "emergency"}, {"expr": "{"}, {"expr": [expr, expr]}):
         page = admin_client.get(path, params=bad)
         assert "View paused" in page.text and "Sample Staff" not in page.text
-
-
-def test_report_fields_are_specific_to_the_reader(app, db, admin_client):
-    reporter = _user(db, "reporter@example.test", name="Workshop")
-    _make(db, app, reporter, kind="feature", title="Inventory", body="Example text")
-    support = _support(app, db)
-    expr = group(condition("title", "starts_with", "inv"))
-    page = admin_client.get("/admin/problem-reports", params={"expr": expr})
-    assert "Example text" in page.text
-    page = support.get("/support/reports", params={"expr": expr})
-    assert "View paused" in page.text and "Workshop" not in page.text
-    page = support.get("/support/reports", params={"columns": "title,status", "q": "workshop"})
-    assert match_total(page.text) == "1 match"
-    assert column_headers(page.text) == ["Report", "Status"]
-    page = admin_client.get("/admin/problem-reports", params={"kind": "problem", "expr": expr})
-    assert "Example text" not in page.text
 
 
 def test_audit_bookmark_and_group_are_both_required(admin_client, db):

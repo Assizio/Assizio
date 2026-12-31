@@ -1,4 +1,4 @@
-"""Inline-create endpoints, supplier validation, vendor catalogue and software request rules (1.1)."""
+"""Inline-create endpoints, supplier validation and vendor catalogue (1.1)."""
 
 from __future__ import annotations
 
@@ -7,9 +7,7 @@ from datetime import date
 
 import pytest
 
-from app import constants
-from app.models import AuditEvent, Location, SoftwareRequest, Supplier, User
-from app.collaboration.services import requests as req_service
+from app.models import AuditEvent, Location, Supplier, User
 from app.register.services import suppliers as sup_service
 from app.register.services import vendor_catalogue
 from tests.test_auth_dashboard import csrf_from
@@ -130,77 +128,3 @@ def test_catalogue_search_prefix_first(tmp_path, monkeypatch):
         assert vendor_catalogue.checked_on() == "2026-11-19"
     finally:
         vendor_catalogue._load.cache_clear()
-
-
-# ------------------------------------------------------------- software requests
-def _req_form(**kw) -> dict:
-    form = {"application_name": "Lucidchart", "decision": "approved", "decision_date": "2026-11-10",
-            req_service.review_field("senior_it", "outcome"): "approved"}
-    form.update(kw)
-    return form
-
-
-def test_valid_approved_request(db):
-    values, reviews, errors = req_service.validate_request_form(_req_form(fs_ticket="#sr-1234"), db, None)
-    assert errors == []
-    assert values["fs_ticket"] == "SR-1234"
-    assert reviews["senior_it"]["outcome"] == "approved"
-    assert reviews["secops"]["outcome"] == "not_recorded"
-    assert set(reviews) == set(constants.REVIEW_STAGES)
-
-
-@pytest.mark.parametrize("extra,message", [
-    ({req_service.review_field("senior_it", "outcome"): "not_recorded"},
-     "An approved request needs the Senior IT management sign-off recorded as approved."),
-    ({req_service.review_field("secops", "outcome"): "rejected"},
-     "An approved request cannot have a rejected review: SecOps threat and security review."),
-    ({"decision": "approved_conditions"}, "Approved with conditions needs the conditions written down."),
-    ({"dpia_required": "yes", req_service.review_field("compliance_dpia", "outcome"): "not_required"},
-     "The DPIA review cannot be 'Not required' when a DPIA is required."),
-    ({"decision_date": ""}, "Decision date is required."),
-    ({"fs_url": "http://x.freshservice.com/a"}, "Service desk link must start with https:// (at most 500 characters)."),
-    ({"fs_ticket": "DROP TABLE"}, "Service desk ticket must look like SR-12345 or INC0012345."),
-    ({"ai_used": "perhaps"}, "Ai used must be Yes, No or Unknown, or blank."),
-    ({"cost": "nan"}, "Cost must be an ordinary number."),  # 2.14.0: app/platform/services/money.py wording
-])
-def test_request_rules(db, extra, message):
-    _v, _r, errors = req_service.validate_request_form(_req_form(**extra), db, None)
-    assert message in errors
-
-
-def test_denied_request_needs_no_sign_off(db):
-    _v, _r, errors = req_service.validate_request_form(
-        _req_form(decision="denied", **{req_service.review_field("senior_it", "outcome"): "rejected"}), db, None)
-    assert errors == []
-
-
-def test_duplicate_ticket_rejected_and_reviews_upserted(db):
-    values, reviews, errors = req_service.validate_request_form(_req_form(fs_ticket="SR-1"), db, None)
-    req = SoftwareRequest()
-    req_service.apply_request(req, values, reviews)
-    db.add(req)
-    db.commit()
-    assert len(req.reviews) == len(constants.REVIEW_STAGES)
-    _v, _r, errors = req_service.validate_request_form(_req_form(fs_ticket="sr-1"), db, None)
-    assert "That service desk ticket is already recorded." in errors
-    # editing the same request keeps its own ticket and updates reviews in place
-    values, reviews, errors = req_service.validate_request_form(
-        _req_form(fs_ticket="SR-1", **{req_service.review_field("secops", "outcome"): "approved"}), db, req)
-    assert errors == []
-    req_service.apply_request(req, values, reviews)
-    db.commit()
-    assert len(req.reviews) == len(constants.REVIEW_STAGES)
-    assert {r.stage: r.outcome for r in req.reviews}["secops"] == "approved"
-
-
-def test_asset_from_request(db):
-    values, reviews, _ = req_service.validate_request_form(
-        _req_form(application_type="web_saas", data_location="UK", ai_used="yes", cost="1200"), db, None)
-    req = SoftwareRequest()
-    req_service.apply_request(req, values, reviews)
-    asset = req_service.asset_from_request(req)
-    assert asset.category == "cloud_service" and asset.lifecycle_stage == "planned"
-    assert asset.attributes == {"details": {"application_type": "web_saas", "ai_used": "yes", "hosting_region": "UK"}}
-    req.decision = "denied"
-    with pytest.raises(ValueError):
-        req_service.asset_from_request(req)

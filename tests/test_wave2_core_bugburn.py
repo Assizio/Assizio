@@ -6,10 +6,10 @@ from datetime import date, timedelta
 from app.collaboration.services import confirmations as cf
 from app.collaboration.services import notifications
 from app.connectors.base import FieldSpec
-from app.models import Asset, AssetConfirmation, AuditEvent, Category, Company, Integration, SoftwareRequest, SourceRecord, Team, User
+from app.models import Asset, AssetConfirmation, AuditEvent, Category, Company, Integration, SourceRecord, Team, User
 from app.platform.services import mail, sso
 from app.register.services import assets as asset_service
-from app.register.services import entra_states, search_scope, teams, warranty
+from app.register.services import entra_states, search_scope, teams
 from tests.test_confirmation_foundation import ACTOR, CLIENT, NOW, OID, SECRET, TENANT, TODAY, Graph, _configure, _person, _team, _user
 
 
@@ -311,11 +311,6 @@ def test_153_secrets_stripped_and_passwords_preserved(db, settings):
     assert sso.client_secret(db, key) == "sso-secret-123"
     assert teams._directory_secret(db, key) == "dir-secret-456"
 
-    # Warranty key strips surrounding whitespace too.
-    assert warranty.save_settings(db, key, {"lenovo_enabled": "1", "lenovo_key": "  lenovo-client-id  "}, ACTOR) == []
-    db.commit()
-    assert warranty._key(db, key, "lenovo") == "lenovo-client-id"
-
     # FieldSpec defaults preserve_whitespace=False (strips pasted API keys/secrets) and supports True for passwords.
     assert FieldSpec("client_secret", "Client secret", secret=True).preserve_whitespace is False
     assert FieldSpec("password", "Password", secret=True, preserve_whitespace=True).preserve_whitespace is True
@@ -343,12 +338,6 @@ def test_155_asset_list_sorts_null_dates_last_in_both_directions(admin_client, d
     make_asset(name="No Review Date", next_review=None, warranty_end=None)
     make_asset(name="Early Review", next_review=date(2026, 3, 1), warranty_end=date(2026, 3, 1))
     make_asset(name="Late Review", next_review=date(2027, 9, 1), warranty_end=date(2027, 9, 1))
-    db.add_all([
-        SoftwareRequest(application_name="Undecided App", decision="approved", decision_date=None),
-        SoftwareRequest(application_name="Old Decided App", decision="approved", decision_date=date(2025, 1, 1)),
-        SoftwareRequest(application_name="New Decided App", decision="approved", decision_date=date(2026, 11, 1)),
-    ])
-    db.commit()
 
     for col in ("next_review", "warranty_end"):
         asc_html = admin_client.get(f"/assets?sort={col}&dir=asc").text
@@ -356,6 +345,3 @@ def test_155_asset_list_sorts_null_dates_last_in_both_directions(admin_client, d
 
         desc_html = admin_client.get(f"/assets?sort={col}&dir=desc").text
         assert desc_html.index("Late Review") < desc_html.index("Early Review") < desc_html.index("No Review Date")
-
-    req_html = admin_client.get("/requests").text
-    assert req_html.index("New Decided App") < req_html.index("Old Decided App") < req_html.index("Undecided App")

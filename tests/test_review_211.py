@@ -371,15 +371,29 @@ def test_retired_devices_keep_their_last_counts(db):
     assert db.query(DeviceSecurity).one().critical == 5
 
 
-def test_reconcile_takes_the_shared_lock(db):
-    from app.connectors.reconcile import RECONCILE_LOCK_ID
+def test_reconcile_takes_per_integration_and_match_key_locks(db):
+    from app.connectors.reconcile import INTEGRATION_SYNC_LOCK_CLASS, MATCH_KEY_LOCK_CLASS, RECONCILE_LOCK_ID
 
     row = _integration(db, "intune")
     run_sync(db, row, _Fake("intune", [DiscoveredDevice(source="intune", external_id="d1", hostname="pc1")]), "t")
-    held = db.execute(text("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND objid = :id "
-                           "AND pid = pg_backend_pid()"), {"id": RECONCILE_LOCK_ID}).scalar()
+    per_int = db.execute(
+        text("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND classid = CAST(:c AS oid) "
+             "AND objid = CAST(:o AS oid) AND pid = pg_backend_pid()"),
+        {"c": INTEGRATION_SYNC_LOCK_CLASS, "o": row.id},
+    ).scalar()
+    key_locks = db.execute(
+        text("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND classid = CAST(:c AS oid) "
+             "AND pid = pg_backend_pid()"),
+        {"c": MATCH_KEY_LOCK_CLASS},
+    ).scalar()
+    old_global = db.execute(
+        text("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND objid = :id AND pid = pg_backend_pid()"),
+        {"id": RECONCILE_LOCK_ID},
+    ).scalar()
     db.rollback()
-    assert held == 1
+    assert per_int == 1
+    assert key_locks >= 1
+    assert old_global == 0
 
 
 def test_mac_addresses_are_capped(db):
@@ -679,8 +693,7 @@ def test_users_cannot_hold_half_an_entra_identity(db):
 def test_migration_0015_indexes_exist(db):
     names = set(db.execute(text("SELECT indexname FROM pg_indexes WHERE schemaname = 'public'")).scalars())
     assert {"ix_assets_owner_group_key", "ix_assets_assigned_user_id", "ix_assets_custodian_id",
-            "ix_assets_location_id", "ix_assets_supplier_id", "ix_contracts_supplier_id",
-            "ix_software_requests_owner_id", "ix_software_requests_supplier_id"} <= names
+            "ix_assets_location_id", "ix_assets_supplier_id", "ix_contracts_supplier_id"} <= names
 
 
 # ---- 3.7.0 (#493, AUTH-005): a right password must not clear the count while a code step follows

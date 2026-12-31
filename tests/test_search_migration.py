@@ -28,10 +28,18 @@ def _has_trgm(conn) -> bool:
     return conn.execute(text("SELECT count(*) FROM pg_extension WHERE extname = 'pg_trgm'")).scalar_one() == 1
 
 
+DROPPED_TABLES = frozenset({"software_requests"})
+
+
 def test_the_migration_indexes_exactly_what_the_service_searches():
-    assert {table: expr for table, expr in SEARCH_INDEXES.values()} == \
+    active = {
+        k: v
+        for k, v in SEARCH_INDEXES.items()
+        if v[0] not in migrate.RETIRED_TABLES_PENDING_DROP and v[0] not in DROPPED_TABLES
+    }
+    assert {table: expr for table, expr in active.values()} == \
         {search.TABLES[kind]: expr for kind, expr in search.INDEXED_TEXT.items()}
-    assert set(SEARCH_INDEXES) == {f"ix_search_{t}" for t in search.TABLES.values()}
+    assert set(active) == {f"ix_search_{t}" for t in search.TABLES.values()}
 
 
 def test_upgrade_installs_pg_trgm_and_search_indexes_and_downgrade_removes_them(empty_engine):
@@ -39,7 +47,8 @@ def test_upgrade_installs_pg_trgm_and_search_indexes_and_downgrade_removes_them(
         command.upgrade(migrate._config(conn), "head")
     with empty_engine.begin() as conn:
         assert _has_trgm(conn)
-        assert _indexes(conn) == set(SEARCH_INDEXES)
+        expected = {k for k, v in SEARCH_INDEXES.items() if v[0] not in DROPPED_TABLES}
+        assert _indexes(conn) == expected
         conn.execute(text("INSERT INTO assets (asset_tag, name, category, lifecycle_stage, currency, "
                           "contains_personal_data, source, discovered, created_at, updated_at, tags, attributes) "
                           "VALUES ('HW-1', 'Old laptop', 'hardware', 'in_use', 'GBP', false, 'manual', false, now(), "

@@ -16,23 +16,6 @@
 </div>
 {% endif %}
 
-{% if requests %}
-{% set decision_tones = {"approved": "ok", "approved_conditions": "warn", "denied": "muted", "withdrawn": "muted"} %}
-<div class="card">
-  <h2>Software request</h2>
-  <dl class="facts">
-    {% for req in requests %}
-    <dt>Request</dt>
-    <dd>
-      <a href="/requests/{{ req.id }}">{{ req.fs_ticket or ('#' ~ req.id) }}</a>
-      &middot; {{ req.application_name }}
-      <span class="badge {{ decision_tones.get(req.decision, 'muted') }}">{{ REQUEST_DECISIONS.get(req.decision, req.decision) }}</span>
-    </dd>
-    {% endfor %}
-  </dl>
-</div>
-{% endif %}
-
 {% if directory_app %}
 <div class="card">
   <h2>From Microsoft 365</h2>

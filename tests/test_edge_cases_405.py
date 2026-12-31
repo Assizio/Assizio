@@ -9,13 +9,11 @@ import io
 import struct
 from datetime import timedelta
 from decimal import Decimal
-from types import SimpleNamespace
 
 import pytest
 
-from app.models import EmailLog, StockTakeItem, User, utcnow
+from app.models import EmailLog, utcnow
 from app.platform.services import backup_seal, mail
-from app.register.services import stocktake
 from app.reporting.services import report_export
 from tests.test_mail_foundation import smtp_form  # noqa: F401
 
@@ -51,39 +49,6 @@ def test_a_money_cell_is_written_as_a_number_with_its_currency_format():
 def test_a_sender_name_with_a_unicode_line_separator_is_refused(db, settings, bad):
     errors = mail.save(db, settings.encryption_key, smtp_form(from_name=f"Asset{bad}Register"), "admin@example.test")
     assert any("sender name" in e for e in errors)
-
-
-# ---------------------------------------------------------------- 4. stock-take scanning
-def _open_stock_take(db):
-    admin = db.query(User).filter_by(email="admin@example.test").one()
-    return admin, stocktake.start(db, admin, None)
-
-
-def test_a_typed_tag_in_lower_case_finds_the_asset(db, make_asset):
-    asset = make_asset(name="Laptop", category="hardware")
-    db.commit()
-    admin, st = _open_stock_take(db)
-    found, newly = stocktake.record_seen(db, admin, st, asset.asset_tag.lower(), "https://register.example")
-    assert found.id == asset.id and newly
-
-
-def test_a_double_scan_at_the_same_moment_is_not_a_server_error(db, make_asset, monkeypatch):
-    asset = make_asset(name="Laptop", category="hardware")
-    db.commit()
-    admin, st = _open_stock_take(db)
-    assert stocktake.record_seen(db, admin, st, asset.asset_tag, "https://register.example")[1] is True
-    real = db.query
-
-    def blind(*entities, **kw):  # the "already seen?" check misses, as it does when two scans race
-        if entities and entities[0] is StockTakeItem:
-            return SimpleNamespace(filter=lambda *a, **k: SimpleNamespace(first=lambda: None))
-        return real(*entities, **kw)
-
-    monkeypatch.setattr(db, "query", blind)
-    found, newly = stocktake.record_seen(db, admin, st, asset.asset_tag, "https://register.example")
-    monkeypatch.undo()
-    assert found.id == asset.id and newly is False
-    assert db.query(StockTakeItem).filter_by(stock_take_id=st.id).count() == 1  # and the session still works
 
 
 # ---------------------------------------------------------------- 6. backup decryption

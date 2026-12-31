@@ -64,7 +64,7 @@ FIELD_HELP: dict[str, str] = {
     # ---- suppliers ----
     "supplier_name": "Start typing: well-known vendors are suggested from the built-in list and fill in the details for you to check.",
     "website": "Company home page.",
-    "privacy_url": "Link to the supplier's privacy notice. Software request forms usually ask for it.",
+    "privacy_url": "Link to the supplier's privacy notice.",
     "trust_url": "Security or trust centre page, where certificates and audit reports are published.",
     "country": "Country of the supplier's headquarters. Data location is recorded separately on the service.",
     "company_number": "Companies House number for UK companies, or the local registration number.",
@@ -76,15 +76,6 @@ FIELD_HELP: dict[str, str] = {
     "last_review_date": "When Compliance last reviewed the supplier.",
     "next_review_date": "When the next review is due. Defaults to a year after the last review.",
     "grc_reference": "The matching record in the GRC tool, where the full assessment is held.",
-    # ---- software requests ----
-    "fs_ticket": "The request's number in your service desk, for example SR-12345 or INC0012345.",
-    "fs_url": "Link to the request in your service desk.",
-    "application_type": "The kind of software or service requested.",
-    "decision": "The final outcome in your service desk. Approved requests can create or link the asset.",
-    "dpia_required": "Whether Compliance decided a full DPIA was needed. The DPIA itself is kept in the GRC tool.",
-    "ai_used": "As answered on the request. AI services get extra scrutiny for data use and model training.",
-    "data_location": "Country or region where the service stores your organisation's data.",
-    "review_stage": "Each review is run in your service desk. Record the outcome here once the process has finished.",
     # ---- sections and pages ----
     "section_ownership": "ISO 27002 5.9 expects every asset to have an owner who is accountable for it.",
     "section_classification": "Ratings run from 1 (Low) to 4 (Critical).",
@@ -93,5 +84,4 @@ FIELD_HELP: dict[str, str] = {
     "page_suppliers": "Companies that supply products or services, with the due diligence evidence ISO 27002 5.19 to 5.22 expects.",
     "page_business_apps": "ISO 27001 register of business applications and SaaS: owner, supplier, ratings, personal data, contracts and the assets each one runs on. Software found on devices stays on each device's page.",
     "page_business_services": "Business outcomes such as Payroll, with their owner, criticality and recovery objectives (ISO 27001 5.30), and the applications, assets, suppliers and contracts that support each one.",
-    "page_requests": "Software and service requests decided in your service desk. Approved ones link to their asset.",
 }

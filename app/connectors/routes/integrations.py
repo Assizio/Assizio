@@ -354,17 +354,32 @@ def integrations_list(request: Request, db: Session = Depends(get_db),
         if availability.get(kind):
             label = registry.get_connector_class(kind).label or kind
         rows = [row for row in page_rows if row.kind == kind]
-        integration = next((row for row in rows if row.id == configured.get(kind)), None)
-        # Review-page link count for the cards with a "No longer in <source>" page (vCenter 2.4.0,
-        # Configuration Manager 2.5.0), counted on the kind's first connection; only when it exists.
-        missing = None
-        missing_label = None
-        if (kind in REVIEW_SOURCES and integration is not None and integration.company_id == user.company_id
-                and connections.first_of_kind(db, kind).id == integration.id):
-            grace = REVIEW_SOURCES[kind]["grace"](integration.settings or {})
-            absent, _ = source_presence.missing_query(db, kind, grace, utcnow(), _scope(db, kind, integration))
-            missing = absent.filter(Asset.company_id == user.company_id).order_by(None).count()
-            missing_label = f"No longer in {REVIEW_SOURCES[kind]['label']}"
+        multi_kind = len(connections.of_kind(db, kind)) > 1
+        conn_items = []
+        for row in rows:
+            missing = None
+            missing_label = None
+            missing_href = None
+            if kind in REVIEW_SOURCES and row.company_id == user.company_id:
+                grace = REVIEW_SOURCES[kind]["grace"](row.settings or {})
+                absent, _ = source_presence.missing_query(db, kind, grace, utcnow(), _scope(db, kind, row))
+                missing = absent.filter(Asset.company_id == user.company_id).order_by(None).count()
+                missing_label = f"No longer in {REVIEW_SOURCES[kind]['label']}"
+                missing_href = (
+                    f"/integrations/{kind}/missing?integration_id={row.id}"
+                    if multi_kind
+                    else f"/integrations/{kind}/missing"
+                )
+            conn_items.append({
+                "row": row,
+                "company": company_names.get(row.company_id),
+                "status": _status(row)[0],
+                "badge": _status(row)[1],
+                "collector": collector_names.get((row.collector_id, row.company_id)),
+                "missing": missing,
+                "missing_label": missing_label,
+                "missing_href": missing_href,
+            })
         cards.append({
             "kind": kind,
             "label": label,
@@ -374,12 +389,7 @@ def integrations_list(request: Request, db: Session = Depends(get_db),
             "brings": CONNECTOR_BRINGS.get(kind, ""),
             "on": any(row.enabled for row in rows), "configured": kind in configured,
             "available": availability.get(kind, False),
-            "connections": [{"row": row, "company": company_names.get(row.company_id), "status": _status(row)[0],
-                             "badge": _status(row)[1],
-                             "collector": collector_names.get((row.collector_id, row.company_id)),
-                             "missing": missing if row is integration else None,
-                             "missing_label": missing_label if row is integration else None}
-                            for row in rows],
+            "connections": conn_items,
         })
     keep = [(k, v) for k, v in request.query_params.multi_items() if k not in ("review", "page")]
     base = "/integrations" + ("?" + urlencode(keep) if keep else "")
@@ -434,12 +444,28 @@ def _scope(db: Session, kind: str, integration: Integration) -> int | None:
 
 
 def _missing_page(request: Request, db: Session, user: User, kind: str) -> Response:
-    """Render the shared source_missing.html for one review source (REVIEW_SOURCES)."""
+    """Render the shared source_missing.html for one review source (REVIEW_SOURCES).
+
+    Accepts optional ``?integration_id=<id>`` so multi-instance connections of the same kind each have
+    their own missing-devices review view; defaults to the first visible connection of ``kind``."""
     _get_kind_or_404(kind, request)
     if not permissions.can(db, user, "assets", "view"):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Your account cannot view assets.")
     source = REVIEW_SOURCES[kind]
-    integration = connections.first_of_kind(db, kind)
+    raw_iid = (request.query_params.get("integration_id") or "").strip()
+    integration: Integration | None = None
+    if raw_iid:
+        ident = parse_id(raw_iid)
+        cand = db.get(Integration, ident) if ident else None
+        if cand is not None and cand.kind == kind and cand.company_id == user.company_id:
+            integration = cand
+    else:
+        integration = (
+            db.query(Integration)
+            .filter_by(kind=kind, company_id=user.company_id)
+            .order_by(Integration.id)
+            .first()
+        )
     if integration is None or integration.company_id != user.company_id:
         return render(request, "source_missing.html", nav=f"missing_{kind}",
                       kind=kind, integration=None, grace=None, rows=[], last_sync=None,

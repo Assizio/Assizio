@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import event, text
 
-from app.models import Location, SoftwareRequest, Supplier, Team, User
+from app.models import Location, Supplier, Team, User
 from app.register.services import search
 from app.register.services.search_scope import SearchScope, scope_for
 
@@ -111,12 +111,11 @@ def test_each_kind_is_found_by_its_fields(db, make_contract):
     db.add_all([Team(name="Service desk", name_key="service desk", source="manual"),
                 Supplier(name="Northwind", country="Norway"),
                 Location(name="Leeds", kind="Office", address="12 Wellington Street"),
-                SoftwareRequest(application_name="Figma", fs_ticket="SR-4410", decision="approved"),
                 User(email="maria.lopez@x.test", display_name="Maria Lopez", role="viewer", department="Finance")])
     db.commit()
     make_contract(name="Adobe agreement", reference="PO-7781", notes="three year term")
     for needle, kind, label in (("service", "team", "Service desk"), ("norway", "supplier", "Northwind"),
-                                ("wellington", "location", "Leeds"), ("sr-4410", "request", "Figma"),
+                                ("wellington", "location", "Leeds"),
                                 ("finance", "person", "Maria Lopez"), ("po-7781", "contract", "Adobe agreement"),
                                 ("lopez", "person", "Maria Lopez")):
         assert _names(search.run(db, VIEWER, needle), kind) == [label], needle

@@ -52,7 +52,22 @@ def test_jsonb_migration_preserves_live_rows_adds_gin_indexes_and_downgrades_cle
             "VALUES ('pre-upgrade', :h, :uid, now(), true, now() + interval '30 days')"
         ), {"h": "a" * 64, "uid": uid})
 
-    # Upgrade to head (0004) over populated data.
+    # Upgrade to 0004 first to verify every column 0004 converts, then to head (which drops Wave 10 tables in 0008).
+    with empty_engine.begin() as conn:
+        command.upgrade(migrate._config(conn), "0004")
+        types_0004 = {
+            (row[0], row[1]): row[2]
+            for row in conn.execute(
+                text(
+                    "SELECT table_name, column_name, data_type "
+                    "FROM information_schema.columns "
+                    "WHERE table_schema = 'public'"
+                )
+            ).all()
+        }
+        for table, column, _nullable in _m0004.JSONB_COLUMNS:
+            assert types_0004[(table, column)] == "jsonb", f"{table}.{column} expected jsonb at 0004"
+
     with empty_engine.begin() as conn:
         command.upgrade(migrate._config(conn), "head")
 
@@ -69,8 +84,10 @@ def test_jsonb_migration_preserves_live_rows_adds_gin_indexes_and_downgrades_cle
                 )
             ).all()
         }
+        present_tables = {tbl for tbl, _col in types}
         for table, column, _nullable in _m0004.JSONB_COLUMNS:
-            assert types[(table, column)] == "jsonb", f"{table}.{column} expected jsonb, got {types[(table, column)]}"
+            if table in present_tables:
+                assert types[(table, column)] == "jsonb", f"{table}.{column} expected jsonb, got {types[(table, column)]}"
         assert types[("audit_events", "changes")] == "json"
 
         # Verify api_tokens.scopes server_default works when inserting a row omitting scopes.

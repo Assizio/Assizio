@@ -7,7 +7,7 @@
 <ul>
   <li><strong>Staff</strong> see only their own items on My items: what they own, what is assigned to them or in their care, and devices to accept. New accounts the register creates get this level.</li>
   <li><strong>Viewer</strong> can see everything and export the register.</li>
-  <li><strong>Editor</strong> can add and change assets, contracts, suppliers, locations, people and software request records, and triage discovered devices.</li>
+  <li><strong>Editor</strong> can add and change assets, contracts, suppliers, locations, people and software catalogue decisions, and triage discovered devices.</li>
   <li><strong>Admin</strong> also manages users, {% if entitled("intelligence") %}roles, API tokens, connectors, the Freshservice settings{% else %}API tokens, connectors{% endif %} and the other pages under Settings.</li>
 </ul>
 
@@ -16,7 +16,7 @@
   <li><div>Open <a href="/">Home</a>. A strip of figures at the top shows Needs attention, Open suggestions, Renewals and Active assets. Choose one of the first three to switch the work queue below it. Under Needs attention it lists what is overdue (expired warranty or support, missed reviews, lapsed renewals), what falls due within {{ WARNING_DAYS }} days and what is waiting on you. Each line has a count and an action, such as Review or Assign, that opens the matching list.</div></li>
   <li><div>Clear Inventory, <a href="/discovered">Discovered</a>: devices the connectors found that nobody has claimed. Give each one an owner and classification, or retire it.</div></li>
   <li><div>Check Inventory, <a href="/renewals">Renewals</a> for notice dates coming up, so contracts are cancelled or renegotiated before they roll over.</div></li>
-  <li><div>Record any software request {{ "Freshservice" if entitled("intelligence") else "the service desk" }} has closed under {% if module_on("software_requests") %}<a href="/requests">Requests</a>{% else %}Requests{% endif %}.</div></li>
+  <li><div>Record any software approval or refusal in the <a href="/software">Software catalogue</a> (including pre-install decisions before any device reports the software).</div></li>
 </ol>
 {% call loop_figure("Home shows four figures, then the work queue. Each line has a count and an action. Choosing an action opens the asset list with that filter applied.") %}
 <div class="mock__chrome"><i></i><i></i><i></i><span>Home</span></div>
@@ -48,7 +48,7 @@
 
 <h2>Filtering, exporting and the API</h2>
 <p>The filters on the <a href="/assets">asset list</a> are kept in the page address, so you can bookmark a filtered list or send its link to a colleague. Export CSV, in the More menu above the asset list, downloads every column of the assets the list shows, and the API (<code>/api/v1/assets</code>) takes the same parameters and returns the same assets. The list ignores a filter value it does not recognise, such as a category that has since been removed. The API answers with an error that names the parameter instead, so a script notices.</p>
-<p>An admin can give an API token permission to add assets, change them, retire them (or bring retired ones back) and add software requests, as well as read. Each change made with a token is written to the <a href="/audit">audit log</a> under the token's name. Changes need the token itself. A browser session cannot make them.</p>
+<p>An admin can give an API token permission to add assets, change them and retire them (or bring retired ones back), as well as read. Each change made with a token is written to the <a href="/audit">audit log</a> under the token's name. Changes need the token itself. A browser session cannot make them.</p>
 <p>Every API token expires. A new token lasts 90 days unless the admin picks another length, and never more than 365 days. Admins are told when a token has 14 days left, and the Settings, <a href="/admin/tokens">API tokens</a> page shows the date and a warning badge. Rotate makes a new token with the same name, permissions and owner and revokes the old one at once, so the other system stops until you give it the new token. To avoid a gap, make a second token, move the other system to it, and then revoke the old one. A token that has expired answers 401 until you rotate or replace it.</p>
 {% if entitled("intelligence") %}
 <p>An integration that is not a person can use a service account, which an admin sets up under Settings, <a href="/admin/service-accounts">Service accounts</a>. It has its own role, Viewer or Editor, and its tokens act with that role instead of a person's. Disabling the account stops all its tokens at once, and it keeps working when the person who set it up leaves.</p>
@@ -58,11 +58,11 @@
 {% include "help_lists_section.html" %}
 
 <h2>Quick views</h2>
-<p>On the assets, people, contracts, suppliers and software requests lists, a click on a name opens a summary of that record in a panel at the side, with the list still behind it. The panel has Open full page, which goes to the record's own page, and Close. Escape and Back also close it, and the list is left exactly as it was, with its filters, sort order and place.</p>
+<p>On the assets, people, contracts and suppliers lists, a click on a name opens a summary of that record in a panel at the side, with the list still behind it. The panel has Open full page, which goes to the record's own page, and Close. Escape and Back also close it, and the list is left exactly as it was, with its filters, sort order and place.</p>
 <p>A click with the middle button, a click with Ctrl or Cmd, a new tab, or a browser with no script opens the full page instead. The New supplier, New location and New person forms on the asset form open in the same way, and what you have typed on the asset form stays there while you add the new record.</p>
 
 <h2>Searching</h2>
-<p>The search at the top of every page looks through assets, people, teams, contracts, suppliers, software requests and locations at once. It reads every field you can see on a record, custom fields included, so a serial number, a host name, a person's email or a word from the notes will find it. Part of a word is enough, and a small spelling mistake in a longer word is forgiven.</p>
+<p>The search at the top of every page looks through assets, people, teams, contracts, suppliers and locations at once. It reads every field you can see on a record, custom fields included, so a serial number, a host name, a person's email or a word from the notes will find it. Part of a word is enough, and a small spelling mistake in a longer word is forgiven.</p>
 <p>Press <kbd>Ctrl</kbd> <kbd>K</kbd> (<kbd>Cmd</kbd> <kbd>K</kbd> on a Mac), or choose the search box, to search from anywhere. Results come grouped by type, with the pages and help topics that match below them; use the arrow keys and <kbd>Enter</kbd> to open one, or <kbd>Esc</kbd> to close the search. Choose See every result for the results page, where each type can be listed in full.</p>
 <p>You only find what you could already open, and the search only offers pages your access level can open. The <a href="/assets">asset list</a> keeps its own search box for filtering the list.</p>
 
@@ -73,12 +73,6 @@
 <p>Choose <a href="/assets/new">New asset</a> and pick the category first: the form then shows only the fields that apply. Cloud services, for example, have no warranty or serial number. If the supplier, location or person you need is missing, use the <strong>+ New</strong> button beside the list to add it without leaving the form.</p>
 <p>Every change is written to the <a href="/audit">audit log</a> with who made it and the old and new values.</p>
 
-<h2>Reporting a problem or asking for a feature</h2>
-{% if problem_reports_enabled %}
-<p>Anyone signed in can report a problem or ask for a feature from any page: choose <em>Report a problem</em> in your account menu, or the same name under <em>Help</em> in the sidebar. Say what happened, or what you need; the report keeps the page you came from, the version and the time, but nothing you had typed into that page. {% if hosted %}We read every report and write our reply back on{% else %}The support accounts on this register read every report and write a reply back on{% endif %} <a href="/my-reports">My reports</a>.</p>
-<p>For something new, ask for a feature instead: <a href="/feature-requests">Feature requests</a> shows what people in your organisation have already asked for, and you can add your name to one rather than asking again.</p>
-<p>Admins can read every report and every reply. What you write stays in your register{% if hosted %}, which is hosted in the UK; our support team answers from their own access, not an account your organisation manages.{% else %}. Replies come from the support accounts on this register, which the person who looks after its server adds.{% endif %}</p>
-{% else %}
-<p>For questions about your organisation's register, contact your register administrator. To report a bug in Assizio or suggest a feature, open an issue on <a href="https://github.com/Assizio/Assizio/issues">GitHub</a>.</p>
-{% endif %}
+<h2>Support and feedback</h2>
+<p>For questions about your organisation's register, contact your register administrator. To report a bug, suggest a feature, or contact support, see <a href="/help#part-support">Support and feedback</a> on the Help index.</p>
 {% endblock %}

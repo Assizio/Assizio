@@ -82,10 +82,10 @@ class Settings:
     # CLASSIFICATION_LEVELS is no longer a setting (1.3.0): migration 0005 reads it once to seed
     # the classification_levels table, and admins manage the list under Admin, Classification.
     min_password_length: int = 12
-    # 2.36.0 (docs/PROBLEM-REPORTS-SPEC.md): install settings the organisation cannot change. Support access lets our
-    # support accounts sign in at /support; it is off unless switched on here. The intake address and this register's
-    # own key are where problem reports are announced; with either blank, reports stay in the register only.
-    support_access: bool = field(default_factory=lambda: _bool("SUPPORT_ACCESS", False))
+    # External support links (Wave 10, Item 3): optional private support URL (https only) and email address
+    # shown under Help and guidance, and used for failed-job alerts when email is configured.
+    support_url: str = field(default_factory=lambda: os.environ.get("SUPPORT_URL", "").strip())
+    support_email: str = field(default_factory=lambda: os.environ.get("SUPPORT_EMAIL", "").strip())
     # 2.50.0 (docs/HOSTING-READINESS-SPEC.md): the hosted service. Read from the environment only; app/hosting.py
     # holds the rules and nothing in the app can change it.
     hosted: bool = field(default_factory=lambda: _bool("HOSTED_MODE", False))
@@ -100,7 +100,7 @@ class Settings:
     # 3.4.0 (#352, #412): how many requests one web process runs at once, and the database connections it may hold.
     # Synchronous routes run on a thread pool (Starlette/AnyIO) and each holds one connection for the whole request, so
     # the pool (db_pool_size + db_max_overflow) is kept larger than web_threads: the headroom covers the few short
-    # extra connections a request takes (the shared rate limiter, the telemetry writer, advisory locks). Per web
+    # extra connections a request takes (the shared rate limiter, advisory locks). Per web
     # process; PostgreSQL's max_connections must cover web workers x (pool + overflow) (docs/DEPLOY.md, "Web workers").
     web_threads: int = field(default_factory=lambda: _int("WEB_THREADS", 24, 4, 200))
     db_pool_size: int = field(default_factory=lambda: _int("DB_POOL_SIZE", 10, 1, 100))
@@ -114,15 +114,11 @@ class Settings:
     worker_db_idle_in_transaction_timeout: int = field(
         default_factory=lambda: _int("WORKER_DB_IDLE_IN_TRANSACTION_TIMEOUT",
                                      DEFAULT_WORKER_DB_IDLE_IN_TRANSACTION_TIMEOUT, 60, 172_800))
-    problem_intake_url: str = field(default_factory=lambda: os.environ.get("PROBLEM_INTAKE_URL", "").strip())
-    problem_intake_key: str = field(default_factory=lambda: os.environ.get("PROBLEM_INTAKE_KEY", "").strip(),
-                                    repr=False)
     # Issue #271 (docs/MAILBOXES-SPEC.md call 15): the token the Exchange worker sends when it asks for work. Shorter
     # than 32 characters counts as unset, and then the worker endpoints answer 404.
     exchange_worker_token: str = field(default_factory=lambda: _token("EXCHANGE_WORKER_TOKEN"), repr=False)
-    # 2.59.0 (docs/AI-ACCESS-SPEC.md design call 15): the model endpoint for quick answers, its key and the deployment
-    # name. Hosting settings, read from the environment only; an organisation never types them. With any of the three
-    # blank, quick answers cannot be switched on.
+    # 2.59.0 (docs/AI-ACCESS-SPEC.md design call 15): the OpenAI-compatible model endpoint for AI enrichment,
+    # its key and the deployment name. Hosting settings, read from the environment only; an organisation never types them.
     ai_endpoint: str = field(default_factory=lambda: os.environ.get("AI_ENDPOINT", "").strip().rstrip("/"))
     ai_key: str = field(default_factory=lambda: os.environ.get("AI_KEY", "").strip(), repr=False)
     ai_deployment: str = field(default_factory=lambda: os.environ.get("AI_DEPLOYMENT", "").strip()[:100])

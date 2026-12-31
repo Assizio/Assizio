@@ -1,14 +1,12 @@
-"""Admin and support lists. Apply shared conditions to the caller's authorised query before paging."""
+"""Admin lists. Apply shared conditions to the caller's authorised query before paging."""
 
 from urllib.parse import urlencode
 
 from sqlalchemy import Date, and_, case, cast
-from sqlalchemy.orm import selectinload
 from starlette.datastructures import QueryParams
 
 from app.constants import ROLE_NAMES
-from app.models import AccessReview, AuditEvent, ProblemReport, SignInAccount, User, today_utc
-from app.platform.services import problem_reports as reports
+from app.models import AccessReview, AuditEvent, SignInAccount, User, today_utc
 from app.platform.services.access_reviews import review_company
 from app.register.services import list_filters as filters
 from app.register.services.list_filters import Column, Field
@@ -99,33 +97,6 @@ def audit_page(query, params, options):
     columns = [Column(f.key, f.label, f.key == "at") for f in fields] + [Column("changes", "Changes")]
     return page(query, "audit", "/audit", params, fields, columns, AuditEvent.id,
                 legacy=("entity_type", "actor", "action", "from", "to"), options=options)
-
-
-def report_page(db, params, *, support, user=None):
-    options = {}
-    if not support:
-        params, options = settings(db, user, "admin_problem_reports", "/admin/problem-reports", params)
-    kind = params.get("kind", "")
-    query = db.query(ProblemReport).order_by(ProblemReport.created_at.desc(), ProblemReport.id.desc())
-    if kind in reports.KINDS:
-        query = query.filter(ProblemReport.kind == kind)
-    fields = [Field("kind", "Report", "choice", ProblemReport.kind, tuple(reports.KIND_LABELS.items())),
-              Field("status", "Status", "choice", ProblemReport.status, tuple(reports.STATUS_LABELS.items())),
-              Field("name", "From", "text", ProblemReport.reporter_name),
-              Field("sent", "Sent", "date", cast(ProblemReport.created_at, Date)),
-              Field("path", "Page", "text", ProblemReport.page_path)]
-    if support:
-        key, path = "support_reports", "/support/reports"
-        fields.append(Field("notice", "Notice", "choice", ProblemReport.delivery_state,
-                            (("sent", "Sent"), ("pending", "Waiting"), ("not_set", "Kept here"))))
-        columns = [Column(f.key, f.label, f.key == "kind") for f in fields]
-    else:
-        key, path = "admin_problem_reports", "/admin/problem-reports"
-        fields.append(Field("title", "Title", "text", ProblemReport.title))
-        query = query.options(selectinload(ProblemReport.replies))
-        columns = []  # The administrator reads conversation cards, the support operator sees a table.
-    rows, context = page(query, key, path, params, fields, columns, ProblemReport.id, legacy=("kind",), options=options)
-    return dict(context, reports=rows, kind=kind if kind in reports.KINDS else "")
 
 
 def accounts(db, actor, params, staff, query):

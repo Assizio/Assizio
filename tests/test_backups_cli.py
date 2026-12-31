@@ -1,20 +1,17 @@
-"""The 2.51.0 commands (docs/HOSTED-SERVICE-SPEC.md, design calls 5, 8, 12 to 14, 23 and 24): backup-record, backup-check,
-backup-seal and backup-open through their standard streams, and the telemetry commands, through app.cli.main."""
+"""The 2.51.0 commands (docs/HOSTED-SERVICE-SPEC.md, design calls 5, 8, 12 to 14): backup-record, backup-check,
+backup-seal and backup-open through their standard streams, through app.cli.main."""
 from __future__ import annotations
 
 import hashlib
 import io
-import json
 import os
-import secrets
 import sys
-from dataclasses import replace
 from datetime import datetime, timedelta
 
 import pytest
 
 from app import cli
-from app.models import BackupRun, TelemetryDaily, TelemetryEvent, utcnow
+from app.models import BackupRun, utcnow
 from app.platform.services import backup_seal
 
 SHOW_KEY_TEXT = "MARKER-7781-not-a-key"
@@ -197,59 +194,3 @@ def test_a_private_key_file_that_is_not_a_key_exits_1(monkeypatch, tmp_path, cap
     monkeypatch.setattr(sys, "stdout", _Stream())
     assert cli.main(["backup-open", "--private-key-file", str(key_file)]) == 1
     assert capsys.readouterr().err == "The private key file is not an unencrypted PEM private key.\n"
-
-
-# ------------------------------------------------------------------ the telemetry commands (design calls 23 and 24)
-def test_telemetry_export_csv_gives_the_daily_totals_and_today_with_no_person_code(app, db, capsys):
-    today = utcnow().date()
-    person_a, person_b = secrets.token_hex(16), secrets.token_hex(16)
-    db.add(TelemetryDaily(day=today - timedelta(days=3), feature="assets", action="assets.view", role="owner",
-                          outcome="ok", version="2.50.0", count=7, total_ms=900, max_ms=300, people=2))
-    db.add(TelemetryEvent(at=utcnow(), feature="assets", action="assets.view", role="owner", outcome="ok",
-                          duration_ms=100, version="2.51.0", person=person_a))
-    db.add(TelemetryEvent(at=utcnow(), feature="assets", action="assets.view", role="owner", outcome="ok",
-                          duration_ms=250, version="2.51.0", person=person_b))
-    db.commit()
-    capsys.readouterr()
-    assert cli.main(["telemetry-export", "--format", "csv"], app=app) == 0
-    out = capsys.readouterr().out
-    assert out.splitlines() == [
-        "day,feature,action,role,outcome,version,count,total_ms,max_ms,people",
-        f"{(today - timedelta(days=3)).isoformat()},assets,assets.view,owner,ok,2.50.0,7,900,300,2",
-        f"{today.isoformat()},assets,assets.view,owner,ok,2.51.0,2,350,250,2",
-    ]
-    assert person_a not in out and person_b not in out
-
-
-def test_telemetry_export_json_gives_the_same_rows(app, db, capsys):
-    today = utcnow().date()
-    person = secrets.token_hex(16)
-    db.add(TelemetryEvent(at=utcnow(), feature="support", action="support.view", role="support", outcome="ok",
-                          duration_ms=40, version="2.51.0", person=person))
-    db.commit()
-    capsys.readouterr()
-    assert cli.main(["telemetry-export", "--format", "json", "--days", "30"], app=app) == 0
-    out = capsys.readouterr().out
-    assert json.loads(out) == [{
-        "day": today.isoformat(), "feature": "support", "action": "support.view", "role": "support", "outcome": "ok",
-        "version": "2.51.0", "count": 1, "total_ms": 40, "max_ms": 40, "people": 1}]
-    assert person not in out
-
-
-def test_telemetry_housekeeping_rolls_up_and_prints_its_summary(app, db, capsys):
-    for _ in range(2):
-        db.add(TelemetryEvent(at=utcnow() - timedelta(days=100), feature="assets", action="assets.view", role="owner",
-                              outcome="ok", duration_ms=5, version="2.50.0", person=None))
-    db.commit()
-    capsys.readouterr()
-    assert cli.main(["telemetry-housekeeping"], app=app) == 0
-    assert _lines(capsys.readouterr().out) == [
-        "telemetry-housekeeping: ok - 2 events rolled into daily totals; 0 old daily rows and 0 old errors deleted."]
-    assert db.query(TelemetryEvent).count() == 0
-
-
-def test_telemetry_warnings_with_no_intake_prints_its_summary_and_exits_0(app, capsys):
-    app.state.settings = replace(app.state.settings, problem_intake_url="", problem_intake_key="")
-    capsys.readouterr()
-    assert cli.main(["telemetry-warnings"], app=app) == 0
-    assert _lines(capsys.readouterr().out) == ["telemetry-warnings: ok - 0 new warnings; nothing to send."]

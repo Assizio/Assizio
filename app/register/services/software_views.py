@@ -7,8 +7,8 @@ from urllib.parse import urlencode
 from fastapi import HTTPException, Response
 from sqlalchemy import select
 
-from app.connectors.services import freshness
-from app.models import BusinessApplication, Company, SoftwareDecision, User
+from app.connectors.services import freshness, software_catalogue as catalogue
+from app.models import BusinessApplication, Company, SoftwareDecision, Supplier, User
 from app.platform.services import access, audit, csvio, entitlements, permissions
 from app.register.services import evidence_lists as lists, saas_catalogue as cloud
 from app.register.services import software_links, software_query as query, supplier_directory, supplier_policy as policy
@@ -306,8 +306,13 @@ def page(request, db, user, *, report=False, csv=False, detail=None, decision_er
                  else db.scalars(select(Company).order_by(Company.name_key)).all())
     recorded = decisions_for(db, scope)
     today = coverage_dates.comparison_at(request).date()
-    can_decide = (not report and scope.unrestricted and permissions.can(db, user, "suppliers", "edit")
-                  and access.current(db) is None)
+    can_decide = (
+        not report
+        and scope.unrestricted
+        and permissions.can(db, user, "suppliers", "edit")
+        and permissions.can(db, user, "assets", "edit")
+        and access.current(db) is None
+    )
     view = dict(nav="software_report" if report else "area_software", section_tabs=[], scope=scope, report=report,
                 recorded=recorded, can_decide=can_decide, today=today,
                 decision_of=lambda p: decision_of(p, recorded), review_of=lambda p: review_of(recorded.get(p.key), today),
@@ -327,11 +332,36 @@ def page(request, db, user, *, report=False, csv=False, detail=None, decision_er
     if detail:
         p, = items
         devices = device_rows(p, params.get("search", ""))
-        can_link = scope.unrestricted and permissions.can(db, user, "assets", "edit") and p.kind != "unknown" and bool(p.rows)
+        rec = recorded.get(p.key)
+        can_link = (
+            scope.unrestricted
+            and permissions.can(db, user, "assets", "edit")
+            and p.kind != "unknown"
+            and (bool(p.rows) or (rec is not None and rec.pre_install))
+        )
         ids = software_links.reviewed_apps(db, scope, [p.key]).get(p.key, set())
         apps = db.scalars(select(BusinessApplication).where(
             BusinessApplication.company_id == scope.company,
-            True if can_link else BusinessApplication.id.in_(ids)).order_by(BusinessApplication.name_key)).all()
+            True if (can_link or can_decide) else BusinessApplication.id.in_(ids)).order_by(BusinessApplication.name_key)).all()
+        active_owner_apps = (
+            db.scalars(
+                select(BusinessApplication)
+                .join(User, User.id == BusinessApplication.owner_id)
+                .where(
+                    BusinessApplication.company_id == scope.company,
+                    User.company_id == scope.company,
+                    User.is_active.is_(True),
+                )
+                .order_by(BusinessApplication.name_key)
+            ).all()
+            if can_decide
+            else []
+        )
+        suppliers = (
+            db.scalars(select(Supplier).order_by(Supplier.name)).all()
+            if can_decide
+            else []
+        )
         owners = db.scalars(select(User).where(User.company_id == scope.company, User.is_active.is_(True))
                             .order_by(User.display_name)).all() if can_link and permissions.can(db, user, "people") else []
         labels = {**DEVICE_LABELS, "version": "Evidence" if delivery == "saas" else "Version"}
@@ -344,17 +374,24 @@ def page(request, db, user, *, report=False, csv=False, detail=None, decision_er
         if controls and "darktrace_last_seen" in controls["selected"]:
             from app.register.services import link_evidence
             dates = link_evidence.source_dates(db, scope)
-        rec = recorded.get(p.key)
+        history_rows = catalogue.decision_history(db, scope.company, rec.id) if rec is not None else []
         values = decision_values or dict(
             decision=rec.decision if rec else "approved",
             next_review=(rec.next_review.isoformat() if rec and rec.next_review else ""
                          if rec else (today + timedelta(days=365)).isoformat()),
             personal_data=(rec.personal_data or "") if rec else "", ai_use=(rec.ai_use or "") if rec else "",
-            notes=(rec.notes or "") if rec else "")
+            notes=(rec.notes or "") if rec else "",
+            conditions=(rec.conditions or "") if rec else "",
+            service_desk_ref=(rec.service_desk_ref or "") if rec else "",
+            service_desk_url=(rec.service_desk_url or "") if rec else "",
+            business_app_id=str(rec.business_app_id) if rec and rec.business_app_id else "",
+            supplier_id=str(rec.supplier_id) if rec and rec.supplier_id else "",
+        )
         return render(request, "software_product.html",
                       status_code=application_error.status_code if application_error else (422 if decision_errors else 200),
                       application_error=application_error.detail if application_error else None,
                       decision_errors=decision_errors or [], decision_values=values, decision=rec,
+                      decision_history=history_rows, suppliers=suppliers, active_owner_apps=active_owner_apps,
                       decision_open=can_decide and delivery == "installed" and p.kind != "unknown",
                       **view, product=p, devices=devices[start:start+size],
                       controls=controls, labels=labels, dates=dates,

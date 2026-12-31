@@ -342,12 +342,11 @@ def test_secondary_text_on_selected_items_is_readable_with_a_black_brand(open_pa
 
 
 def test_every_selection_cell_wraps_its_box_in_a_label():
-    """The browser check above opens three lists; the discovered list and the stock-take results share the markup."""
+    """The browser check above opens three lists; the discovered list shares the markup."""
     root = Path(__file__).resolve().parents[1]
     cells = [(path.name, cell) for folder in ("app", "ee") for path in (root / folder).rglob("*.html")
              for cell in re.findall(r'<td class="c-select">.*?</td>', path.read_text(encoding="utf-8"))]
-    assert {name for name, _ in cells} >= {"assets_list.html", "contracts_list.html", "people_list.html", "discovered.html",
-                                           "stock_take_results.html"}
+    assert {name for name, _ in cells} >= {"assets_list.html", "contracts_list.html", "people_list.html", "discovered.html"}
     for name, cell in cells:
         assert re.fullmatch(r'<td class="c-select"><label><input type="checkbox".*><span class="visually-hidden">Select .+</span></label></td>',
                             cell), (name, cell)

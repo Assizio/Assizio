@@ -18,15 +18,14 @@ from lxml.html import document_fromstring
 from sqlalchemy import false
 
 from app.models import (AppSetting, Asset, AssetCheckout, Contract, CustomField, LicenceProduct, Location,
-                        SoftwareRequest, Supplier, SupportOperator, Team, TeamMember, User)
+                        Supplier, Team, TeamMember, User)
 from app.collaboration.services import checkouts, confirmations
-from app.platform.services import portal, support_access, totp
+from app.platform.services import portal
 from app.register.services import search, search_scope, teams
 from app.register.services.search_scope import NOTHING, SearchScope, UnknownKind, scope_for
 from tests.html_query import one
 
 WORD = "zephyrine"  # in a field of one record of every kind
-SUPPORT_PASSWORD = "support password 1234"  # a throwaway test account's  # pragma: allowlist secret
 TENANT = "11111111-2222-3333-4444-555555555555"
 OTHER_TENANT = "99999999-8888-7777-6666-555555555555"
 # Licence products (2.38.0) are for Editors and Admins; a Viewer's search has every other kind.
@@ -52,8 +51,7 @@ def _every_kind(db, make_asset, make_contract):
     team = Team(name=f"Team {WORD}", name_key=f"team {WORD}", source="manual")
     supplier = Supplier(name=f"Supplier {WORD}", country="United Kingdom")
     location = Location(name=f"Office {WORD}", kind="Office")
-    request = SoftwareRequest(application_name=f"App {WORD}", decision="approved")
-    db.add_all([team, supplier, location, request])
+    db.add_all([team, supplier, location])
     db.commit()
     contract = make_contract(name=f"Contract {WORD}")
     db.add(AppSetting(key=teams.DIRECTORY_KEY, value={"tenant_id": TENANT, "client_id": TENANT}))
@@ -61,7 +59,7 @@ def _every_kind(db, make_asset, make_contract):
                              sku_part_number="SPE_E3", product_name=f"Microsoft 365 {WORD}")
     db.add(licence)
     db.commit()
-    return {"asset": asset, "team": team, "supplier": supplier, "location": location, "request": request,
+    return {"asset": asset, "team": team, "supplier": supplier, "location": location,
             "contract": contract, "licence": licence}
 
 
@@ -78,9 +76,6 @@ def test_scope_for_each_kind_of_caller(db):
     assert scope_for(staff) == SearchScope("own", staff.id, "staff", company_id=staff.company_id)
     for user in (viewer, editor, admin):
         assert scope_for(user).level == "register" and scope_for(user).user_id == user.id
-    op = SupportOperator(id=1, email="pat@support.test", display_name="Pat", password_hash="x", mfa_secret="x",
-                         mfa_counter=0, failed_logins=0, is_active=True)
-    assert scope_for(op) is NOTHING  # a support account is never a register user
     odd = User(id=99, email="odd@x.test", display_name="Odd", role="owner", is_active=True)
     assert scope_for(odd) is NOTHING  # a role the scope does not know finds nothing
     # The same in a session (the detached case above returns NOTHING for another reason): the database refuses an
@@ -311,30 +306,13 @@ def test_staff_pages_show_only_their_items(app, db, make_asset):
 
 
 # ------------------------------------------------------------------ nobody else
-def test_anonymous_and_support_sessions_find_nothing(app, db, make_asset, make_contract):
+def test_anonymous_sessions_find_nothing(app, db, make_asset, make_contract):
     _every_kind(db, make_asset, make_contract)
-    app.state.settings = replace(app.state.settings, support_access=True)
-    op, uri = support_access.add_operator(db, "pat@support.test", "Pat", SUPPORT_PASSWORD,
-                                          app.state.settings.encryption_key, 12)
-    db.commit()
-    secret = totp.from_base32(parse_qs(urlparse(uri).query)["secret"][0])
-    support = TestClient(app, follow_redirects=False)
-    login = document_fromstring(support.get("/support/login").text)
-    form = one(login.xpath("//form[@method='post' and @action='/support/login']"), "support sign-in form")
-    field = one(form.xpath(".//input[@name='csrf_token']"), "support CSRF field")
-    assert field.get("type") == "hidden"
-    token = field.get("value")
-    assert token and '"' not in token
-    signed = support.post("/support/login", data={"csrf_token": token, "email": op.email,
-                                                  "password": SUPPORT_PASSWORD,
-                                                  "code": totp.code_at(secret, totp.step_at(time.time()))})
-    assert signed.status_code == 303
     anonymous = TestClient(app, follow_redirects=False)
-    for client in (support, anonymous):
-        for path in (f"/search?q={WORD}", f"/search/all?q={WORD}", f"/search/assets?q={WORD}"):
-            response = client.get(path)
-            assert response.status_code in (303, 401), path
-            assert WORD not in response.text, path
+    for path in (f"/search?q={WORD}", f"/search/all?q={WORD}", f"/search/assets?q={WORD}"):
+        response = anonymous.get(path)
+        assert response.status_code in (303, 401), path
+        assert WORD not in response.text, path
 
 
 def test_nothing_scope_costs_no_query(db, monkeypatch):

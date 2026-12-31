@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block title %}Admin consent &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{{ page_head("Microsoft 365 admin consent", purpose="Result returned by Microsoft Entra ID after an administrator consent prompt.") }}
+<section class="card" aria-labelledby="consent-title">
+  <h2 id="consent-title">Admin consent</h2>
+  <p>{{ message }}</p>
+  <p class="actions"><a class="btn secondary" href="/admin/sign-in">Back to sign-in settings</a></p>
+</section>
+{% endblock %}

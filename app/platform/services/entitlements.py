@@ -30,7 +30,7 @@ MODULE_LABELS: dict[str, str] = {
 MODULE_DESCRIPTIONS: dict[str, str] = {
     INTELLIGENCE: (
         "Multi-source asset intelligence, security connectors, on-site collector, Explorer graph, "
-        "coverage gaps, Report Builder, Trends, compliance packs, multi-company and AI hub."
+        "coverage gaps, Report Builder, Trends, compliance packs and AI hub."
     ),
     IDENTITY: (
         "Identity and Non-Human Identity (NHI) governance: Microsoft 365 directory, enterprise apps, "
@@ -64,9 +64,8 @@ ROUTER_ENTITLEMENTS: dict[str, str | tuple[str, ...]] = {}
 COMMERCIAL_PATHS: dict[str, tuple[str, ...]] = {
     "/account/assistants": (INTELLIGENCE,),
     "/admin/ai": (INTELLIGENCE,),
-    "/admin/companies": (INTELLIGENCE,),
-    "/admin/coverage-alerts": (INTELLIGENCE,),
     "/admin/email-alerts": (INTELLIGENCE,),
+    "/admin/field-priorities": (INTELLIGENCE,),
     "/admin/observed-connections": (INTELLIGENCE,),
     "/admin/relationship-evidence": (INTELLIGENCE,),
     "/admin/roles": (INTELLIGENCE,),
@@ -85,6 +84,7 @@ COMMERCIAL_PATHS: dict[str, tuple[str, ...]] = {
     "/integrations/vcenter/missing": (INTELLIGENCE,),
     "/mailboxes": (IDENTITY,),
     "/people/{}/access": (IDENTITY,),
+    "/reconciliation/explain": (INTELLIGENCE,),
     "/reports/api": (INTELLIGENCE,),
     "/reports/builder": (INTELLIGENCE,),
     "/reports/coverage": (INTELLIGENCE,),

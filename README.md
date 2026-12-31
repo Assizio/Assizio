@@ -14,7 +14,7 @@
   <a href="LICENSE"><img alt="Core licence: Apache 2.0" src="https://img.shields.io/badge/Core-Apache%202.0-6A48B9?style=flat-square"></a>
   <a href="#try-it-in-a-few-minutes"><img alt="Runs on Docker Engine 28.0.0+" src="https://img.shields.io/badge/Docker%20Engine-28.0.0%2B-2496ED?style=flat-square&logo=docker&logoColor=white"></a>
   <a href="#under-the-bonnet"><img alt="FastAPI and PostgreSQL 18" src="https://img.shields.io/badge/Stack-FastAPI%20%C2%B7%20PostgreSQL%2018-336791?style=flat-square"></a>
-  <a href="#frequently-asked-questions"><img alt="Self-hosted and privacy-first" src="https://img.shields.io/badge/Self--Hosted-Zero%20Telemetry%20by%20Default-0E8A16?style=flat-square"></a>
+  <a href="#frequently-asked-questions"><img alt="Self-hosted and privacy-first" src="https://img.shields.io/badge/Self--Hosted-Zero%20Telemetry-0E8A16?style=flat-square"></a>
 </p>
 
 <p align="center">
@@ -38,17 +38,17 @@ Assizio puts those records in one place, on your own server:
 - **One reconciled register.** Assizio Core pulls in records from Microsoft Entra ID, Microsoft Intune and spreadsheets. Assizio Intelligence and Assizio Identity add security, cloud, virtualisation and directory tools.
 - **Governance and audit evidence.** Track hardware and software lifecycles, owner confirmations, equipment loans, WEEE disposal batches and ISO/IEC 27002:2022 control evidence. GDPR person export and erasure are built in, and the audit log is hash-chained so that tampering shows.
 - **An accessible interface.** Pages are rendered on the server, with light and dark themes, comfortable and compact densities, keyboard navigation (`Ctrl+K`), WCAG 2.2 AA accessibility and a strict Content Security Policy.
-- **Self-hosted and private.** Assizio runs under Docker Compose with a read-only container filesystem, and sends no telemetry by default.
+- **Self-hosted and private.** Assizio runs under Docker Compose with a read-only container filesystem and includes no in-app usage telemetry.
 
 > [!NOTE]
-> **Assizio Core 4.9.0** is free and open source under Apache 2.0. You build it locally from source with Docker Compose; a signed public Core Docker image is planned for a later release. The commercial modules, Assizio Intelligence and Assizio Identity, are delivered separately. For availability and pricing, email `licensing@assizio.com`.
+> **Assizio Core 4.21.0** is free and open source under Apache 2.0. You build it locally from source with Docker Compose; a signed public Core Docker image is planned for a later release. The commercial modules, Assizio Intelligence and Assizio Identity, are delivered separately. For availability and pricing, email `licensing@assizio.com`.
 
 ## How Assizio works
 
 ```mermaid
 flowchart LR
   subgraph Sources["Connected Systems & Imports"]
-    C1["Core (Apache 2.0)<br/>Entra ID People · Intune Devices<br/>M365 Licences · Lenovo Warranty<br/>CSV & REST API v1"]
+    C1["Core (Apache 2.0)<br/>Entra ID People · Intune Devices<br/>M365 Licences · CSV & REST API v1"]
     C2["Intelligence (Paid)<br/>Defender · Tenable · Azure<br/>vCenter · ConfigMgr · Snow<br/>Freshservice · On-Site Collector"]
     C3["Identity (Paid)<br/>Entra Directory & Apps<br/>Exchange Mailboxes · SharePoint"]
   end
@@ -58,7 +58,7 @@ flowchart LR
   end
 
   subgraph Outcomes["Operational & Security Outcomes"]
-    O1["IT Operations (Core)<br/>Owner Confirmations · Check-outs<br/>Stock-takes · QR Labels · Renewals"]
+    O1["IT Operations (Core)<br/>Owner Confirmations · Check-outs<br/>Moves · Repairs · Disposals · Renewals"]
     O2["Asset Intelligence (Intelligence)<br/>Coverage Matrix · Blast Radius<br/>Compound Risk Cases · Trends"]
     O3["Governance & AI (Core + Paid)<br/>ISO 27001 Register · Access Reviews<br/>Leavers · REST API · MCP Hub"]
   end
@@ -118,10 +118,10 @@ Assizio Core is a complete, production-ready register of IT assets, applications
 | Area | Included free in Assizio Core |
 | --- | --- |
 | Register | Hardware, software, cloud services, suppliers, contracts, renewals, locations, people and teams, with custom categories, custom fields, classification levels and basic tag management. |
-| Asset lifecycle | Owner confirmations (*My items*), laptop check-outs and loan agreements, asset moves and delivery receipts, repair tracking, physical stock-takes, WEEE disposal batches with evidence, and printable QR code labels. |
+| Asset lifecycle | Owner confirmations (*My items*), laptop check-outs and loan agreements, asset moves and delivery receipts, repair tracking, and WEEE disposal batches with evidence. |
 | Governance and compliance | ISO/IEC 27002:2022 control mapping and printable Annex A 5.9 asset register, tamper-evident hash-chained audit log, basic Access Reviews, and built-in GDPR person data export and erasure. |
 | Sign-in and access control | Local passwords with authenticator-app TOTP MFA and recovery codes, Microsoft Entra ID SSO, and Viewer, Editor, Admin and Staff (*My items*) roles. |
-| Connectors and automation | Microsoft Entra ID people import, Microsoft Intune managed devices, basic Microsoft 365 licences, Lenovo warranty lookups, CSV import and export, REST API v1, saved views, global search (`Ctrl+K`), email notifications and service desk hand-off. |
+| Connectors and automation | Microsoft Entra ID people import, Microsoft Intune managed devices, basic Microsoft 365 licences, CSV import and export, REST API v1, saved views, global search (`Ctrl+K`), email notifications and service desk hand-off. |
 | Hardened operations | PostgreSQL `JSONB` with GIN indexes, read-only container root filesystems, hash-verified Python dependency locks and automated database migrations. |
 
 ## Try it in a few minutes
@@ -129,14 +129,14 @@ Assizio Core is a complete, production-ready register of IT assets, applications
 You'll need Linux with Docker Engine 28.0.0 or later and the Docker Compose plugin.
 
 ```bash
-git clone --branch v4.9.0 https://github.com/assizio/assizio.git
+git clone --branch v4.21.0 https://github.com/assizio/assizio.git
 cd assizio
 ./install.sh --admin-email admin@example.org --plain-http --demo
 ```
 
 The first run downloads and builds the Core image, so there's time to put the kettle on. When it finishes, it prints your generated admin password once. Copy it, open `http://127.0.0.1:8000/`, and sign in.
 
-Assizio Core opens with the fictional [Harbourside demo](docs/HARBOURSIDE.md) company already loaded, so you can try assets, lifecycle flows, ISO 27002 reporting and QR labels straight away. Everything you see in `--demo` runs in free Core.
+Assizio Core opens with the fictional [Harbourside demo](docs/HARBOURSIDE.md) company already loaded, so you can try assets, lifecycle flows and ISO 27002 reporting straight away. Everything you see in `--demo` runs in free Core.
 
 > [!WARNING]
 > `--plain-http` and `--demo` are for local evaluation only. Do not use either flag with production data.
@@ -144,7 +144,7 @@ Assizio Core opens with the fictional [Harbourside demo](docs/HARBOURSIDE.md) co
 ### Use it for real
 
 ```bash
-git clone --branch v4.9.0 https://github.com/assizio/assizio.git
+git clone --branch v4.21.0 https://github.com/assizio/assizio.git
 cd assizio
 ./install.sh --admin-email you@yourcompany.com
 ```
@@ -165,7 +165,7 @@ The [Deployment Guide](docs/DEPLOY.md) covers proxy headers, backups and bringin
 ```bash
 cd assizio
 git fetch --tags origin
-git checkout v4.9.0   # use the release you want
+git checkout v4.21.0   # use the release you want
 docker compose up -d --build --wait
 ```
 
@@ -180,10 +180,10 @@ Core is free forever under Apache 2.0. Assizio Intelligence and Assizio Identity
 | Hardware, software, cloud, suppliers, contracts, locations, people & custom fields | ✓ | ✓ | ✓ |
 | Password + TOTP MFA (authenticator app & recovery codes) and Microsoft Entra ID SSO | ✓ | ✓ | ✓ |
 | Viewer, Editor, Admin, and Staff (*My items*) roles | ✓ | ✓ | ✓ |
-| Owner confirmations, check-outs, moves, repairs, stock-takes, disposals & QR labels | ✓ | ✓ | ✓ |
+| Owner confirmations, check-outs, moves, repairs & WEEE disposals | ✓ | ✓ | ✓ |
 | ISO/IEC 27002:2022 control mapping, printable Annex A 5.9 register, GDPR export/erasure, CSV & REST API v1 | ✓ | ✓ | ✓ |
 | Tamper-evident hash-chained audit log, basic Access Reviews & basic tag management | ✓ | ✓ | ✓ |
-| Entra ID people import, Microsoft Intune, basic M365 licences & Lenovo warranty lookups | ✓ | ✓ | ✓ |
+| Entra ID people import, Microsoft Intune & basic M365 licences | ✓ | ✓ | ✓ |
 | Defender, Tenable, vCenter, ConfigMgr, Azure, Snow, Freshservice & On-Site Collector | | ✓ | |
 | Business services, interactive Explorer blast-radius map, observed connections & software sources | | ✓ | |
 | Inventory differences matrix, ISO 27001 audit pack, coverage & staleness alerts, report builder & trends | | ✓ | |
@@ -219,8 +219,7 @@ No. Assizio connects read-only to the management and security systems you author
 
 Your register stays in your own PostgreSQL database. Assizio makes outbound connections only for integrations you configure:
 - Microsoft sign-in and imports contact Microsoft Graph; email notifications use your configured mail service.
-- If enabled, Lenovo warranty lookups send eligible Lenovo serial numbers to Lenovo using your own client ID.
-- In-app problem reports, feature requests, and usage recording are off by default on self-hosted Core. None of it leaves your server unless an operator turns it on and configures an intake endpoint.
+- Assizio includes no in-app usage telemetry, problem-reporting backend, or vendor phone-home endpoint.
 </details>
 
 ## Guides

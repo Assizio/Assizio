@@ -22,7 +22,7 @@
 <section class="card sw-decision" id="decision">
   <h2>Decision</h2>
   {% if decision_open %}
-  {{ form_errors(decision_errors, ids={'decision': 'decision-choice', 'next_review': 'decision-review', 'personal_data': 'decision-pd', 'ai_use': 'decision-ai', 'notes': 'decision-notes'}) }}
+  {{ form_errors(decision_errors, ids={'decision': 'decision-choice', 'next_review': 'decision-review', 'personal_data': 'decision-pd', 'ai_use': 'decision-ai', 'conditions': 'decision-conditions', 'service_desk_ref': 'decision-ref', 'service_desk_url': 'decision-url', 'business_app_id': 'decision-app', 'supplier_id': 'decision-supplier', 'notes': 'decision-notes'}) }}
   <form method="post" action="/software/{{ product.key }}/decision?company_id={{ scope.company }}&amp;context={{ params.context }}&amp;delivery={{ delivery }}&amp;comparison_at={{ params.comparison_at }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <div class="form-grid">
@@ -57,6 +57,37 @@
         </select>
         {{ field_error(decision_errors, 'ai_use') }}
       </div>
+      <div class="col-4">
+        <label for="decision-ref">Service desk / GRC reference</label>
+        <input type="text" id="decision-ref" name="service_desk_ref" maxlength="120" value="{{ decision_values.service_desk_ref or '' }}" placeholder="SR-12345"{{ invalid(decision_errors, 'service_desk_ref') }}>
+        {{ field_error(decision_errors, 'service_desk_ref') }}
+      </div>
+      <div class="col-4">
+        <label for="decision-url">Reference link</label>
+        <input type="url" id="decision-url" name="service_desk_url" maxlength="500" value="{{ decision_values.service_desk_url or '' }}" placeholder="https://..."{{ invalid(decision_errors, 'service_desk_url') }}>
+        {{ field_error(decision_errors, 'service_desk_url') }}
+      </div>
+      <div class="col-4">
+        <label for="decision-app">Linked business application</label>
+        <select id="decision-app" name="business_app_id"{{ invalid(decision_errors, 'business_app_id') }}>
+          <option value="">None</option>
+          {% for app in active_owner_apps %}<option value="{{ app.id }}"{% if decision_values.business_app_id == (app.id|string) %} selected{% endif %}>{{ app.name }}</option>{% endfor %}
+        </select>
+        {{ field_error(decision_errors, 'business_app_id') }}
+      </div>
+      <div class="col-4">
+        <label for="decision-supplier">Supplier</label>
+        <select id="decision-supplier" name="supplier_id"{{ invalid(decision_errors, 'supplier_id') }}>
+          <option value="">None</option>
+          {% for sup in suppliers %}<option value="{{ sup.id }}"{% if decision_values.supplier_id == (sup.id|string) %} selected{% endif %}>{{ sup.name }}</option>{% endfor %}
+        </select>
+        {{ field_error(decision_errors, 'supplier_id') }}
+      </div>
+      <div class="wide">
+        <label for="decision-conditions">Conditions</label>
+        <textarea id="decision-conditions" name="conditions" rows="2" maxlength="2000" placeholder="Optional approval conditions or restrictions"{{ invalid(decision_errors, 'conditions') }}>{{ decision_values.conditions or '' }}</textarea>
+        {{ field_error(decision_errors, 'conditions') }}
+      </div>
       <div class="wide">
         <label for="decision-notes">Notes</label>
         <textarea id="decision-notes" name="notes" rows="3" maxlength="2000"{{ invalid(decision_errors, 'notes') }}>{{ decision_values.notes }}</textarea>
@@ -72,6 +103,9 @@
     <dt>Next review</dt><dd>{% set due = review_of(product) %}{% if due %}{{ decision.next_review.day }} {{ decision.next_review.strftime('%b %Y') }}{% if due[1] %} <span class="badge {{ due[1] }}">{{ due[0] }}</span>{% endif %}{% else %}Not set{% endif %}</dd>
     <dt>Personal data</dt><dd>{{ {'yes': 'Yes', 'no': 'No'}.get(decision.personal_data, 'Not assessed') }}</dd>
     <dt>AI use</dt><dd>{{ label_ai.get(decision.ai_use, 'Not assessed') }}</dd>
+    {% set safe_ref_url = decision.service_desk_url if decision.service_desk_url and decision.service_desk_url.startswith('https://') else none %}
+    {% if decision.service_desk_ref or safe_ref_url %}<dt>Reference</dt><dd>{% if safe_ref_url %}<a href="{{ safe_ref_url }}" rel="noopener noreferrer">{{ decision.service_desk_ref or safe_ref_url }}</a>{% else %}{{ decision.service_desk_ref }}{% endif %}</dd>{% endif %}
+    {% if decision.conditions %}<dt>Conditions</dt><dd class="notes-text">{{ decision.conditions }}</dd>{% endif %}
     {% if decision.notes %}<dt>Notes</dt><dd class="notes-text">{{ decision.notes }}</dd>{% endif %}
     {% if decision.decided_by %}<dt>Decided by</dt><dd>{{ decision.decided_by }}{% if decision.decided_at %} · {{ decision.decided_at.day ~ ' ' ~ decision.decided_at.strftime('%b %Y') }}{% endif %}</dd>{% endif %}
     {% else %}
@@ -79,10 +113,40 @@
     {% endif %}
   </dl>
   {% endif %}
+  {% if decision_history %}
+  <details class="sw-history">
+    <summary>Decision and review history ({{ decision_history | length }})</summary>
+    <div class="table-wrap">
+      <table class="list">
+        <thead>
+          <tr>
+            <th scope="col">Recorded</th>
+            <th scope="col">Stage</th>
+            <th scope="col">Outcome</th>
+            <th scope="col">Reviewer</th>
+            <th scope="col">Notes &amp; conditions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for h in decision_history %}
+          <tr>
+            <td>{{ timestamp_cell(h.recorded_at) }}</td>
+            <td>{{ h.stage | replace('_', ' ') | capitalize }}</td>
+            <td><span class="badge {{ 'ok' if h.decision == 'approved' else ('bad' if h.decision in ('denied', 'rejected') else 'info') }}">{{ h.decision | replace('_', ' ') | capitalize }}</span></td>
+            <td>{{ h.reviewer_name or "—" }}</td>
+            <td>
+              {% if h.conditions %}<div><strong>Conditions:</strong> {{ h.conditions }}</div>{% endif %}
+              {% if h.notes %}<div>{{ h.notes }}</div>{% endif %}
+              {% if not h.conditions and not h.notes %}<span class="quiet">—</span>{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+  {% endif %}
 </section>
-{% if module_on("software_requests") and can("requests") and product.requests %}
-<p>Original decisions {% for id in product.requests %}<a href="/requests/{{ id }}">Request {{ id }}</a> {% endfor %}</p>
-{% endif %}
 {% if activity.rows %}{{ software_usage(activity) }}{% else %}
 <section class="card sw-usage" aria-labelledby="sw-usage-title">
   <h2 id="sw-usage-title">Software activity</h2>

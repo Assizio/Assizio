@@ -3,9 +3,25 @@
 {% from "_header_more.html" import header_more with context %}
 {% block title %}Suggestions &middot; {{ branding.product_name }}{% endblock %}
 {% block content %}
-{#- DDR-015: the Query ribbon is the only filter surface (Status, Severity, Check, Owner, Team and Company show as its
-    pills), then Cases / Live checks, one list at a time, then the check strip. -#}
-{% call page_head("Suggestions", purpose="Review findings and decide what needs attention.") %}{% endcall %}
+{#- DDR-039 (superseding DDR-015): unified stored Governance Inbox with Option A (Detailed list) and
+    Option C (Compact triage + persistent inspector) layout toggle, Query ribbon, and single check strip. -#}
+{% call page_head("Suggestions", purpose="Review findings across devices, coverage, identity, and lifecycle. Every finding is one stored case.") %}
+  {% if can_refresh %}
+  <form method="post" action="/suggestions/refresh" class="sugg-action">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="view" value="{{ view }}">
+    <input type="hidden" name="tier" value="{{ tier }}">
+    <input type="hidden" name="severity" value="{{ severity }}">
+    <input type="hidden" name="check" value="{{ check }}">
+    <input type="hidden" name="feed" value="{{ feed }}">
+    <input type="hidden" name="layout" value="{{ layout }}">
+    {% if selected_card %}<input type="hidden" name="selected" value="{{ selected_card.id }}">{% endif %}
+    {% if current_page and current_page > 1 %}<input type="hidden" name="page" value="{{ current_page }}">{% endif %}
+    {% for key in ('expr', 'q', 'owner', 'team') if filters.params.get(key) %}<input type="hidden" name="{{ key }}" value="{{ filters.params[key] }}">{% endfor %}
+    <button type="submit" class="btn secondary">Refresh all findings</button>
+  </form>
+  {% endif %}
+{% endcall %}
 {% if filters.model %}
   {% from "_macros.html" import list_controls with context %}
   {{ list_controls(filters.model, other=chips) }}
@@ -14,8 +30,8 @@
 {% endif %}
 {% if ai_enabled %}
 <nav class="tabs" aria-label="Suggestion source">
-  <a href="{{ filters.link('/suggestions?view=' ~ view ~ '&severity=' ~ severity) }}"{% if not ai %} aria-current="page" class="active"{% endif %}>Rule-based ({{ rule_count }})</a>
-  <a href="{{ filters.link('/suggestions?tier=ai_enrichment&view=' ~ ('open' if view == 'usage' else view) ~ '&severity=' ~ severity) }}"{% if ai %} aria-current="page" class="active"{% endif %}>AI proposals ({{ ai_count }})</a>
+  <a href="{{ filters.link('/suggestions?view=' ~ view ~ '&severity=' ~ severity ~ ('&layout=' ~ layout if layout == 'split' else '')) }}"{% if not ai %} aria-current="page" class="active"{% endif %}>Rule-based ({{ rule_count }})</a>
+  <a href="{{ filters.link('/suggestions?tier=ai_enrichment&view=' ~ ('open' if view == 'usage' else view) ~ '&severity=' ~ severity ~ ('&layout=' ~ layout if layout == 'split' else '')) }}"{% if ai %} aria-current="page" class="active"{% endif %}>AI proposals ({{ ai_count }})</a>
 </nav>
 {% endif %}
 {% if ai %}<p>AI enrichment proposed these values from the available record details. Check each change before accepting it.</p>{% endif %}
@@ -23,7 +39,7 @@
 <details class="card">
   <summary>Reviewed dependencies to check ({{ changes | length }})</summary>
   <ul>{% for client, left, server, right, reason in changes %}
-    <li><a href="/assets/{{ client }}">{{ left }}</a> depends on <a href="/assets/{{ server }}">{{ right }}</a> · {{ reason }}</li>
+    <li><a href="/assets/{{ client }}">{{ left }}</a> depends on <a href="/assets/{{ server }}">{{ right }}</a> &middot; {{ reason }}</li>
   {% endfor %}</ul>
 </details>
 {% endif %}
@@ -36,7 +52,7 @@
   <summary>{{ {'missing': 'Missing from an expected source', 'retired': 'Recently seen and marked inactive', 'ambiguous': 'Conflicting matches', 'unmatched': 'Unmatched inventory'}.get(group.grouper, 'Review inventory') }} ({{ group.list | length }})</summary>
   <ul>{% for item in group.list %}
     <li>{% if item.asset_id %}<a href="/assets/{{ item.asset_id }}">Asset {{ item.asset_id }}</a>{% else %}Record {{ item.record_id }}{% endif %}
-    · Darktrace {{ item.instance_id }} · seen {{ item.seen | date }}{% if item.complete %} · missing from {{ item.complete | join(', ') }}{% endif %}</li>
+    &middot; Darktrace {{ item.instance_id }} &middot; seen {{ item.seen | date }}{% if item.complete %} &middot; missing from {{ item.complete | join(', ') }}{% endif %}</li>
   {% endfor %}</ul>
 </details>
 {% endfor %}
@@ -44,7 +60,7 @@
 {% endif %}
 
 {# @component
-when_to_use: One Suggestions filter (Status, Severity, Owner, Team, Company) as a menu of links that add a ribbon pill.
+when_to_use: One Suggestions filter (Status, Severity, Feed status, Owner, Team) as a menu of links that add a ribbon pill.
 not_for: Commands, or any list whose fields the Query ribbon's own Filter dialog already offers.
 canonical_example: {{ picker("pick-status", "Status", status_links, status_label) }}
 #}{%- macro picker(id, label, links, current="") -%}
@@ -58,30 +74,22 @@ canonical_example: {{ picker("pick-status", "Status", status_links, status_label
 {%- endif %}
 {%- endmacro %}
 <div class="sugg-bar">
-  {% if not ai %}
-  <nav class="tabs sugg-lists" aria-label="Which list">
-    <a href="{{ list_hrefs.cases }}"{% if listing == 'cases' %} aria-current="page" class="active"{% endif %}>Cases <span class="sugg-n">{{ case_count }}</span></a>
-    <a href="{{ list_hrefs.live }}"{% if listing == 'live' %} aria-current="page" class="active"{% endif %}>Live checks <span class="sugg-n">{{ live_count }}</span></a>
+  <nav class="tabs sugg-lists" aria-label="Inbox layout">
+    <a href="{{ layout_hrefs.list }}"{% if layout != 'split' %} aria-current="page" class="active"{% endif %}>Detailed list <span class="sugg-n">{{ case_count }}</span></a>
+    <a href="{{ layout_hrefs.split }}"{% if layout == 'split' %} aria-current="page" class="active"{% endif %}>Compact triage</a>
   </nav>
-  {% endif %}
-  {% set has_pickers = (listing == 'cases' and (status_links or severity_links)) or (not ai and (owner_links or team_links or company_links)) %}
-  {% if has_pickers %}
   <div class="sugg-pickers" role="group" aria-label="Add a filter">
-    {% if listing == 'cases' %}
     {{ picker("pick-status", "Status", status_links, status_label) }}
     {{ picker("pick-severity", "Severity", severity_links, severity | capitalize if severity else "Any severity") }}
-    {% endif %}
     {% if not ai %}
+    {{ picker("pick-feed", "Feed status", feed_links, feed_label) }}
     {{ picker("pick-owner", "Owner", owner_links) }}
     {{ picker("pick-team", "Team", team_links) }}
-    {{ picker("pick-company", "Company", company_links) }}
     {% endif %}
   </div>
-  {% endif %}
 </div>
 
 {% if not ai %}
-{%- set some = strip | selectattr("count") | list %}
 {%- set empty = strip | rejectattr("count") | rejectattr("current") | list %}
 <nav class="type-strip sugg-strip" aria-label="Checks">
   <ul>
@@ -106,62 +114,12 @@ canonical_example: {{ picker("pick-status", "Status", status_links, status_label
 {% endif %}
 {% endif %}
 
-{% if listing == "cases" %}
-{% include "suggestions_inbox.html" %}
+{% if layout == "split" %}
+{% include "suggestions_split.html" %}
 {% else %}
-<section class="sugg-section" aria-labelledby="sugg-list-title">
-  <h2 id="sugg-list-title" class="visually-hidden">{% if dismissed %}Dismissed live checks{% else %}Live checks{% endif %}</h2>
-  {% if dismissed %}<p class="panel-purpose">Each one was dismissed for everyone, with its reason. Bring one back to list it again.</p>{% endif %}
-  {% if rows %}
-  <ol class="sugg-list sugg-list--rows">
-    {% for r in rows %}
-    <li class="sugg-row" id="suggestion-{{ r.index }}">
-      <p class="sugg-row__meta"><span class="notif-kind">{{ r.label }}</span>{% if r.due %} <span class="sugg-row__date"><time datetime="{{ r.due_iso }}">{{ r.due }}</time></span>{% endif %}</p>
-      <p class="sugg-row__title"><a href="{{ r.link }}">{{ r.name }}</a></p>
-      <p class="sugg-row__why">{{ r.why }} <span class="sugg-row__step">{{ r.step }}</span></p>
-      {% if dismissed %}
-      <dl class="sugg-dismissal">
-        <div><dt>Dismissed by</dt><dd>{{ r.who }}</dd></div>
-        <div><dt>When</dt><dd>{{ r.when }}</dd></div>
-        <div><dt>Why</dt><dd>{{ r.reason }}</dd></div>
-        <div><dt>Until</dt><dd>{{ r.until }}</dd></div>
-      </dl>
-      {% if r.can_dismiss %}
-      <form method="post" action="/suggestions/restore" class="sugg-action">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <input type="hidden" name="dismissal_id" value="{{ r.dismissal_id }}">
-        <input type="hidden" name="back" value="{{ back }}">
-        <button type="submit" class="btn secondary small">Bring back<span class="visually-hidden">: {{ r.name }}</span></button>
-      </form>
-      {% endif %}
-      {% elif r.send or r.can_dismiss %}
-      <div class="sugg-row__actions">
-        {% if r.send %}
-        <form method="post" action="/send" class="sugg-action">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-          <input type="hidden" name="kind" value="asset">
-          <input type="hidden" name="ids" value="{{ r.record_id }}">
-          <input type="hidden" name="template" value="{{ r.template }}">
-          <input type="hidden" name="apply_template" value="1">
-          <button type="submit" class="btn secondary small">Send to the service desk<span class="visually-hidden">: {{ r.name }}</span></button>
-        </form>
-        {% endif %}
-        {% if r.can_dismiss %}
-        <a class="btn secondary small" data-case-sheet="row" href="/suggestions/dismiss?{{ {'check': r.check, 'kind': r.kind, 'record_id': r.record_id, 'subject': r.subject, 'back': back} | urlencode }}">Dismiss<span class="visually-hidden">: {{ r.name }}</span></a>
-        {% endif %}
-      </div>
-      {% endif %}
-    </li>
-    {% endfor %}
-  </ol>
-  {% with page=live_page, pages=live_pages, prev_url=live_previous, next_url=live_following %}{% include "_admin_pager.html" %}{% endwith %}
-  {% elif dismissed %}
-  <p class="sugg-empty">{% if filtered %}No dismissed suggestions match these filters. <a href="{{ filters.link(all_href) }}">Show all</a>.{% else %}Nothing has been dismissed.{% endif %}</p>
-  {% else %}
-  <p class="sugg-empty">{% if filtered %}No suggestions match these filters. <a href="{{ filters.link(all_href) }}">Show all</a>.{% else %}Nothing needs doing before the next check. Warranties, leavers, devices no tool has seen and support dates are checked each time this page opens.{% endif %}</p>
-  {% endif %}
-</section>
+{% include "suggestions_inbox.html" %}
 {% endif %}
+
 <dialog class="sheet" id="case-sheet" aria-labelledby="case-sheet-title">
   <div class="sheet__head">
     <div>

@@ -41,7 +41,17 @@ FIELD_LABEL = {"owner_team": "Owner team", "owner_id": "Owner", "criticality": "
                "data_classification": "Classification", "processes_pii": "Personal data",
                "suggested_business_app_id": "Business application"}
 EVIDENCE_SKIP = {"internal_url", "explorer_url", "explore_page_url", "external_links", "entity_label", "signal_keys",
-                 "field_confidence", "current", "accepted", "legacy_dismissal_id", "page_url", "model_discarded"}
+                 "field_confidence", "current", "accepted", "legacy_dismissal_id", "migrated_from_dismissal_id",
+                 "page_url", "model_discarded", "feed_completeness_note", "auto_close_blocked", "step",
+                 "service_desk_template"}
+
+RECHECK_OUTCOME_LABEL = {
+    "still_open": "Still open",
+    "cleared": "Cleared",
+    "kept_open_incomplete": "Kept open — incomplete feed",
+    "kept_open_stale": "Kept open — stale feed",
+    "not_supported": "Manual review required",
+}
 
 
 def _is_open(row: Suggestion, today: date) -> bool:
@@ -93,7 +103,10 @@ def _visible(db: Session, user: User, rows: list[Suggestion]) -> list[Suggestion
         if r.id in targets and targets[r.id] not in shown_assets:
             continue
         if r.entity_type is None:
-            if limit is None and see_identity:
+            if source_module(r.rule_key, r.tier) == entitlements.IDENTITY:
+                if limit is None and see_identity:
+                    out.append(r)
+            elif limit is None and permissions.can(db, user, "assets", "view"):
                 out.append(r)
             continue
         if source_module(r.rule_key, r.tier) == entitlements.IDENTITY and not see_identity:
@@ -253,7 +266,6 @@ def card(db: Session, user: User, row: Suggestion, today: date, choices: Choices
     item = as_dict(row)
     evidence = item.get("evidence") or {}
     is_open = _is_open(row, today)
-    legacy = row.tier == "deterministic" and row.rule_key in suggestions.CHECKS
     try:
         suggestion_actions._may_change(db, user, row)
         may_edit = True
@@ -292,12 +304,20 @@ def card(db: Session, user: User, row: Suggestion, today: date, choices: Choices
         return None
 
     explore = _safe_href(evidence.get("explore_page_url"))
+    completeness = row.evidence_completeness or "complete"
+    feed_note = str(evidence.get("feed_completeness_note") or "")
+    if not feed_note and completeness != "complete":
+        feed_note = (
+            "Kept open — latest sync is stale. Finding will not auto-close until fresh data arrives."
+            if completeness == "stale_feed"
+            else "Kept open — latest sync was incomplete. Finding will not auto-close until complete evidence arrives."
+        )
     return {
         "may_edit": may_edit,
         "observed": row.rule_key == suggestion_actions.OBSERVED_RULE,
         "version": row.updated_at.isoformat(),
         "acceptance_revision": ((row.proposed_changes_json or {}).get("observed_link") or {}).get("acceptance_revision"),
-        "id": row.id, "title": row.title, "rationale": row.rationale, "tier": row.tier,
+        "id": row.id, "rule_key": row.rule_key, "title": row.title, "rationale": row.rationale, "tier": row.tier,
         "is_ai": row.tier == "ai_enrichment", "rule_label": "AI proposal" if row.tier == "ai_enrichment"
         else rule_label(row.rule_key), "severity": row.severity, "severity_label": SEVERITY_LABEL.get(row.severity,
                                                                                                   row.severity),
@@ -310,10 +330,16 @@ def card(db: Session, user: User, row: Suggestion, today: date, choices: Choices
         "external_links": [x for x in item.get("external_links") or []
                            if isinstance(x, dict) and _safe_href(x.get("url"))][:6],
         "signal_keys": item.get("signal_keys") or [], "evidence": _evidence(item), "diff": diff, "links": links,
-        "is_open": is_open, "may_act": may_act, "legacy": legacy, "can_accept": may_act and applies,
-        "legacy_href": f"/suggestions?check={row.rule_key}" if legacy else "",
-        # 3.13.0 (#218): a lifecycle check about an asset can go to the service desk with the existing send.
-        "send_template": (str(evidence.get("service_desk_template") or "review") if may_send and may_act and not legacy
+        "is_open": is_open, "may_act": may_act, "can_accept": may_act and applies,
+        "can_recheck": may_act and row.tier == "deterministic",
+        "last_rechecked_at": row.last_rechecked_at,
+        "recheck_outcome": row.recheck_outcome or "",
+        "recheck_outcome_label": RECHECK_OUTCOME_LABEL.get(row.recheck_outcome or "", ""),
+        "auto_close_policy": row.auto_close_policy or "safe_when_complete",
+        "evidence_completeness": completeness,
+        "feed_completeness_note": feed_note,
+        # 3.13.0 (#218) + Wave 17: any open deterministic asset finding can go to the service desk when may_send is granted.
+        "send_template": (str(evidence.get("service_desk_template") or "review") if may_send and is_open
                           and row.tier == "deterministic" and row.entity_type == "asset" else ""),
         "entity_id": row.entity_id,
         "snoozed_until": row.snoozed_until.isoformat() if row.snoozed_until else "",
@@ -336,24 +362,37 @@ def build(db: Session, user: User, view: str, today: date, now: datetime, tier: 
     return cards_for(db, user, today, chosen) | {"view": view, "views": VIEWS, "counts": counts}
 
 
-def _withhold_names(db: Session, user: User, rows: list[Suggestion], cards: list[dict]) -> None:
-    """#1009: a finding on a permitted record may name others in its stored text (a certificate and the servers it
-    secures). For a reader limited by tag, text about any record the list would hide from them is not shown."""
+def withheld_row_ids(db: Session, user: User, rows: list[Suggestion]) -> set[int]:
+    """#1009: row IDs whose stored rationale/text names a related record outside ``user``'s tag limit."""
+    if not rows:
+        return set()
     installed, limit = access.installed_for(db, user)
     if not installed:
         limit = access.limit_for(db, user)
     if limit is None:
-        return
+        return set()
     related = {row.id: {(x.get("entity_type"), x.get("entity_id")) for x in (row.evidence_json or {}).get("related") or []
                         if isinstance(x, dict)} for row in rows}
     ids = {i for refs in related.values() for kind, i in refs if kind in ("asset", "certificate") and isinstance(i, int)}
-    seen = access.visible_among(db, limit, ids)
+    seen = access.visible_among(db, limit, ids) if ids else set()
+    return {
+        row.id
+        for row in rows
+        if any(kind not in ("asset", "certificate") or i not in seen for kind, i in related[row.id])
+    }
+
+
+def _withhold_names(db: Session, user: User, rows: list[Suggestion], cards: list[dict]) -> None:
+    """#1009: replace stored rationale with WITHHELD when any related record is hidden from ``user``."""
+    hidden = withheld_row_ids(db, user, rows)
+    if not hidden:
+        return
     for row, item in zip(rows, cards):
-        if any(kind not in ("asset", "certificate") or i not in seen for kind, i in related[row.id]):
+        if row.id in hidden:
             item["rationale"] = WITHHELD
 
 
-def cards_for(db, user, today, chosen, offset=0):
+def cards_for(db, user, today, chosen, offset=0, *, include_owner_choices: bool = False):
     shown = chosen[offset:offset + PAGE_CAP]
     choices = Choices(db, shown, user=user)
     names = dict(choices.people)
@@ -366,7 +405,7 @@ def cards_for(db, user, today, chosen, offset=0):
     from app.collaboration.services import evidence_reviews
 
     _withhold_names(db, user, shown, cards)
-    operational_cases.decorate(db, user, shown, cards)
+    operational_cases.decorate(db, user, shown, cards, include_owner_choices=include_owner_choices)
     evidence_reviews.decorate(db, user, today, shown, cards)
     return {"total": len(chosen), "shown": len(shown), "cards": cards, "may_link": may_send}
 

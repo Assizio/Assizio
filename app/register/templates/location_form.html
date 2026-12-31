@@ -38,15 +38,6 @@
         <textarea id="address" name="address"{{ invalid(errors, 'address') }}>{{ values.get('address', '') }}</textarea>
         {{ field_error(errors, 'address') }}
       </div>
-      {% if module_on("stockrooms") %}
-      <div class="wide">
-        <label class="check"><input type="checkbox" id="is_stockroom" name="is_stockroom" value="1"{% if values.get('is_stockroom') %} checked{% endif %}> Stockroom</label>
-        <div class="help">A stockroom holds spares and unissued kit. The Stock page counts the assets In stock here and warns when a minimum level is not met.</div>
-        {% if stock_summary %}
-        <p class="help">{{ stock_summary.in_stock }} in stock here{% if stock_summary.below %}, {{ stock_summary.below }} below minimum{% endif %}. <a href="/stock#stockroom-{{ stock_summary.id }}">Open the Stock page</a>.</p>
-        {% endif %}
-      </div>
-      {% endif %}
     </div>
   </fieldset>
 

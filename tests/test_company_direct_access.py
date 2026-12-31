@@ -23,11 +23,11 @@ from app.collaboration.services import records
 from app.db import Base
 from app.models import (
     AccessLimit, ApiToken, Asset, AssetCheckout, AuditEvent, BusinessApplication, CustomField, DisposalBatch,
-    Location, ServiceAccount, SoftwareRequest, StockTake, StockTakeItem, StockTakeResult, Supplier, Tag, User,
+    Location, ServiceAccount, StockTake, StockTakeItem, StockTakeResult, Supplier, Tag, User,
     issue_token, utcnow,
 )
 from app.platform.services import audit, companies
-from app.register.services import asset_merge, custom_fields, register_conflicts, stocktake, teams
+from app.register.services import asset_merge, custom_fields, register_conflicts, teams
 from tests import paid_rows
 
 
@@ -35,7 +35,7 @@ pytestmark = pytest.mark.usefixtures("modules_on")
 
 
 # Rows a refused request may still write: the page view itself, never a record.
-ALLOWED = {"api_tokens", "telemetry_events"}
+ALLOWED = {"api_tokens"}
 
 
 def _user(db, name, company, role="viewer", **kw):
@@ -77,15 +77,8 @@ def world(app, db, make_asset):
               for side, company in (("ours", first), ("theirs", second))}
     found = {side: make_asset(name=f"Found {side}", company_id=company.id, discovered=True, source="intune")
              for side, company in (("ours", first), ("theirs", second))}
-    requests = {}
-    for side in assets:
-        requests[side] = SoftwareRequest(application_name=f"App {side}", decision="approved", asset_id=assets[side].id)
-        db.add(requests[side])
-    unlinked = SoftwareRequest(application_name="Shared app", decision="approved")
-    db.add(unlinked)
     db.commit()
     return SimpleNamespace(first=first, second=second, owner=owner, people=people, assets=assets, found=found,
-                           requests=requests, unlinked=unlinked,
                            clients={"owner": _client(app, owner), "admin": _client(app, people["ours"].admin),
                                     "editor": _client(app, people["ours"].editor)})
 
@@ -216,59 +209,6 @@ def test_an_inactive_or_demoted_owner_does_not_reach_other_companies(world):
     assert not companies.may_switch(world.owner)
     for who in (world.people["ours"].admin, world.people["ours"].editor):
         assert not companies.may_switch(who)
-
-
-# ------------------------------------------------------------------ software requests follow their asset's company
-@pytest.mark.parametrize("who", ["owner", "editor"])
-def test_a_request_follows_the_company_of_its_asset(db, world, who):
-    client, theirs, before = world.clients[who], world.requests["theirs"].id, _stored(db)
-    for path in (f"/requests/{theirs}", f"/requests/{theirs}/edit"):
-        assert client.get(path).status_code == 404
-    for path in ("edit", "create-asset"):
-        assert _post(client, f"/requests/{theirs}/{path}", application_name="Changed").status_code == 404
-    if who == "owner":
-        assert _post(client, f"/requests/{theirs}/delete").status_code == 404
-    assert _stored(db) == before
-    for open_id in (world.requests["ours"].id, world.unlinked.id):
-        assert client.get(f"/requests/{open_id}").status_code == 200
-
-
-def test_an_asset_made_from_a_request_joins_the_editors_company(app, db, world):
-    client = _client(app, world.people["theirs"].editor)
-    assert _post(client, f"/requests/{world.unlinked.id}/create-asset").status_code == 303
-    db.expire_all()
-    asset = db.get(Asset, db.get(SoftwareRequest, world.unlinked.id).asset_id)
-    assert asset.company_id == world.second.id
-    assert world.clients["editor"].get(f"/requests/{world.unlinked.id}").status_code == 404
-
-
-def test_a_request_owned_in_another_company_makes_no_asset(db, world):
-    world.unlinked.owner_id = world.people["theirs"].person.id
-    db.commit()
-    assets = db.query(Asset).count()
-    assert _post(world.clients["editor"], f"/requests/{world.unlinked.id}/create-asset").status_code == 303
-    db.expire_all()
-    assert db.query(Asset).count() == assets and db.get(SoftwareRequest, world.unlinked.id).asset_id is None
-
-
-def test_a_request_takes_a_new_owner_only_from_the_editors_company(db, world):
-    form = {"application_name": "Tool", "decision": "denied", "decision_date": "2026-12-01", "currency": "GBP"}
-    client, theirs, ours = world.clients["editor"], world.people["theirs"].person, world.people["ours"].person
-    page = client.get("/requests/new").text
-    offered = document_fromstring(page).xpath("//select[@name='owner_id']/option/@value")
-    assert str(ours.id) in offered and str(theirs.id) not in offered
-    refused = _post(client, "/requests/new", **form, owner_id=str(theirs.id))
-    unknown = _post(client, "/requests/new", **form, owner_id="99999999")
-    for answer in (refused, unknown):  # the same words, so the form does not say who exists
-        assert "Owner must be an existing owner, or blank." in answer.text
-    assert theirs.display_name not in refused.text
-    assert _post(client, "/requests/new", **form, owner_id=str(ours.id)).status_code == 303
-    # Someone stored earlier stays shown, and the request saves unchanged.
-    world.unlinked.owner_id = theirs.id
-    db.commit()
-    kept = document_fromstring(client.get(f"/requests/{world.unlinked.id}/edit").text)
-    assert kept.xpath("//select[@name='owner_id']/option[@selected]/@value") == [str(theirs.id)]
-    assert _post(client, f"/requests/{world.unlinked.id}/edit", **form, owner_id=str(theirs.id)).status_code == 303
 
 
 # ------------------------------------------------------------------ new records and the asset form
@@ -413,7 +353,7 @@ def _bearer(db, world, scopes, user=None, account=None):
     return {"Authorization": f"Bearer {token}"}
 
 
-ALL = ("read", "assets:create", "assets:update", "assets:retire", "requests:create")
+ALL = ("read", "assets:create", "assets:update", "assets:retire")
 
 
 def test_a_token_reads_and_changes_only_its_owners_company(client, db, world):
@@ -434,16 +374,6 @@ def test_an_asset_made_through_the_api_joins_the_tokens_company(client, db, worl
     made = client.post("/api/v1/assets", headers=headers, json={"name": "Api", "category": "hardware"})
     assert made.status_code == 201
     assert db.get(Asset, made.json()["id"]).company_id == world.second.id
-
-
-def test_a_request_made_through_the_api_takes_an_owner_from_the_tokens_company(client, db, world):
-    headers = _bearer(db, world, ALL, world.people["ours"].editor)
-    body = {"application_name": "Api tool", "decision": "denied", "decision_date": "2026-12-01"}
-    refused = client.post("/api/v1/requests", headers=headers,
-                          json={**body, "owner_id": world.people["theirs"].person.id})
-    assert refused.status_code == 400 and "Owner must be an existing owner" in refused.text
-    assert client.post("/api/v1/requests", headers=headers,
-                       json={**body, "owner_id": world.people["ours"].person.id}).status_code == 201
 
 
 def test_a_service_account_with_no_company_reaches_nothing_directly_once_there_are_two(client, db, world):
@@ -511,108 +441,46 @@ def _record(db, model, name, company, **kw):
     return record
 
 
-# ------------------------------------------------------------------ stock-takes: the own company's assets only
-def _take(db, user, location=None):
-    st = stocktake.start(db, user, location.id if location else None)
-    db.commit()
-    return st
-
-
-def _seen(db, st, asset, who="someone@direct.test"):
-    db.add(StockTakeItem(stock_take_id=st.id, asset_id=asset.id, asset_tag=asset.asset_tag, seen_at=utcnow(),
-                         seen_by=who, how="typed"))
-    db.commit()
-
-
-def test_a_stock_take_records_only_the_own_companys_assets(db, world):
-    client = world.clients["editor"]
-    theirs = world.assets["theirs"]
-    st = _take(db, world.people["ours"].editor)
-    refused = client.post(f"/stock-takes/{st.id}/seen", headers={"accept": "application/json"},
-                          data={"code": theirs.asset_tag, "csrf_token": client.csrf_token})
-    assert refused.status_code == 422
-    assert refused.json()["message"] == f"No asset {theirs.asset_tag} that you can see."
-    assert db.query(StockTakeItem).count() == 0
-
-
-@pytest.mark.parametrize("who", ["owner", "editor"])
-def test_finishing_never_changes_or_records_another_companys_asset(db, world, who):
-    """A stock-take open from before could already hold another company's scans."""
-    location = Location(name="Shared office")
-    db.add(location)
-    db.commit()
-    ours, theirs = world.assets["ours"], world.assets["theirs"]
-    left_out = world.found["theirs"]
-    for asset in (ours, theirs, left_out):
-        asset.location_id, asset.missing_since = location.id, utcnow().date()
-    db.commit()
-    st = _take(db, world.people["ours"].editor, location)
-    _seen(db, st, ours)
-    _seen(db, st, theirs)
-    client = world.clients[who]
-    page = client.get(f"/stock-takes/{st.id}").text
-    assert ours.asset_tag in page and theirs.asset_tag not in page
-    assert _post(client, f"/stock-takes/{st.id}/finish", confirm="1").status_code == 303
-    db.expire_all()
-    assert db.get(Asset, ours.id).missing_since is None
-    assert db.get(Asset, theirs.id).missing_since is not None
-    assert {r.asset_id for r in db.query(StockTakeResult)} == {ours.id}
-    assert db.query(AuditEvent).filter(AuditEvent.entity_type == "asset", AuditEvent.entity_id == theirs.id).count() == 0
-    results = client.get(f"/stock-takes/{st.id}/results").text
-    assert theirs.asset_tag not in results and left_out.asset_tag not in results
-    assert _post(client, f"/stock-takes/{st.id}/missing", ids=str(left_out.id)).status_code == 303
-    db.expire_all()
-    assert db.get(Asset, left_out.id).missing_stock_take_id is None
-
-
-def test_an_old_finished_result_shows_and_acts_on_no_other_companys_line(db, world):
+# ------------------------------------------------------------------ historical counts: the own company's records only
+def test_historical_count_of_another_companys_assets_is_isolated(db, world):
     location = Location(name="Store")
     db.add(location)
     db.commit()
     ours, theirs = world.assets["ours"], world.assets["theirs"]
     ours.location_id = theirs.location_id = location.id
-    db.commit()
-    st = _take(db, world.people["ours"].editor, location)
-    st.status = "finished"
-    stocktake.write_snapshot(db, st, utcnow())  # every company, as finishing wrote it before #851 was applied here
+    st = StockTake(
+        company_id=world.first.id, location_id=location.id, location_name=location.name,
+        status="finished", started_by=world.people["ours"].editor.email,
+        finished_by=world.people["ours"].editor.email, finished_at=utcnow(), snapshot_at=utcnow(),
+    )
+    db.add(st)
+    db.flush()
+    db.add_all([
+        StockTakeResult(stock_take_id=st.id, asset_id=ours.id, outcome="found",
+                        asset_tag=ours.asset_tag, asset_name=ours.name, location_name=location.name),
+        StockTakeResult(stock_take_id=st.id, asset_id=theirs.id, outcome="found",
+                        asset_tag=theirs.asset_tag, asset_name=theirs.name, location_name=location.name),
+    ])
+    other_st = StockTake(
+        company_id=world.second.id, location_id=location.id, location_name=location.name,
+        status="finished", started_by=world.people["theirs"].editor.email,
+        finished_by=world.people["theirs"].editor.email, finished_at=utcnow(), snapshot_at=utcnow(),
+    )
+    db.add(other_st)
     db.commit()
     client = world.clients["editor"]
-    text = client.get(f"/stock-takes/{st.id}/results.csv").text
-    assert ours.asset_tag in text and theirs.asset_tag not in text
-    for asset in (ours, theirs):
-        assert _post(client, f"/stock-takes/{st.id}/missing", ids=str(asset.id)).status_code == 303
-    db.expire_all()
-    assert db.get(Asset, ours.id).missing_stock_take_id == st.id
-    assert db.get(Asset, theirs.id).missing_stock_take_id is None
+    page = client.get(f"/reports/historical-counts/{st.id}").text
+    assert ours.asset_tag in page and theirs.asset_tag not in page
+    assert client.get(f"/reports/historical-counts/{other_st.id}").status_code == 404
 
 
-@pytest.mark.parametrize("action", ["seen", "pause", "finish"])
-def test_a_stock_take_of_another_companys_assets_is_left_alone(app, db, world, action):
-    theirs = world.people["theirs"].editor
-    st = _take(db, theirs)
-    assert _post(_client(app, theirs), f"/stock-takes/{st.id}/seen",
-                 code=world.assets["theirs"].asset_tag).status_code == 303
-    client = world.clients["editor"]
-    assert _post(client, f"/stock-takes/{st.id}/{action}", confirm="1",
-                 code=world.assets["ours"].asset_tag).status_code == 404
-    db.expire_all()
-    assert db.get(StockTake, st.id).status == "open"
-    assert db.query(StockTakeItem).count() == 1
-    assert client.get(f"/stock-takes/{st.id}").status_code == 404
-
-
-def test_the_old_label_of_a_merged_asset_records_the_one_that_took_its_place(db, world, make_asset):
-    location = Location(name="Store")
-    db.add(location)
-    db.commit()
-    survivor = make_asset(name="Kept", company_id=world.first.id, location_id=location.id)
-    old = make_asset(name="Duplicate", company_id=world.first.id, location_id=location.id)
+def test_the_short_link_of_a_merged_asset_redirects_to_the_survivor(db, world, make_asset):
+    survivor = make_asset(name="Kept", company_id=world.first.id)
+    old = make_asset(name="Duplicate", company_id=world.first.id)
     old_tag, editor = old.asset_tag, world.people["ours"].editor
     asset_merge.merge(db, old, survivor, editor)
-    st = _take(db, editor, location)
-    assert _post(world.clients["editor"], f"/stock-takes/{st.id}/seen", code=old_tag).status_code == 303
-    assert [i.asset_id for i in db.query(StockTakeItem)] == [survivor.id]
-    assert survivor not in stocktake.results(db, st, world.first.id).missing
+    resp = world.clients["editor"].get(f"/a/{old_tag}", follow_redirects=False)
+    assert resp.status_code == 303 and resp.headers["location"] == f"/assets/{survivor.id}"
 
 
 # ------------------------------------------------------------------ the activity log

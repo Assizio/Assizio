@@ -345,9 +345,9 @@ def test_the_text_and_date_steps_render_without_the_capped_marker(admin_client, 
         assert "data-builder-truncated" not in _values_form(page), url
 
 
-# DDR-019: a list with nothing in it yet has no toolbar, so each bare list gets a record (or, for requests, a scope).
-@pytest.mark.parametrize("url", ["/assets", "/contracts", "/requests?decision=approved", "/assets?fb=owner&fbop=is",
-                                 "/contracts?fb=owner&fbop=is", "/requests?fb=decision&fbop=is"])
+# DDR-019: a list with nothing in it yet has no toolbar, so each bare list gets a record.
+@pytest.mark.parametrize("url", ["/assets", "/contracts", "/assets?fb=owner&fbop=is",
+                                 "/contracts?fb=owner&fbop=is"])
 def test_every_builder_page_still_renders_the_panel_with_its_live_line(app, db, url, make_asset, make_contract):
     make_asset(name="One")
     make_contract(name="One")

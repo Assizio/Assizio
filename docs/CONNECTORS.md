@@ -4,7 +4,7 @@ Start with [Intune](#microsoft-intune) for devices or [Microsoft Entra ID](#peop
 
 **Verified against a real tenant or server** — Verified read-only against a live Microsoft 365 Business Premium tenant: Microsoft Intune (managed devices and discovered apps), Microsoft Entra ID people import (including leaver sign-in disable/re-enable deltas), Microsoft 365 licences, Microsoft 365 directory (without `AuditLog.Read.All` / Entra ID P1+), SharePoint, Exchange Online (Graph usage report and mailbox type fallback; Exchange Admin API delegation certificate path not yet live-verified), Microsoft Defender for Endpoint / Defender for Business (devices, Entra ID correlation onto Intune assets, per-machine software inventory fallback, weakness counts, top risky software, and portal deep links; bulk export EOS counts and optional Advanced Hunting require Defender for Endpoint P2), and Azure Resource Graph query execution (verified against a tenant with zero subscriptions; populated subscriptions and managed-identity RBAC links not yet live-verified). Check a small sample of imported records against the source before relying on the results.
 
-**Synthetically tested** — Lenovo warranties, Tenable Vulnerability Management, Freshservice contracts, Darktrace NETWORK, VMware vCenter, Microsoft Configuration Manager, Snow License Manager and file-based SaaS sources remain synthetically tested. Tests for Azure, vCenter, Configuration Manager and Snow have also used local test servers.
+**Synthetically tested** — Tenable Vulnerability Management, Freshservice contracts, Darktrace NETWORK, VMware vCenter, Microsoft Configuration Manager, Snow License Manager and file-based SaaS sources remain synthetically tested. Tests for Azure, vCenter, Configuration Manager and Snow have also used local test servers.
 
 ## Microsoft Intune
 
@@ -26,12 +26,6 @@ To let people use their work accounts, [set up Microsoft sign-in](SSO.md) separa
 ## Microsoft 365 licences
 
 Add the Graph application permission `LicenseAssignment.Read.All` to the People import app and grant admin consent again. Keep `User.Read.All` to see who holds each licence. Open **Licences**, choose **Import now** and compare the assigned numbers with Microsoft 365.
-
-## Lenovo warranty lookups
-
-Get a client ID from Lenovo. Open **Settings → Connectors → Warranty lookups**, enter the ID, switch on Lenovo and save. **Test connection** checks the ID without sending a device serial number.
-
-**Look up now** and scheduled lookups send eligible Lenovo hardware serial numbers to Lenovo. Check the dates on a device. Dates entered by hand are kept unless you enable **Replace dates people typed**.
 
 ## How devices are matched
 
@@ -86,4 +80,4 @@ When checking network and service links in Azure, look for virtual networks (`Mi
 
 ## Trademarks
 
-Microsoft, Azure, Defender and Intune are trademarks of the Microsoft group of companies. Lenovo, Tenable, VMware, vCenter, Flexera, Snow, Freshservice, Darktrace and Harmonic are trademarks of their owners. Assizio works with these products and is not made or endorsed by their owners.
+Microsoft, Azure, Defender and Intune are trademarks of the Microsoft group of companies. Tenable, VMware, vCenter, Flexera, Snow, Freshservice, Darktrace and Harmonic are trademarks of their owners. Assizio works with these products and is not made or endorsed by their owners.

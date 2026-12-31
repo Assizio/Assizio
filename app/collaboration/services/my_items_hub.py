@@ -72,7 +72,7 @@ class ActionButton:
     label: str
     action_url: str
     aria_label: str
-    style: str = "primary"  # "primary" or "secondary"
+    style: str = "primary"  # "primary", "secondary", or "danger"
     confirm_text: str | None = None
     fields: tuple[tuple[str, str], ...] = ()
 
@@ -87,6 +87,12 @@ class ActionItem:
     tone: str = "warn"  # "bad" | "warn" | "info" | "ok" | "muted"
     href: str | None = None  # ONLY set when viewer holds permission to open target
     buttons: tuple[ActionButton, ...] = ()
+    status_badge: str = ""
+    status_badge_tone: str = "muted"
+    diff_field: str = ""
+    diff_before: str = ""
+    diff_after: str = ""
+    warning_text: str = ""
 
 
 @dataclass(frozen=True)
@@ -137,7 +143,7 @@ def _sanitize_queue(
                         label=btn.label,
                         action_url=safe_action,
                         aria_label=btn.aria_label,
-                        style="secondary" if btn.style == "secondary" else "primary",
+                        style=btn.style if btn.style in {"primary", "secondary", "danger"} else "primary",
                         confirm_text=btn.confirm_text,
                         fields=safe_fields,
                     )
@@ -152,6 +158,12 @@ def _sanitize_queue(
                 tone=item.tone if item.tone in {"bad", "warn", "info", "ok", "muted"} else "warn",
                 href=_safe_item_href(item.href, user, entitlements),
                 buttons=tuple(safe_buttons),
+                status_badge=item.status_badge,
+                status_badge_tone=item.status_badge_tone if item.status_badge_tone in {"bad", "warn", "info", "ok", "muted"} else "muted",
+                diff_field=item.diff_field,
+                diff_before=item.diff_before,
+                diff_after=item.diff_after,
+                warning_text=item.warning_text,
             )
         )
     return ActionQueue(

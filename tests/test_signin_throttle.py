@@ -13,8 +13,8 @@ from sqlalchemy import text
 
 from app import security
 from app.main import create_app
-from app.models import SupportOperator, User
-from app.platform.services import local_mfa, password_reset, sso, support_access, totp
+from app.models import User
+from app.platform.services import local_mfa, password_reset, sso, totp
 from app.platform.services.client_address import throttle_key
 from app.security import LoginThrottle
 from tests.html_query import one, text as html_text
@@ -270,10 +270,6 @@ def test_wrong_codes_sent_together_are_checked_no_more_than_the_lockout_allows(a
 
 
 # ------------------------------------------------------------------ the other sign-in throttles (after 3.19.1)
-def _support_app(settings):
-    return create_app(replace(settings, support_access=True))
-
-
 def _limited(app, name, scope):
     setattr(app.state, name, LoginThrottle(max_failures=5, scope=scope, factory=app.state.session_factory))
 
@@ -295,41 +291,6 @@ def _posts(app, page, path, data, n=20):
     browsers = [TestClient(app, follow_redirects=False) for _ in range(n)]
     tokens = [csrf_from(b.get(page).text, page) if page else "" for b in browsers]
     return _together(n, lambda i: browsers[i].post(path, data={**data, "csrf_token": tokens[i]}).status_code)
-
-
-def test_wrong_support_sign_ins_sent_together_are_checked_no_more_than_the_lockout_allows(settings, db, monkeypatch):
-    app = _support_app(settings)
-    try:
-        op, _uri = support_access.add_operator(db, "help@example.test", "Help", "a long support password",
-                                               app.state.settings.encryption_key, 12)
-        db.commit()
-        checked: list[str] = []
-        _slow_hash(monkeypatch, checked)
-
-        def sign_in(i):
-            with app.state.session_factory() as session:
-                return support_access.authenticate(session, app.state.settings, op.email, f"wrong-{i:02d}", "000000")
-
-        assert _together(20, sign_in) == [None] * 20
-        assert len(checked) == security.LOCKOUT_THRESHOLD
-        db.expire_all()
-        assert db.get(SupportOperator, op.id).locked_until is not None
-        assert db.execute(text("SELECT coalesce(sum(cardinality(hits)), 0) FROM rate_limits "
-                               "WHERE scope = 'support_attempt'")).scalar() == 0
-    finally:
-        app.state.engine.dispose()
-
-
-def test_support_sign_ins_sent_together_stop_at_the_network_limit(settings, monkeypatch):
-    app = _support_app(settings)
-    try:
-        _limited(app, "support_throttle", "support")
-        calls: list[int] = []
-        monkeypatch.setattr(support_access, "authenticate", _slow(calls, None))
-        codes = _posts(app, "/support/login", "/support/login", {"email": "x@example.test", "password": "x"})
-        assert len(calls) == 5 and codes.count(429) == 15
-    finally:
-        app.state.engine.dispose()
 
 
 def test_microsoft_sign_ins_sent_together_stop_at_the_network_limit(app, monkeypatch):

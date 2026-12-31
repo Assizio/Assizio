@@ -33,8 +33,8 @@ from sqlalchemy.orm import Session
 
 from app.constants import INACTIVE_STAGES
 from app.db import Base
-from app.models import (Asset, AssetCheckout, AssetLink, AssetMove, AssetRepair, EntityLink, ObservedConnection,
-                        Suggestion, User)
+from app.models import (Asset, AssetCheckout, AssetDoNotMerge, AssetLink, AssetMove, AssetRepair, EntityLink,
+                        ObservedConnection, Suggestion, User)
 from app.platform.services import access, audit
 
 log = logging.getLogger(__name__)
@@ -71,9 +71,9 @@ class Rule:
 
 RULES: tuple[Rule, ...] = (
     Rule("source_records", "asset_id", "Connector records"),
-    Rule("device_security", "asset_id", "Security counts", ("source",)),
+    Rule("device_security", "asset_id", "Security counts", ("source", "integration_id")),
     Rule("device_security_history", "asset_id", "Security counts"),
-    Rule("device_software_posture", "asset_id", "Software posture", ("company_id", "source_system")),
+    Rule("device_software_posture", "asset_id", "Software posture", ("source_system", "integration_id")),
     Rule("device_software_posture_history", "asset_id", "Software posture"),
     Rule("contract_assets", "asset_id", "Contract links", ("contract_id",)),
     Rule("business_application_assets", "asset_id", "Business application links", ("application_id",)),
@@ -82,14 +82,9 @@ RULES: tuple[Rule, ...] = (
     Rule("record_follows", "asset_id", "Followers", ("user_id",)),
     Rule("notifications", "asset_id", "Notifications"),
     Rule("service_request_items", "asset_id", "Service desk request items"),
-    Rule("suggestion_dismissals", "asset_id", "Dismissed suggestions"),
-    Rule("software_requests", "asset_id", "Software requests"),
     Rule("asset_confirmations", "asset_id", "Confirmations"),
     Rule("stock_take_items", "asset_id", "Stock-take scans", ("stock_take_id",)),
     Rule("stock_take_results", "asset_id", "Stock-take results", ("stock_take_id",)),
-    Rule("warranty_lookups", "asset_id", "Warranty lookup", ()),
-    Rule("coverage_gaps", "asset_id", "Coverage gaps", ("alert_id", "seen_kind", "missing_kind")),
-    Rule("coverage_alert_exclusions", "asset_id", "Coverage exclusions", ("tool",)),
     Rule("asset_daily_facts", "asset_id", "Trend history", ("day",)),
     Rule("directory_apps", "asset_id", "Microsoft 365 records", (), "null"),
     Rule("sharepoint_sites", "asset_id", "Microsoft 365 records", (), "null"),
@@ -112,9 +107,18 @@ SPECIAL = {
     # 3.13.0 (#185): aggregates the next Defender or collector run rebuilds for the survivor; dropped here.
     ("observed_connections", "source_asset_id"): "deleted: rebuilt for the survivor by the next observation run",
     ("observed_connections", "target_asset_id"): "deleted: rebuilt for the survivor by the next observation run",
+    # Wave 13 (#638): Do-Not-Merge pairs repoint to survivor (canonical low < high); immutable decision history stays.
+    ("asset_do_not_merge", "asset_low_id"): "moved by _move_do_not_merge: repointed preserving low < high, duplicates dropped",
+    ("asset_do_not_merge", "asset_high_id"): "moved by _move_do_not_merge: repointed preserving low < high, duplicates dropped",
+    ("reconciliation_decisions", "surviving_asset_id"): "kept: immutable reconciliation decision history stays as recorded",
+    ("reconciliation_decisions", "merged_asset_id"): "kept: immutable reconciliation decision history stays as recorded",
 }
 # Of SPECIAL, the foreign keys whose rows stay on the source after a merge.
-KEPT = {("asset_stage_changes", "asset_id")}
+KEPT = {
+    ("asset_stage_changes", "asset_id"),
+    ("reconciliation_decisions", "surviving_asset_id"),
+    ("reconciliation_decisions", "merged_asset_id"),
+}
 
 # Fields of the survivor filled from the duplicate when blank (None, an empty text or an empty list). Never the name,
 # the category, the lifecycle, the company, the source or the disposal fields.
@@ -181,6 +185,19 @@ def problems(db: Session, source: Asset, target: Asset, user: User | None) -> li
         out.append(f"{target.asset_tag} has already been merged into another asset, so it cannot be the one that stays.")
     if user is None or not _can_write(db, user, source) or not _can_write(db, user, target):
         out.append("You need to be able to edit both assets, and see both, to merge them.")
+    low_id, high_id = (source.id, target.id) if source.id < target.id else (target.id, source.id)
+    dnm = db.scalar(
+        select(AssetDoNotMerge).where(
+            AssetDoNotMerge.company_id == source.company_id,
+            AssetDoNotMerge.asset_low_id == low_id,
+            AssetDoNotMerge.asset_high_id == high_id,
+        )
+    )
+    if dnm is not None:
+        out.append(
+            f"These assets are marked Do not merge ({dnm.reason}). "
+            "Remove the Do not merge rule in Reconciliation before merging."
+        )
     with access.unlimited(db):
         held = dict(db.query(AssetCheckout.asset_id, AssetCheckout.user_id).filter(
             AssetCheckout.asset_id.in_([source.id, target.id]), AssetCheckout.returned_at.is_(None)).all())
@@ -278,7 +295,8 @@ def preview(db: Session, source: Asset, target: Asset, user: User | None = None)
                 out.counts[rule.label] = out.counts.get(rule.label, 0) + count
         for label, count in (("Asset links", len(_asset_link_rows(db, source.id))),
                              ("Relationship graph links", len(_entity_link_rows(db, source.id))),
-                             ("Suggestions", len(_suggestion_rows(db, source.id)))):
+                             ("Suggestions", len(_suggestion_rows(db, source.id))),
+                             ("Do not merge rules", _count_do_not_merge(db, source.id, target.id))):
             if count:
                 out.counts[label] = count
     out.fills, out.custom_fills = fills_for(source, target)
@@ -455,7 +473,14 @@ def separation(db, asset, user):
         return None
     shared, _, mismatch = note.partition(", so treated as a different device.")[0].partition(" but ")
     key, _, tag = shared[5:].partition(" as ")
-    if key not in ("serial number", "host name", "MAC address") or not mismatch or not tag:
+    if key not in (
+        "serial number",
+        "host name",
+        "MAC address",
+        "BIOS UUID",
+        "cloud instance ID",
+        "EDR agent ID",
+    ) or not mismatch or not tag:
         return None
     other = scope_for(user).restrict("asset", db.query(Asset.id, Asset.asset_tag)).filter(
         Asset.asset_tag == tag, Asset.id != asset.id).first()
@@ -483,9 +508,9 @@ def revision(db, source, target, plan):
 
 
 def merge(db: Session, source: Asset, target: Asset, user: User, *, expected: str | None = None,
-          reason: str = "") -> dict[str, int]:
-    """Merge ``source`` into ``target`` and commit. Returns the rows moved per kind. Raises MergeError when a rule
-    refuses it; any other failure rolls everything back and is raised again."""
+          reason: str = "", commit: bool = True) -> dict[str, int]:
+    """Merge ``source`` into ``target`` (committing unless ``commit=False``). Returns the rows moved per kind.
+    Raises MergeError when a rule refuses it; any other failure rolls everything back and is raised again."""
     source_id, target_id = source.id, target.id
     source_tag, target_tag = source.asset_tag, target.asset_tag
     try:
@@ -516,6 +541,9 @@ def merge(db: Session, source: Asset, target: Asset, user: User, *, expected: st
                 moved["Suggestions"] = suggestions_moved
             # Assets merged into the source earlier now point at the survivor, so a redirect is never a long chain.
             db.execute(update(Asset).where(Asset.merged_into_asset_id == source_id).values(merged_into_asset_id=target_id))
+            dnm_moved, _dnm_dropped = _move_do_not_merge(db, source_id, target_id)
+            if dnm_moved:
+                moved["Do not merge rules"] = dnm_moved
             db.expire(source)
             db.expire(target)
             old_stage = source.lifecycle_stage
@@ -544,7 +572,8 @@ def merge(db: Session, source: Asset, target: Asset, user: User, *, expected: st
                                                                    "graph links": graph_dropped,
                                                                    "suggestions resolved": suggestions_resolved}]})
             _note_graph_refresh(db, source)
-        db.commit()
+        if commit:
+            db.commit()
         return moved
     except (MergeError, ChangedPair):
         db.rollback()
@@ -553,6 +582,79 @@ def merge(db: Session, source: Asset, target: Asset, user: User, *, expected: st
         db.rollback()
         log.exception("Merging %s into %s failed; nothing was changed", source_tag, target_tag)
         raise
+
+
+def _count_do_not_merge(db: Session, source_id: int, target_id: int) -> int:
+    rows = list(
+        db.scalars(
+            select(AssetDoNotMerge).where(
+                or_(AssetDoNotMerge.asset_low_id == source_id, AssetDoNotMerge.asset_high_id == source_id)
+            )
+        )
+    )
+    if not rows:
+        return 0
+    existing_pairs = {
+        (r.company_id, r.asset_low_id, r.asset_high_id)
+        for r in db.scalars(
+            select(AssetDoNotMerge).where(
+                or_(AssetDoNotMerge.asset_low_id == target_id, AssetDoNotMerge.asset_high_id == target_id)
+            )
+        )
+    }
+    count = 0
+    seen: set[tuple[int, int, int]] = set(existing_pairs)
+    for row in rows:
+        other = row.asset_high_id if row.asset_low_id == source_id else row.asset_low_id
+        if other == target_id:
+            continue
+        new_low, new_high = (target_id, other) if target_id < other else (other, target_id)
+        key = (row.company_id, new_low, new_high)
+        if key not in seen:
+            seen.add(key)
+            count += 1
+    return count
+
+
+def _move_do_not_merge(db: Session, source_id: int, target_id: int) -> tuple[int, int]:
+    """Repoint ``asset_do_not_merge`` rules from ``source_id`` to ``target_id``, keeping canonical
+    ``asset_low_id < asset_high_id`` and locking rows FOR UPDATE in ascending ID order."""
+    rows = list(
+        db.scalars(
+            select(AssetDoNotMerge)
+            .where(or_(AssetDoNotMerge.asset_low_id == source_id, AssetDoNotMerge.asset_high_id == source_id))
+            .order_by(AssetDoNotMerge.id.asc())
+            .with_for_update()
+        )
+    )
+    if not rows:
+        return 0, 0
+    existing_pairs = {
+        (r.company_id, r.asset_low_id, r.asset_high_id)
+        for r in db.scalars(
+            select(AssetDoNotMerge).where(
+                or_(AssetDoNotMerge.asset_low_id == target_id, AssetDoNotMerge.asset_high_id == target_id)
+            )
+        )
+    }
+    moved = dropped = 0
+    for row in rows:
+        other = row.asset_high_id if row.asset_low_id == source_id else row.asset_low_id
+        if other == target_id:
+            db.delete(row)
+            dropped += 1
+            continue
+        new_low, new_high = (target_id, other) if target_id < other else (other, target_id)
+        key = (row.company_id, new_low, new_high)
+        if key in existing_pairs:
+            db.delete(row)
+            dropped += 1
+            continue
+        existing_pairs.add(key)
+        row.asset_low_id, row.asset_high_id = new_low, new_high
+        moved += 1
+    db.flush()
+    return moved, dropped
 
 
 def _note_graph_refresh(db: Session, asset: Asset) -> None:

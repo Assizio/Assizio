@@ -59,9 +59,10 @@ SECURITY_HEADERS = {
 }
 
 # The largest request body the app reads (2.12.0 review fix). Every upload has its own smaller
-# limit (5 MB for a CSV or the branding files together), checked with a clear
-# message; this cap only stops a body far beyond any of them before Starlette spools it to disk.
+# limit (5 MB for branding files, 50 MB for background CSV imports on POST /import/assets), checked
+# with a clear message; these caps stop bodies far beyond them before Starlette spools to disk.
 MAX_REQUEST_BYTES = 8 * 1024 * 1024
+MAX_CSV_IMPORT_REQUEST_BYTES = 52 * 1024 * 1024  # 50 MB CSV payload + multipart form overhead
 
 
 class RequestSizeLimit:
@@ -84,16 +85,20 @@ class RequestSizeLimit:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        limit = (
+            max(self.max_bytes, MAX_CSV_IMPORT_REQUEST_BYTES)
+            if scope.get("method") == "POST" and scope.get("path") == "/import/assets"
+            else self.max_bytes
+        )
         declared = dict(scope.get("headers") or []).get(b"content-length")
         if declared is not None:
             text_value = declared.decode("latin-1").strip()
-            if not (text_value.isascii() and text_value.isdigit()) or int(text_value) > self.max_bytes:
+            if not (text_value.isascii() and text_value.isdigit()) or int(text_value) > limit:
                 await PlainTextResponse(self.MESSAGE, status_code=413)(scope, receive, send)
                 return
         received = 0
         over = False
         started = False
-        limit = self.max_bytes
 
         async def counted_receive():
             nonlocal received, over
@@ -159,13 +164,6 @@ def _limit_request_threads(total: int):
     async def lifespan(_app):
         anyio.to_thread.current_default_thread_limiter().total_tokens = total
         yield
-        # A worker that is told to stop (a restart, a scale-down) writes the telemetry it still holds in memory.
-        recorder = getattr(_app.state, "telemetry", None)
-        if recorder is not None:
-            try:
-                await anyio.to_thread.run_sync(recorder.flush)
-            except Exception:  # noqa: BLE001 - telemetry must never stop a worker from stopping
-                log.warning("telemetry: the last batch could not be written", exc_info=True)
 
     return lifespan
 
@@ -229,7 +227,6 @@ def create_app(settings: Settings | None = None, *, entitlements: Any = None) ->
     app.state.templates = build_templates(settings.app_name)
     app.state.secret_box = SecretBox(settings.encryption_key) if settings.encryption_key else None
     app.state.login_throttle = LoginThrottle(scope="login")  # 3.4.0 (#412): counted in PostgreSQL, shared by every worker
-    app.state.support_throttle = LoginThrottle(scope="support")  # 2.36.0: support sign-in failures, per network
     app.state.oauth_throttle = LoginThrottle(scope="oauth")  # 3.7.0 (#492): wrong token exchanges and revoke calls, per network
     app.state.reset_throttle = LoginThrottle(scope="reset")  # 2.19.0: password reset requests and link pages, per network
     app.state.invite_throttle = LoginThrottle(scope="invite")  # #1009: refused invitation links and passwords, per network
@@ -304,12 +301,6 @@ def create_app(settings: Settings | None = None, *, entitlements: Any = None) ->
     )
     # Outermost but two, so an oversized body is refused before anything else touches it.
     app.add_middleware(RequestSizeLimit, max_bytes=MAX_REQUEST_BYTES)
-    # 2.51.0 (#269): one telemetry event per request when telemetry is on (app/platform/services/telemetry.py), written in batches
-    # by a background thread outside the request's own transaction.
-    from app.platform.services.telemetry import Recorder, TelemetryMiddleware
-
-    app.state.telemetry = Recorder(session_factory)
-    app.add_middleware(TelemetryMiddleware, recorder_of=lambda scope: scope["app"].state.telemetry)
     # 2.50.0 (#110): a request id and one log line per request.
     app.add_middleware(RequestLog)
     # 2.50.0 (#107): outermost of all, so every later reader sees the visitor's address under the hosted rule.
@@ -349,9 +340,6 @@ def create_app(settings: Settings | None = None, *, entitlements: Any = None) ->
         # /mcp and the OAuth machine endpoints answer programs, not browsers (#386); /oauth/authorize is a page.
         wants_json = path.startswith(("/api/", "/.well-known/")) or path in ("/mcp", "/oauth/token", "/oauth/revoke")
         if exc.status_code == 401 and not wants_json:
-            if request.url.path == "/support" or request.url.path.startswith("/support/"):
-                # 2.36.0: support pages have their own sign-in and never send anyone to the register's.
-                return RedirectResponse("/support/login", status_code=303)
             target = request.url.path + (f"?{request.url.query}" if request.url.query else "")
             return RedirectResponse("/login?" + urlencode({"next": target}), status_code=303)
         if wants_json:

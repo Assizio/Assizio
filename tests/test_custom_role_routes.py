@@ -25,21 +25,20 @@ from fastapi.testclient import TestClient
 
 from app import deps
 from app.models import (
-    Asset, AuditEvent, Contract, CustomRole, Location, SoftwareRequest, Supplier, Tag, Team, User, issue_token,
+    Asset, AuditEvent, Contract, CustomRole, Location, Supplier, Tag, Team, User, issue_token,
 )
 from app.platform.services import permissions
-from tests.test_requests_pages import all_reviews, base_form  # noqa: F401
 
 
 pytestmark = pytest.mark.usefixtures("modules_on")  # 3.10.0 (#520): these pages belong to optional modules
 
 
 SKIP_PREFIXES = ("/static", "/test/", "/healthz", "/openapi", "/docs", "/redoc", "/logout", "/auth/", "/login",
-                 "/support", "/invite", "/password")
+                 "/invite", "/password")
 
 
 # Pages a custom role can never reach whatever it is given (design call 13).
-NEVER = re.compile(r"/admin/(users|roles|sign-in|branding|companies|email|people-import(?!/entra/run)|tokens)(/.*)?"
+NEVER = re.compile(r"/admin/(users|roles|sign-in|sso|branding|email|people-import(?!/entra/run)|tokens)(/.*)?"
                    r"|/integrations(/\{kind\}(/(test|toggle|runs))?)?|/freshservice"
                    r"|/integrations/(new/\{kind\}|c/\{integration_id\}(/(test|toggle|runs|delete|edit))?)")
 
@@ -79,7 +78,11 @@ def _gated(app):
 
 
 # #403: a person's own saved filters change nothing in the register, so view on assets is enough to keep them.
-PERSONAL_WRITES = {("POST", "/assets/saved-filters"), ("POST", "/assets/saved-filters/{filter_id}/delete")}
+PERSONAL_WRITES = {
+    ("POST", "/assets/saved-filters"),
+    ("POST", "/assets/saved-filters/{filter_id}/rename"),
+    ("POST", "/assets/saved-filters/{filter_id}/delete"),
+}
 
 
 def test_every_gated_route_has_one_rule_and_admin_routes_never_open_an_area(app):
@@ -197,7 +200,6 @@ def _form(address: str, n: int) -> dict:
         "/assets/new": {"name": f"Loan laptop {n}", "category": "hardware", "lifecycle_stage": "in_use",
                         "classification": "Internal", "currency": "GBP"},
         "/locations/new": {"name": f"Depot {n}"},
-        "/requests/new": {**base_form(application_name=f"Diagram tool {n}", fs_ticket=f"SR-9000{n}"), **all_reviews()},
         "/admin/tags/new": {"name": f"Branch {n}"},
     }[address]
 
@@ -213,8 +215,6 @@ WRITES = [
     ("/teams/new", {"areas": {"people": "edit"}}, {"areas": {"people": "view"}}, Team, "name"),
     ("/assets/new", {"areas": {"assets": "edit"}}, {"areas": {"assets": "view"}}, Asset, "name"),
     ("/locations/new", {"areas": {"assets": "edit"}}, {"areas": {"assets": "view"}}, Location, "name"),
-    ("/requests/new", {"areas": {"requests": "edit"}}, {"areas": {"requests": "view"}}, SoftwareRequest,
-     "application_name"),
     ("/admin/tags/new", {"actions": ["manage_tags"]}, {"areas": {"assets": "edit"}, "actions": ["see_reports"]}, Tag,
      "name"),
 ]

@@ -16,12 +16,12 @@ from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from lxml.html import document_fromstring, tostring
+from lxml.html import document_fromstring
 from sqlalchemy import event
 
-from app.models import Location, User, today_utc, utcnow
+from app.models import Location, StockTake, User, today_utc, utcnow
 from app.reporting.routes.dashboard import suggestions_panel
-from app.register.services import stocktake, tags
+from app.register.services import tags
 from tests.html_query import one, text as node_text
 from tests.test_confirmation_foundation import ACTOR, _user
 from tests.test_licences_pages import _connect, _product
@@ -80,9 +80,14 @@ def clients(app, people):
 
 
 @pytest.fixture()
-def warranty_asset(make_asset, people):
+def warranty_asset(db, make_asset, people):
     """A hardware asset whose warranty ends within the threshold (90 days): the warranty suggestion."""
-    return make_asset(name="Warranty soon", owner_id=people["admin"].id, warranty_end=today_utc() + timedelta(days=10))
+    from app.collaboration.services import suggestion_inbox
+
+    asset = make_asset(name="Warranty soon", owner_id=people["admin"].id, warranty_end=today_utc() + timedelta(days=10))
+    suggestion_inbox.evaluate(db)
+    db.commit()
+    return asset
 
 
 # ----------------------------------------------------------------------------- the asset page (call 6, call 19)
@@ -97,7 +102,7 @@ def _verdict_link(html, href, label):
     # DDR-025: on the Overview each finding is a Needs attention row with its own action; the row names the check.
     panel = one(document_fromstring(html).xpath("//section[contains(@class, 'attn')]"), "Needs attention")
     link = one(panel.xpath(".//a[@href=$href]", href=href), href)
-    assert node_text(link) == ("See the stock-take" if href.startswith("/stock-takes/") else "See the suggestion"), label
+    assert node_text(link) == ("See historical count" if href.startswith("/reports/historical-counts/") else "See the suggestion"), label
 
 
 def test_asset_page_gives_the_warranty_suggestion_its_why_step_and_link(clients, warranty_asset):
@@ -110,21 +115,26 @@ def test_asset_page_gives_the_warranty_suggestion_its_why_step_and_link(clients,
     assert warranty_asset.warranty_end > today
 
 
-def test_asset_page_gives_a_leaver_suggestion_its_sentence_and_link(clients, make_asset, people):
+def test_asset_page_gives_a_leaver_suggestion_its_sentence_and_link(db, clients, make_asset, people):
+    from app.collaboration.services import suggestion_inbox
+
     held = make_asset(name="Leaver laptop", owner_id=people["gone"].id)
+    suggestion_inbox.evaluate(db)
+    db.commit()
     text = clients["admin"].get(f"/assets/{held.id}").text
     assert "Recover the device." in text
     _verdict_link(text, "/suggestions?check=leaver", "See suggestions for held by a leaver")
 
 
-def test_asset_page_says_missing_since_with_the_stock_take_and_links_to_its_results(clients, make_asset, people, db):
-    take = stocktake.start(db, people["admin"], None)
+def test_asset_page_says_missing_since_with_the_historical_count_and_links_to_its_results(clients, make_asset, people, db):
+    take = StockTake(location_name="Office", status="finished", started_by=people["admin"].email)
+    db.add(take)
     db.commit()
     missing = make_asset(name="Gone walkabout", owner_id=people["admin"].id, missing_since=today_utc() - timedelta(days=2),
                          missing_stock_take_id=take.id)
     text = clients["admin"].get(f"/assets/{missing.id}").text
     assert f"Missing since {_day(missing.missing_since)} (stock-take {take.id})." in text
-    _verdict_link(text, f"/stock-takes/{take.id}/results", f"See stock-take {take.id}")
+    _verdict_link(text, f"/reports/historical-counts/{take.id}", f"See historical count {take.id}")
     assert "Nothing needs attention." not in text
 
 
@@ -132,7 +142,7 @@ def test_asset_page_missing_without_a_stock_take_has_no_link(clients, make_asset
     missing = make_asset(name="Lost", owner_id=people["admin"].id, missing_since=today_utc() - timedelta(days=1))
     text = clients["admin"].get(f"/assets/{missing.id}").text
     assert f"Missing since {_day(missing.missing_since)}." in text
-    assert "/stock-takes/" not in text
+    assert "/reports/historical-counts/" not in text
 
 
 def test_asset_page_with_no_suggestions_still_says_nothing_needs_attention(clients, make_asset, people):
@@ -140,12 +150,6 @@ def test_asset_page_with_no_suggestions_still_says_nothing_needs_attention(clien
     text = clients["admin"].get(f"/assets/{quiet.id}").text
     assert "Nothing needs attention." in text
     assert "See suggestions" not in text
-
-
-def test_asset_page_print_labels_is_there_for_viewers_and_editors(clients, warranty_asset):
-    for role in ("viewer", "editor", "admin"):
-        text = clients[role].get(f"/assets/{warranty_asset.id}").text
-        _link(document_fromstring(text), f"/labels?asset={warranty_asset.id}", "Print labels")
 
 
 def test_asset_page_for_a_tag_hidden_asset_is_not_found_so_nothing_leaks(app, db, make_asset, people):
@@ -189,9 +193,13 @@ def test_the_list_marks_a_row_with_suggestions_and_not_the_others(clients, make_
     assert not doc.xpath("//*[@href=$url and @title]", url=f"/assets/{quiet.id}")
 
 
-def test_the_mark_counts_every_suggestion_on_the_row(clients, make_asset, people):
+def test_the_mark_counts_every_suggestion_on_the_row(db, clients, make_asset, people):
+    from app.collaboration.services import suggestion_inbox
+
     held = make_asset(name="Warranty and leaver", owner_id=people["gone"].id,
                       warranty_end=today_utc() + timedelta(days=4))
+    suggestion_inbox.evaluate(db)
+    db.commit()
     text = clients["admin"].get("/assets").text
     _assert_mark(document_fromstring(text), held.id, 2)
 
@@ -203,11 +211,14 @@ def test_a_list_with_no_suggestions_has_no_mark(clients, make_asset, people):
 
 
 def test_a_tag_limited_reader_never_sees_a_mark_or_a_row_for_a_hidden_asset(app, db, make_asset, people):
+    from app.collaboration.services import suggestion_inbox
+
     servers = tags.create_tag(db, "Servers", ACTOR)
     db.commit()
     inside = make_asset(name="Visible kit", owner_id=people["admin"].id, warranty_end=today_utc() + timedelta(days=5))
     outside = make_asset(name="Hidden kit", owner_id=people["admin"].id, warranty_end=today_utc() + timedelta(days=5))
     assert tags.apply_form_tags(db, inside, "Servers") == []
+    suggestion_inbox.evaluate(db)
     db.commit()
     limited = people["editor"]
     paid_rows.set_limits(db, [servers.id], ACTOR, user=limited)
@@ -268,11 +279,14 @@ def test_home_panel_is_not_made_for_staff_who_are_sent_to_their_portal(app, db, 
 
 
 def test_home_panel_for_a_tag_limited_reader_counts_only_what_they_may_see(app, db, make_asset, people):
+    from app.collaboration.services import suggestion_inbox
+
     servers = tags.create_tag(db, "Servers", ACTOR)
     db.commit()
     inside = make_asset(name="Visible kit", owner_id=people["admin"].id, warranty_end=today_utc() + timedelta(days=5))
     make_asset(name="Hidden kit", owner_id=people["admin"].id, warranty_end=today_utc() + timedelta(days=5))
     tags.apply_form_tags(db, inside, "Servers")
+    suggestion_inbox.evaluate(db)
     db.commit()
     limited = people["editor"]
     paid_rows.set_limits(db, [servers.id], ACTOR, user=limited)
@@ -284,123 +298,42 @@ def test_home_panel_for_a_tag_limited_reader_counts_only_what_they_may_see(app, 
 
 # ----------------------------------------------------------------------------- the bulk bar (call 4)
 
-def test_the_bulk_bar_prints_labels_as_a_get_submit_with_no_csrf_token(clients, warranty_asset):
-    for role in ("editor", "admin"):
-        text = clients[role].get("/assets").text
-        doc = document_fromstring(text)
-        form = one(doc.xpath("//*[@id='bulk-form']"), "bulk form")
-        assert form.tag == "form" and form.get("method") == "get", role
-        button = one(form.xpath(".//button[@formaction='/labels']"), "print labels button")
-        assert node_text(button) == "Print labels" and button.get("type") == "submit", role
-        assert button.get("formmethod", "get") == "get" and button.get("form", "bulk-form") == "bulk-form", role
-        assert "csrf_token" not in tostring(button, encoding="unicode", with_tail=False), role
-        assert not form.xpath(".//*[@name='csrf_token' and not(self::button)]"), role
-        assert not doc.xpath("//*[@form='bulk-form' and @name='csrf_token' and not(self::button)]"), role
-
-
-def test_the_list_bar_stays_with_editors_so_a_viewer_prints_from_the_asset_page(clients, warranty_asset):
-    """X3 (selection.list_state): the bar's boxes show only to people who may send or tag. A Viewer has no bar, so
-    no Print labels there; the asset page still gives the Viewer one."""
+def test_the_list_bar_stays_with_editors(clients, warranty_asset):
     text = clients["viewer"].get("/assets").text
     assert 'id="bulk-form"' not in text
     assert not document_fromstring(text).xpath("//*[@id='bulk-form']")
-    assert "Print labels" not in text
-    asset_page = clients["viewer"].get(f"/assets/{warranty_asset.id}").text
-    _link(document_fromstring(asset_page), f"/labels?asset={warranty_asset.id}", "Print labels")
 
 
-def test_an_editor_keeps_export_and_gets_print_labels_on_the_bar(clients, warranty_asset):
+def test_an_editor_keeps_export_and_send_on_the_bar(clients, warranty_asset):
     text = clients["editor"].get("/assets").text
     assert "Export selection" in text
-    assert "Print labels" in text
     assert "Send email" in text
 
 
 def test_staff_do_not_see_the_asset_list_or_its_bar(clients, warranty_asset):
     response = clients["staff"].get("/assets")
-    assert response.status_code != 200 or "Print labels" not in response.text
-
-
-# ----------------------------------------------------------------------------- the locations list (call 4)
-
-@pytest.fixture()
-def site(db, make_asset, people):
-    store = Location(name="Store room")
-    empty = Location(name="Empty room")
-    db.add_all([store, empty])
-    db.commit()
-    kit = make_asset(name="Stock one", owner_id=people["admin"].id, location_id=store.id)
-    return {"store": store, "empty": empty, "kit": kit}
-
-
-def _location_row(doc, location):
-    table = one([t for t in doc.iter("table") if "locations-list" in t.classes], "locations table")
-    column = [node_text(h) for h in table.xpath("./thead/tr/th")].index("Name")
-    return one([row for row in table.xpath("./tbody/tr") if node_text(row.findall("td")[column]) == location.name], location.name)
-
-
-def test_the_location_row_has_print_labels_for_everyone_who_sees_assets(clients, site):
-    for role in ("viewer", "editor", "admin"):
-        text = clients[role].get("/locations").text
-        doc = document_fromstring(text)
-        _link(_location_row(doc, site["store"]), f'/labels?location={site["store"].id}', "Print labels for this location")
-        assert f'href="/labels?location={site["empty"].id}"' not in text, role
-        assert not doc.xpath("//*[@href=$url]", url=f'/labels?location={site["empty"].id}'), role
-        assert "Print labels for this location" not in node_text(_location_row(doc, site["empty"])), role
-
-
-def test_a_location_with_no_assets_offers_no_print_link(clients, site):
-    text = clients["admin"].get("/locations").text
-    assert text.count(">Print labels for this location</a>") == 1
-
-
-def test_start_a_stock_take_here_is_a_post_form_for_those_who_may_run_one(clients, site):
-    text = clients["editor"].get("/locations").text
-    row = _location_row(document_fromstring(text), site["store"])
-    form = one(row.xpath(".//form[@method='post' and @action='/stock-takes/new']"), "start stock-take")
-    assert one(form.xpath(".//input[@name='location_id']"), "location").get("value") == str(site["store"].id)
-    assert node_text(one(form.xpath(".//button[@type='submit']"), "start button")) == "Start a stock-take here"
-    assert one(form.xpath(".//input[@name='csrf_token']"), "stock-take token").get("value")
-    assert "Start a stock-take here" in clients["admin"].get("/locations").text
-
-
-def test_viewers_do_not_see_start_a_stock_take(clients, site):
-    text = clients["viewer"].get("/locations").text
-    assert "Start a stock-take here" not in text
-    assert "/stock-takes/new" not in text
-
-
-def test_a_tag_limited_reader_prints_only_the_assets_they_may_see(app, db, make_asset, people, site):
-    servers = tags.create_tag(db, "Servers", ACTOR)
-    db.commit()
-    shown = make_asset(name="Visible stock", owner_id=people["admin"].id, location_id=site["store"].id)
-    hidden = make_asset(name="Hidden stock", owner_id=people["admin"].id, location_id=site["store"].id)
-    tags.apply_form_tags(db, shown, "Servers")
-    db.commit()
-    limited = people["editor"]
-    paid_rows.set_limits(db, [servers.id], ACTOR, user=limited)
-    db.commit()
-    client = _client(app, limited)
-    row = _location_row(document_fromstring(client.get("/locations").text), site["store"])
-    _link(row, f'/labels?location={site["store"].id}', "Print labels for this location")
-    designer = client.get(f"/labels?location={site['store'].id}").text
-    assert "1 label" in designer and "2 labels" not in designer and "3 labels" not in designer
-    assert hidden.id != shown.id
+    assert response.status_code != 200 or 'id="bulk-form"' not in response.text
 
 
 # ----------------------------------------------------------------------------- statements (call 6 and the budget)
 
 def test_the_asset_list_statement_count_does_not_grow_with_rows(app, admin_client, db, make_asset):
     """The marks, the bulk bar and the labels add a fixed number of statements however many rows there are."""
+    from app.collaboration.services import suggestion_inbox
+
     today = today_utc()
     for n in range(3):
         make_asset(name=f"Few {n}", warranty_end=today + timedelta(days=5))
+    suggestion_inbox.evaluate(db)
+    db.commit()
     db.expire_all()
     admin_client.get("/assets")  # warm the caches the page shares with every page
     with StatementCounter(app.state.engine) as few:
         assert admin_client.get("/assets").status_code == 200
     for n in range(20):
         make_asset(name=f"Many {n}", warranty_end=today + timedelta(days=5))
+    suggestion_inbox.evaluate(db)
+    db.commit()
     db.expire_all()
     with StatementCounter(app.state.engine) as many:
         response = admin_client.get("/assets")
@@ -411,9 +344,12 @@ def test_the_asset_list_statement_count_does_not_grow_with_rows(app, admin_clien
 
 def test_suggestions_and_labels_add_the_same_statements_to_a_page_of_any_size(app, admin_client, db, make_asset):
     """Home and the locations list too: one compute and one id query, however many assets or locations."""
+    from app.collaboration.services import suggestion_inbox
+
     today = today_utc()
     make_asset(name="One", warranty_end=today + timedelta(days=5))
     db.add(Location(name="One place"))
+    suggestion_inbox.evaluate(db)
     db.commit()
     admin_client.get("/")
     admin_client.get("/locations")
@@ -424,6 +360,7 @@ def test_suggestions_and_labels_add_the_same_statements_to_a_page_of_any_size(ap
     for n in range(15):
         make_asset(name=f"Extra {n}", warranty_end=today + timedelta(days=5))
         db.add(Location(name=f"Place {n}"))
+    suggestion_inbox.evaluate(db)
     db.commit()
     db.expire_all()
     with StatementCounter(app.state.engine) as home_many:

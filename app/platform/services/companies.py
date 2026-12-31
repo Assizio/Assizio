@@ -1,8 +1,7 @@
 """Which company a record or person belongs to (2.47.0, issue #80; docs/TENANTS-ROLES-SPEC.md design calls 1, 5 to 10). FINAL.
 
-Adding, renaming and deleting companies, and listing their Microsoft tenants, is paid:
-ee/intelligence/platform/services/company_admin.py (#1007). What is here enforces the companies that exist, whichever
-edition runs.
+Renaming the organisation and listing Microsoft 365 sign-in tenants lives in
+app/platform/services/organisation.py (Wave 11). What is here enforces internal company scoping.
 
 - A company has a name (unique ignoring case) and the Microsoft tenants listed for it; a tenant belongs to one
   company at most. The first company (the oldest) is where an asset, person or connection goes when nobody chose:
@@ -145,6 +144,11 @@ def move_asset(db: Session, asset: Asset, company_id: int, actor: str) -> None:
             (EntityLink.target_type.in_(asset_types)) & (EntityLink.target_id == asset.id),
         ),
     ))
+    from app.platform import extensions
+
+    invalidate_reliability = extensions.load().capability("reconcile.invalidate_reliability_cache")
+    if callable(invalidate_reliability):
+        invalidate_reliability(db, asset.id)
     db.flush()
     audit.record(db, actor, "update", "asset", asset.id,
                  f"Moved {asset.asset_tag} from {old.name if old else 'no company'} to {company.name}",

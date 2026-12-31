@@ -1,5 +1,5 @@
-"""Side panels, the pages (2.40.0, docs/SIDE-PANELS-SPEC.md, calls 3, 13 and 15): the quick-view marks on the five lists,
-the summary marks on the asset, contract and request pages, the person and supplier pages, the quick-add forms as
+"""Side panels, the pages (2.40.0, docs/SIDE-PANELS-SPEC.md, calls 3, 13 and 15): the quick-view marks on the four lists,
+the summary marks on the asset and contract pages, the person and supplier pages, the quick-add forms as
 panels, the panel styles and the help section. The route and refusal rules are in test_side_panels_foundation.py."""
 from __future__ import annotations
 
@@ -9,12 +9,12 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 from lxml.html import document_fromstring
 
-from app.models import SoftwareRequest, Supplier, User
+from app.models import Supplier, User
 from tests.html_query import one, text
 from tests.template_files import template_path
 
 ROOT = Path(__file__).resolve().parents[1]
-KINDS = ("assets", "people", "contracts", "suppliers", "requests")
+KINDS = ("assets", "people", "contracts", "suppliers")
 _n = [0]
 
 QUICK_ADD_FIELDS = {
@@ -94,16 +94,15 @@ def _records(db, make_asset, make_contract):
     supplier = Supplier(name="Acme Hosting", country="United Kingdom", criticality=3, contact_name="Pat Contact",
                         contact_email="pat@acme.example", website="https://acme.example", company_number="0123",
                         grc_reference="GRC-9", review_outcome="approved")
-    request = SoftwareRequest(application_name="Diagram tool", decision="approved")
-    db.add_all([supplier, request])
+    db.add(supplier)
     db.commit()
     asset = make_asset(name="Dell Latitude", owner_id=person.id, supplier_id=supplier.id)
     contract = make_contract(name="Hosting contract")
     return {"assets": asset.id, "people": person.id, "contracts": contract.id, "suppliers": supplier.id,
-            "requests": request.id, "_person": person, "_supplier": supplier}
+            "_person": person, "_supplier": supplier}
 
 
-# --------------------------------------------------------------------------- the five lists
+# --------------------------------------------------------------------------- the four lists
 def test_each_list_marks_its_table_and_every_name_link_opens_for_a_viewer(app, db, make_asset, make_contract,
                                                                          admin_client):
     rec = _records(db, make_asset, make_contract)
@@ -147,7 +146,7 @@ def test_the_suppliers_list_links_each_name_to_the_supplier_page_and_keeps_the_e
 def test_the_marked_cards_are_exactly_the_summary_cards_and_hold_no_form(db, make_asset, make_contract,
                                                                          admin_client):
     rec = _records(db, make_asset, make_contract)
-    expected = {"assets": ["Needs attention", "Details"], "contracts": ["Contract details"], "requests": ["Request", "Decision"]}
+    expected = {"assets": ["Needs attention", "Details"], "contracts": ["Contract details"]}
     for kind, titles in expected.items():
         main = _main_element(admin_client.get(f"/{kind}/{rec[kind]}").text)
         _assert_cards(main, titles)

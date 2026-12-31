@@ -51,9 +51,8 @@ def test_money_columns_are_numeric(db):
     rows = dict(db.execute(text(
         "SELECT table_name || '.' || column_name, data_type || ':' || numeric_precision || ',' || numeric_scale"
         " FROM information_schema.columns WHERE (table_name, column_name) IN"
-        " (('assets', 'purchase_cost'), ('contracts', 'annual_cost'), ('software_requests', 'cost'))")).all())
-    assert rows == {"assets.purchase_cost": "numeric:14,2", "contracts.annual_cost": "numeric:14,2",
-                    "software_requests.cost": "numeric:14,2"}
+        " (('assets', 'purchase_cost'), ('contracts', 'annual_cost'))")).all())
+    assert rows == {"assets.purchase_cost": "numeric:14,2", "contracts.annual_cost": "numeric:14,2"}
 
 
 def test_asset_form_stores_exact_amounts_and_refuses_extra_places(admin_client, db):

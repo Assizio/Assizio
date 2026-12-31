@@ -2,6 +2,248 @@
 
 All notable changes to **Assizio Core** are documented here under **New**, **Changed**, **Fixed**, **Security**, and **Removed**.
 
+## 4.21.0 (31 December 2026)
+
+Upgrade from 4.20.0 at `0014` (Core migrates to `0015`, adding `setup_stage_states`, `finding_triage_decisions`, and `first_discovery_snapshots` while preserving `companies.implementation_mode_*`). No new environment setting or connector permission change is required.
+
+### New
+
+- Added 7-stage skippable Guided Setup Mode (`connect`, `discover`, `compare`, `reconcile`, `assign`, `govern`, `go_live`) on `/admin/setup` with live readiness telemetry, progress bar, per-stage Mark done / Skip / Restore actions, and a dedicated Apply initial grace action.
+- Added selective per-group Day-1 finding handling (`POST /admin/setup/triage`) keeping critical and high findings flagged prominently by default and recording audited dispositions (`investigate_now`, `assign_team`, `defer_until`, `accept_risk` with mandatory justification) directly onto Governance Inbox cases.
+- Added Go-Live notification preview on `/admin/setup` showing exact notification channels and distinct recipients that will activate when exiting Setup Mode.
+- Added the **First-Discovery Report** (`/reports/first-discovery`) with three-valued evidence badges (`Measured`, `Confirmed zero`, `Cannot determine — collection incomplete`), direct filtered drill-through links, Admin baseline snapshots (`POST /reports/first-discovery/snapshot`), and onboarding-vs-now pilot comparison deltas.
+
+### Changed
+
+- Updated Setup Mode enter and exit transitions to capture onboarding and go-live First-Discovery snapshots automatically and excluded active future snoozes from open Day-1 finding counts.
+
+### Security
+
+- Added multi-company audit scoping (`app/platform/services/audit_scope.py`), built-in Admin + CSRF protection for setup triage and baseline snapshot routes, tag-limit scoping on `/reports/first-discovery`, and GDPR subject-access export and erasure coverage for `setup_stage_states`, `finding_triage_decisions`, and `first_discovery_snapshots`.
+
+## 4.20.0 (31 December 2026)
+
+Upgrade from 4.19.0 at `0014`. No Core schema migration, environment setting, or connector permission change is required.
+
+### Changed
+
+- Extended Core's My items Action Hub (`app/collaboration/services/my_items_hub.py`, `app/register/templates/my_assets.html`, and `app/static/css/app.css`) with optional structured current-to-proposed diff pills, status badges, inline stale-state alerts, and danger action buttons for extension-contributed queues.
+- Allowed company-allocated service accounts to read software catalogue summaries in `app/register/services/software_query.py` while keeping unallocated service accounts refused.
+- Updated `app/platform/templates/help_using.html` to reference the current `get_person_access` assistant tool name.
+
+### Security
+
+- Added signed-in route rule in `app/platform/services/permissions.py` for `/my-assets/ai-proposals/{proposal_id}`.
+
+## 4.19.0 (31 December 2026)
+
+Upgrade from 4.18.0 at `0014`. No Core schema migration, environment setting, or connector permission change is required.
+
+### Changed
+
+- Refined Governance Inbox non-entity finding visibility and permission routing so extension-contributed findings enforce their owning module's entitlement and asset access rules cleanly.
+- Added Aurora radio-card and summary-heading styling helpers with WCAG 2.2 AA checked-state contrast in `app/static/css/app.css`.
+
+### Security
+
+- Added built-in Admin route guards in `app/platform/services/permissions.py` for new connector and worker administration endpoints.
+
+## 4.18.0 (31 December 2026)
+
+Upgrade from 4.17.0 at `0013`. Core schema advances to `0014` (adding `created_at` and `updated_at` timestamps to `list_views`, adding partial GIN index `ix_assets_custom_attrs_gin` on `(attributes -> 'custom')`, and dropping Wave 17's retired `suggestion_dismissals` table). No new environment setting or connector permission is required.
+
+### New
+
+- Added Core's unified SQL query engine (`app/reporting/services/query_engine.py`) and extensible field registry (`app/reporting/services/field_registry.py`) covering Core entities (`asset`, `business_app`, `supplier`, `contract`, `person`, `location`, `team`, `licence`), all 9 custom field types (`custom.<key>`) with safe PostgreSQL casts, and extension query registration hooks (`Extension.query_entities`, `Extension.query_fields`).
+- Added full Personal Views lifecycle management (create, rename, update columns and filters, set or clear default, delete, and reset columns) with a calm Views menu, in-place Manage Views sheet, and full no-JS `/list-views/manage` page (`DDR-040`), plus personal Saved Filter rename support on the asset list.
+
+### Changed
+
+- Unified canonical blank/`NULL` semantics across asset list filters, exports, and Core's SQL query engine: `NULL` and whitespace-only strings match identically as blank, omitted checkbox custom fields match `false`/blank, and negative comparisons (`neq`, `is_not`, `not_in`, `none_of`, `not_contains`) consistently include blank/`NULL` rows.
+
+### Fixed
+
+- Fixed unticked custom checkbox filters missing assets whose JSONB key was absent, and fixed person-field empty/not-empty and merged-person matching in asset list filters.
+- Preserved caller `statement_timeout` cleanly across query savepoint execution.
+
+### Security
+
+- Enforced role permissions, field-level access checks, `#1009` tag-limit boundaries, company-scoped joins, and extension entitlement checks uniformly inside Core's SQL query engine.
+
+### Removed
+
+- Dropped Wave 17's retired `suggestion_dismissals` table via Core migration `0014` and removed its residual GDPR scrub helper.
+
+## 4.17.0 (31 December 2026)
+
+Upgrade from 4.16.0 at `0012`. Core schema advances to `0013` (extending `suggestions` with recheck provenance, auto-close policy, and three-valued evidence completeness, migrating active `suggestion_dismissals` into `suggestions`, and dropping the 5 retired `coverage_alerts*` tables from 4.16.0). No new environment setting or connector permission is required.
+
+### New
+
+- Unified leaver, warranty, unseen device, and end-of-support checks into stored `Suggestion` cases alongside lifecycle and compound risk findings, with uniform ownership, case history, snooze, dismiss, reopen, and resolution.
+- Added the **Detailed list** and **Compact triage** (queue + side inspector) layout toggle on `/suggestions` (`DDR-039`, superseding `DDR-015`), working fully without JavaScript.
+- Added an **Authorised Owner Picker** (plus **Assign to me** and **Unassign**) restricted to active non-staff users permitted to view and act on the finding's subject.
+- Added inline per-rule **Recheck now** (`POST /suggestions/inbox/{id}/recheck`), three-valued incomplete/stale sync safeguards, daily scheduled `suggestions-evaluate`, and unrestricted-editor **Refresh all findings**.
+
+### Changed
+
+- Unified Home, Asset Detail, and the Asset List Health column to read from open stored `Suggestion` rows.
+- Updated Setup Mode baselining and readiness counts to use unified stored `Suggestion` rows cleanly.
+
+### Fixed
+
+- Fixed a double `case_revision` increment during Setup Mode baselining.
+- Removed the retired company filter picker on `/suggestions`.
+
+### Security
+
+- Enforced `people:none` privacy on case owner display and assignment, `#1009` tag-limit related-record withholding across Home and Asset Detail, and `unlimited=True` on `/suggestions/refresh`. Preserved GDPR scrubbing on residual `suggestion_dismissals` pending Core `0014` drop.
+
+### Removed
+
+- Retired `/suggestions/dismiss`, `/suggestions/restore`, and the `SuggestionDismissal` ORM model; dropped Wave 16's 5 retired Core `coverage_alerts*` tables via Core migration `0013`.
+
+## 4.16.0 (31 December 2026)
+
+Upgrade from 4.15.0 at `0011`. Core schema advances to `0012` (dropping the retired `software_requests` and `software_reviews` tables migrated in 4.15.0). No new environment setting or connector permission is required.
+
+### Changed
+
+- Unified Core governance signals (`app/platform/services/signals.py`), inbox drift checks (`app/collaboration/services/suggestion_rules.py`), sightings expected-only filtering (`app/connectors/services/sightings.py`), and asset list gap filtering (`app/register/services/assets.py`) on shared extension capability hooks.
+- Updated connector help pages and role action descriptions to remove references to retired alert lists.
+
+### Fixed
+
+- Fixed multi-tool security signal and drift evaluation so exempting one security tool never silences an unexempted gap on another enabled security tool.
+- Hardened the asset list gap filter subquery with explicit company-scoped, non-retired device-record checks and point-in-time reference dates.
+
+### Security
+
+- Maintained GDPR subject-access export and person erasure across retired tables pending drop while removing dropped `software_requests` and `software_reviews` references cleanly after Core `0012`.
+
+### Removed
+
+- Dropped the retired `software_requests` and `software_reviews` tables via Core migration `0012_drop_software_requests.py` (data was migrated into `software_decisions` and `software_decision_history` in 4.15.0).
+
+## 4.15.0 (31 December 2026)
+
+Upgrade from 4.14.0 at `0010`. Core schema advances to `0011` (extending `software_decisions` for pre-installation decisions, adding `software_decision_history`, and migrating existing software requests and reviews with zero data loss). No new environment setting or connector permission is required.
+
+### New
+
+- Added **Pre-installation Software Catalogue decisions** (`/software/decisions/new`, **Add decision** on `/software`) so whole-register editors and administrators can approve or deny software before it is installed, attach conditions, next review dates, personal data and AI assessments, HTTPS reference links, suppliers, and active-owner Business Applications, and review the immutable **Decision and review history** on each product page.
+- Automatically converged pre-install decisions with discovered installations when connectors report matching software in `SoftwareSnapshot` / `SoftwareObservation`.
+- Consolidated connector software ingestion onto `SoftwareSnapshot` / `SoftwareObservation` and device rollups, retiring connector-synthesised generic software assets while keeping manual ISO 27002 software assets untouched.
+
+### Security
+
+- Enforced whole-register `assets:edit` and `suppliers:edit`, CSRF, HTTPS-only reference URLs, active-owner company-scoped application links, multi-company isolation on flat-row retirement, and full GDPR export and erasure across `software_decisions`, `software_decision_history`, and residual retired request tables.
+
+### Removed
+
+- Retired the separate **Software requests** section (`/requests`, `POST /api/v1/requests`, and the `software_requests` module toggle); all existing requests and review histories migrate automatically into the Software Catalogue during upgrade.
+
+## 4.14.0 (31 December 2026)
+
+Upgrade from 4.13.0 at `0010` (no Core database migration is required). No new environment setting or connector permission is required.
+
+### New
+
+- Extended untouched-field tracking (`rendered_*` diffing) across all eight connector-managed fields (`os_name`, `os_version`, `ip_addresses`, `serial_number`, `hostname`, `manufacturer`, `model`, `assigned_user_id`) so editing unrelated details such as notes never accidentally locks technical fields against future connector updates.
+- Added an explicit audited **Release manual override** control (`POST /assets/{asset_id}/release-override`, available inline in Asset Details) allowing editors to intentionally hand a manually pinned field back to connected tools.
+- Added a **Field conflict** filter and formatted conflict view in the Reconciliation workspace.
+
+### Fixed
+
+- Protected pre-existing human-entered values on manual assets and manually cleared fields from being silently overwritten by connector syncs until explicitly released.
+
+## 4.13.0 (31 December 2026)
+
+Upgrade from 4.12.0 at `0009`. Core schema advances to `0010` (adding indexed `bios_uuid`, `cloud_instance_id`, and `edr_agent_id` columns on `source_records`, plus `asset_do_not_merge` and `reconciliation_decisions` tables). No new environment setting or connector permission is required.
+
+### New
+
+- Added expanded match keys (`bios_uuid`, `cloud_instance_id`, `edr_agent_id`) with partial functional B-tree indexes on `source_records`, integrated into batched matching and reconciliation with conflict guards so renamed machines match reliably while cloned machines with distinct BIOS UUIDs stay separate.
+- Added permanent **Do not merge** protection (`asset_do_not_merge`) blocking manual and reconciliation merges until a reviewer removes the rule.
+- Added immutable **Reconciliation decision history** (`reconciliation_decisions`) capturing every merge, separation, deferral, and relationship correction independently of asset notes.
+- Added the **Reconciliation workspace** (`/reconciliation`) under Governance for whole-register Editors+ to triage ambiguous matches and identifier conflicts from spreadsheet imports and connectors, merge duplicates atomically, manage Do not merge rules, and inspect decision history.
+
+### Security
+
+- Enforced whole-register `assets:edit` permissions, company isolation, CSRF protection, and atomic merge+decision transactions across all `/reconciliation` routes.
+- Added GDPR subject-access export and person erasure coverage for `asset_do_not_merge` and `reconciliation_decisions` with bystander-safe redaction.
+
+## 4.12.0 (30 December 2026)
+
+Upgrade from 4.11.0 at `0008`. Core schema advances to `0009` (adding indexed asset-matching support, CSV import mapping/job/reconciliation tables, and dropping the tables retired in `4.11.0`). No new environment setting or connector permission is required.
+
+### New
+
+- Added a unified, duplicate-free **CSV asset import wizard** (`/import/assets`) using shared canonical matching (`asset_tag`, `serial_number`, `hostname`) so re-importing the same spreadsheet or syncing connectors converges cleanly to one asset instead of creating duplicates.
+- Added interactive **column mapping** remembered per spreadsheet header layout, plus opt-in **auto-creation of missing Suppliers and Locations** gated on caller edit permissions and audited.
+- Added **possible-duplicate queueing** for ambiguous matches and hostname-vs-serial conflicts so uncertain rows are held for review rather than creating duplicate assets.
+- Added **background worker CSV imports** storing compressed uploads in PostgreSQL (lifting the old 5,000-row cap up to 100,000 rows / 50 MB) with a live progress page and automatic payload cleanup on completion, failure, or expiry.
+- Added functional B-tree match indexes and batched indexed lookups (`BatchedAssetIndex`) eliminating full-table asset preloads during connector syncs and imports.
+
+### Changed
+
+- Replaced the single global connector sync lock with per-integration locks, bounded striped sorted match-key locks, ascending `Asset.id FOR UPDATE` locking, and on-demand `tag_counters` pre-locking so multiple connectors sync concurrently without deadlocks.
+- Added expired and orphaned CSV import payload cleanup to `notifications-housekeeping`.
+
+### Security
+
+- Re-verified user permissions, active status, tag-access limits, and company membership in the background worker before applying queued CSV imports, with session token binding, column/decompression caps, and GDPR subject-access / erasure coverage for import jobs and reconciliation queue items.
+
+### Removed
+
+- Dropped the database tables and column retired in `4.11.0` (`stock_levels`, `label_preferences`, `warranty_lookups`, `locations.is_stockroom`).
+
+## 4.11.0 (30 December 2026)
+
+Upgrade from 4.10.0 at `0007`. Core schema advances to `0008` (adding multi-connector `integration_id` scoping on security and software posture tables and dropping the Core tables retired in `4.10.0`). No new environment setting or connector permission is required.
+
+### New
+
+- Added **Organisation and Microsoft 365 tenants** management directly inside **Settings, People and sign-in, Sign-in** (`/admin/sign-in`) with admin consent callback `/admin/sso/consented`, allowing one Assizio instance to rename its organisation and accept sign-ins from multiple Microsoft 365 tenants.
+- Added read-only **Historical stock-take counts** (`/reports/historical-counts`) preserving past stock-take audit records and a **Clear missing mark** action on affected assets.
+- Added multi-connector `integration_id` scoping and partial unique indexes (`0008`) on device security and software posture tables so multiple instances of the same connector coexist cleanly without overwriting or marking each other stale.
+
+### Changed
+
+- Preserved short asset links (`/a/{tag}` and owner confirmation) in standalone routes after retiring QR label printing and active stock-takes.
+- Hardened multi-connector aggregation across device security summaries, software posture links, asset merges, governance signals, and per-connection missing-device lists.
+
+### Security
+
+- Enforced strict company, access-scope, role, and CSRF checks on historical stock-take views, missing-mark clearing, organisation renaming, and Microsoft 365 tenant management, with GUID validation and output escaping on `/admin/sso/consented`.
+
+### Removed
+
+- Retired active stock-takes, stockrooms (`/stock`, `/stock-takes*`), QR label printing (`/labels*`), and Lenovo warranty lookup (`/admin/warranty*`, `warranty-lookup` CLI).
+- Dropped the Core support and telemetry database tables retired in `4.10.0` (`problem_report_replies`, `feature_request_supporters`, `problem_reports`, `support_operators`, `telemetry_warnings`, `telemetry_daily`, `telemetry_errors`, `telemetry_events`).
+
+## 4.10.0 (30 December 2026)
+
+Upgrade from 4.9.0 at 0007. No new Core schema migration or connector permission is required (retired tables remain unread until `4.11.0`). Optional settings `SUPPORT_URL` (HTTPS only) and `SUPPORT_EMAIL` configure private support links under **Help and guidance** and failed-job alert emails.
+
+### New
+
+- Added a **Support and feedback** section on the Help index (`/help#part-support`) linking to public GitHub Issues bug and feature forms plus optional operator-configured private support links (`SUPPORT_URL` and `SUPPORT_EMAIL`).
+
+### Changed
+
+- Simplified **Settings, Backups** (`/admin/backups`) and renamed the administrator backup guide to `/help/backups`.
+- Routed scheduled job failure notifications to validated `SUPPORT_EMAIL` when mail is configured, and added stale rate-limit pruning to `notifications-housekeeping`.
+
+### Security
+
+- Enforced strict `https://` URL validation (rejecting non-HTTPS schemes, credentials, control characters, whitespace, and invalid ports) and strict plain-email validation (rejecting `mailto:` query or header injection characters) on external support links.
+
+### Removed
+
+- Removed the in-app support console, problem-report and feature-request forms (`/support*`, `/report`, `/my-reports`, `/feature-requests`, `/admin/problem-reports`), and related CLI commands (`support-operator`, `problem-reports-send`).
+- Removed all in-app usage telemetry, request telemetry middleware, the feature catalogue, early-warning rules, `/admin/telemetry*`, and `telemetry-*` CLI commands.
+
 ## 4.9.0 (30 December 2026)
 
 Upgrade from 4.8.0 at 0007. No new Core schema migration, setting, or permission is required.

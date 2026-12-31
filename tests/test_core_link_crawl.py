@@ -37,8 +37,7 @@ HOSTED_CLAIMS = re.compile(
     r"|kept off the server for 30 days|(?:taken|copied) every night|for you to (?:install|patch)"
     r"|\b(?<!registers )we (?:read|see|host|keep|answer|upgrade|monitor|run)\b|\bour repl(?:y|ies)\b"
     r"|support accounts? on this register|through support access|Support access is off|Replies to problem reports", re.I)
-HIDDEN_SELF_HOSTED_PATHS = (
-    "/report", "/my-reports", "/feature-requests", "/admin/problem-reports",
+RETIRED_PATHS = (
     "/admin/telemetry", "/admin/telemetry/edit",
 )
 START = "(start)"
@@ -214,21 +213,22 @@ def _check(core_app, role: str, least: int) -> None:
     assert len(found.pages) >= least, sorted(found.pages)
     wanted = {"/help/signing-in"} if role == "staff" else {"/assets", "/people", "/suggestions", "/help/using"}
     if role == "admin":
-        wanted |= {"/admin/backups", "/integrations", "/help/setting-up", "/help/backups-telemetry", "/roadmap"}
+        wanted |= {"/admin/backups", "/integrations", "/help/setting-up", "/help/backups", "/roadmap"}
     crawled_paths = {urlsplit(address).path for address in found.pages}
     assert wanted <= crawled_paths
-    assert not (set(HIDDEN_SELF_HOSTED_PATHS) & crawled_paths), (
-        f"Self-hosted Core unexpectedly served hosted-support pages: {sorted(set(HIDDEN_SELF_HOSTED_PATHS) & crawled_paths)}"
+    assert not (set(RETIRED_PATHS) & crawled_paths), (
+        f"Unexpectedly served retired telemetry pages: {sorted(set(RETIRED_PATHS) & crawled_paths)}"
     )
-    for hidden_path in HIDDEN_SELF_HOSTED_PATHS:
-        expected = 404 if (role == "admin" or not hidden_path.startswith("/admin/")) else 403
-        assert client.get(hidden_path).status_code == expected, (
-            f"{hidden_path} should answer {expected} for {role} on default self-hosted Core"
+    for retired_path in RETIRED_PATHS:
+        assert client.get(retired_path).status_code == 404, (
+            f"{retired_path} should answer 404 for {role}"
         )
+    assert "https://github.com/Assizio/Assizio/issues/new?template=bug.yml" in found.pages["/help"]
+    assert "https://github.com/Assizio/Assizio/issues/new?template=idea.yml" in found.pages["/help"]
     if role == "staff":
-        assert "https://github.com/Assizio/Assizio/issues" in found.pages["/help/portal"]
+        assert "/help#part-support" in found.pages["/help/portal"]
     else:
-        assert "https://github.com/Assizio/Assizio/issues" in found.pages["/help/using"]
+        assert "/help#part-support" in found.pages["/help/using"]
     if role == "admin":
         assert "Backups and usage" not in found.pages["/admin/backups"]
         assert "Usage information" not in found.pages["/admin/backups"]

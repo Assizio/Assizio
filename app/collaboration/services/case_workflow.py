@@ -70,6 +70,10 @@ class Case:
             raise ValueError("Reopen the case first.")
         elif action == "assign" and type(owner) is int and owner > 0:
             changes.update(owner=owner)
+        elif action == "unassign":
+            changes.update(owner=None)
+            if self.state == "investigating":
+                changes.update(state="open")
         elif action == "investigate" and self.owner:
             changes.update(state="investigating", until=None)
         elif action == "snooze" and until and until > at.date():

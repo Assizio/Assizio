@@ -83,7 +83,7 @@ def test_unchanged_edit_does_not_claim_connector_fields(db, settings):
     _sync(db, intune, dev(ext="d1", hostname="lt-1", os_name="Windows", ip_addresses=["10.0.0.5"]))
     asset = db.query(Asset).one()
     assert apply_asset_form(asset, _form(asset, notes="just a note"), db, settings) == []
-    assert asset.attributes["field_sources"] == {"os_name": "intune", "ip_addresses": "intune"}
+    assert asset.attributes["field_sources"] == {"os_name": "intune", "ip_addresses": "intune", "hostname": "intune"}
 
 
 # --------------------------------------------- 2. weak keys never merge different machines

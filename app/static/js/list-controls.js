@@ -121,8 +121,8 @@
       }
     };
     let opener;
-    function open(title, submit, label = "Apply") {
-      if (!dialog.open) opener = document.activeElement;
+    function open(title, submit, label = "Apply", returnFocus = null) {
+      if (!dialog.open) opener = returnFocus || document.activeElement;
       returnFields();
       body.replaceChildren();
       dialog.querySelector("h2").textContent = title;
@@ -343,7 +343,7 @@
       if (options.showHelp) {
         const help = el("details", "", "qe-help");
         help.append(el("summary", "Filter help"), el("p",
-          "Contains treats punctuation literally. Matches pattern checks the whole value, ignoring case. Use * for any number of characters, ? for one and a backslash to escape *, ? or another backslash. Ranges include both ends. Days run from midnight UTC. Relative periods include today. Negative comparisons exclude missing values. Use Match any with Is empty to include blanks."));
+          "Contains treats punctuation literally. Matches pattern checks the whole value, ignoring case. Use * for any number of characters, ? for one and a backslash to escape *, ? or another backslash. Ranges include both ends. Days run from midnight UTC. Relative periods include today. Negative comparisons include blank values. Combine with Is not empty to exclude blanks."));
         container.append(help);
       }
       find();
@@ -595,6 +595,126 @@
       prepareSave(false);
       save.elements.namedItem("name").focus();
     });
+    const manageLink = bar.querySelector("[data-list-manage]");
+    if (manageLink && save) {
+      manageLink.addEventListener("click", event => {
+        event.preventDefault();
+        const ownViews = JSON.parse(dialog.dataset.ownViews || "[]");
+        const teams = JSON.parse(dialog.dataset.teams || "[]");
+        const maxViews = dialog.dataset.maxViews || "50";
+        const hasColPref = dialog.dataset.hasColPref === "1";
+        const actionUrl = dialog.dataset.actionUrl || form.getAttribute("action") || "/";
+        const csrfVal = save.elements.csrf_token ? save.elements.csrf_token.value : "";
+        const keyVal = save.elements.key ? save.elements.key.value : "";
+        const details = manageLink.closest("details");
+        const returnFocus = details?.querySelector("summary") || manageLink;
+        if (details) details.open = false;
+
+        open("Manage views", () => dialog.close(), "Done", returnFocus);
+        const liveStatus = status();
+        body.append(el("p", ownViews.length + " of " + maxViews + " personal views used on this list.", "sheet-lede"), liveStatus);
+
+        function hiddenInput(name, value) {
+          const h = input("hidden", value);
+          h.name = name;
+          return h;
+        }
+
+        if (hasColPref) {
+          const prefForm = el("form", "", "lv-sheet-pref");
+          prefForm.method = "post";
+          prefForm.action = "/list-views/column-preference/reset?action=" + encodeURIComponent(actionUrl);
+          prefForm.append(hiddenInput("csrf_token", csrfVal), hiddenInput("key", keyVal));
+          const row = el("div", "", "lv-manage-row");
+          row.append(el("span", "Saved column order is active.", "muted"));
+          const btn = el("button", "Reset column order", "btn secondary small");
+          btn.type = "submit";
+          row.append(btn);
+          prefForm.append(row);
+          body.append(prefForm);
+        }
+
+        if (!ownViews.length) {
+          body.append(el("p", "No saved personal views on this list yet.", "muted"));
+        } else {
+          const list = el("div", "", "lv-sheet-list");
+          ownViews.forEach(view => {
+            const card = el("div", "", "lv-sheet-item");
+            const editForm = el("form", "", "lv-sheet-form");
+            editForm.method = "post";
+            editForm.action = "/list-views/" + encodeURIComponent(view.id) + "/update?action=" + encodeURIComponent(actionUrl);
+            editForm.append(
+              hiddenInput("csrf_token", csrfVal),
+              hiddenInput("key", keyVal),
+              hiddenInput("default_present", "1")
+            );
+            const nameBox = input("text", view.label);
+            nameBox.name = "name";
+            nameBox.required = true;
+            nameBox.maxLength = 100;
+            editForm.append(labelled("View name", nameBox, "lv-manage-field"));
+
+            if (teams.length) {
+              const sel = el("select");
+              sel.name = "team_id";
+              sel.add(new Option("Only you", ""));
+              teams.forEach(t => sel.add(new Option(t.label, t.value)));
+              sel.value = view.team_id || "";
+              editForm.append(labelled("Share with", sel, "lv-manage-field"));
+            }
+
+            const defBox = input("checkbox", "1");
+            defBox.name = "default";
+            defBox.checked = Boolean(view.is_default);
+            const defLabel = el("label", "", "lv-manage-check");
+            defLabel.append(defBox, el("span", "Default view"));
+            editForm.append(defLabel);
+
+            const actions = el("div", "", "lv-manage-actions");
+            const openLink = el("a", "Open", "btn ghost small");
+            openLink.href = view.href;
+            openLink.setAttribute("aria-label", "Open view " + view.label);
+            const saveBtn = el("button", "Save", "btn secondary small");
+            saveBtn.type = "submit";
+            saveBtn.setAttribute("aria-label", "Save changes to view " + view.label);
+            actions.append(openLink, saveBtn);
+            editForm.append(actions);
+
+            const delForm = el("form", "", "lv-sheet-delete");
+            delForm.method = "post";
+            delForm.action = "/list-views/" + encodeURIComponent(view.id) + "/delete?action=" + encodeURIComponent(actionUrl);
+            delForm.append(hiddenInput("csrf_token", csrfVal), hiddenInput("key", keyVal));
+            let armed = false;
+            const delBtn = el("button", "Delete", "btn danger small");
+            delBtn.type = "button";
+            delBtn.setAttribute("aria-label", "Delete view " + view.label);
+            delBtn.onclick = () => {
+              if (!armed) {
+                armed = true;
+                delBtn.textContent = "Confirm delete";
+                delBtn.setAttribute("aria-label", "Confirm delete view " + view.label);
+                liveStatus.textContent = "Press Confirm delete again to permanently remove " + view.label + ".";
+                return;
+              }
+              delForm.requestSubmit();
+            };
+            delForm.append(delBtn);
+            card.append(editForm, delForm);
+            list.append(card);
+          });
+          body.append(list);
+        }
+
+        if (dialog.dataset.manageUrl) {
+          const full = el("p", "", "muted lv-sheet-full");
+          const a = el("a", "Open full views manager");
+          a.href = dialog.dataset.manageUrl;
+          full.append(a);
+          body.append(full);
+        }
+        (body.querySelector("input, button, a") || apply).focus();
+      });
+    }
     // Share and export is left out of the page without script when Copy link is all it would hold (#873).
     const share = bar.querySelector("[data-list-share]");
     if (share) share.hidden = false;

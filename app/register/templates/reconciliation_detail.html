@@ -1,0 +1,272 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block title %}Review reconciliation item #{{ item.id }} &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head("Review reconciliation item #" ~ item.id, "Compare candidate assets side by side, inspect matching and conflicting identifiers, and record an auditable decision.") %}
+  <a class="btn secondary" href="/reconciliation">Back to queue</a>
+{% endcall %}
+
+<div class="card">
+  <h2>Incoming trigger</h2>
+  <dl class="kv">
+    <dt>Label</dt><dd>{{ item.incoming_label or ("Item #" ~ item.id) }}</dd>
+    <dt>Status</dt><dd><strong>{{ item.status }}</strong>{% if item.resolved_by %} (by {{ item.resolved_by }}){% endif %}</dd>
+    <dt>Source</dt><dd>{{ item.source_kind }}</dd>
+    <dt>Reason</dt><dd>{{ item.reason }}</dd>
+    <dt>Match key</dt><dd><code>{{ item.match_key }}{% if item.match_value %}: {{ item.match_value }}{% endif %}</code></dd>
+  </dl>
+  {% if item.source_kind == "field_conflict" and item.incoming_payload %}
+  <h3>Conflicting observations</h3>
+  {% if item.incoming_payload.get("observations") %}
+  <ul>
+    {% for obs in item.incoming_payload.get("observations", []) %}
+    <li>
+      <strong>{{ obs.get("source_label") or obs.get("source") }}</strong>{% if obs.get("value") %}: {{ obs.get("value") }}{% endif %}
+      {% if obs.get("chosen") %}<span class="badge ok">Chosen</span>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if entitled("intelligence") and user and user.role == "admin" and item.match_key %}
+  <p><a class="btn secondary small" href="/admin/field-priorities?field={{ item.match_key }}">Configure priority rule for {{ item.incoming_payload.get("field_label") or item.match_key }}</a></p>
+  {% endif %}
+  {% elif item.incoming_payload %}
+  <details>
+    <summary>Incoming payload details</summary>
+    <dl class="kv">
+      {% for k, v in item.incoming_payload.items() %}
+      {% if v %}
+      <dt>{{ k }}</dt><dd><code>{{ v }}</code></dd>
+      {% endif %}
+      {% endfor %}
+    </dl>
+  </details>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Identifier comparison</h2>
+  {% if comparison.matching_keys %}
+  <p><strong>Matching keys:</strong>
+    {% for k, v in comparison.matching_keys.items() %}
+      <code>{{ k }}={{ v }}</code>{% if not loop.last %}, {% endif %}
+    {% endfor %}
+  </p>
+  {% endif %}
+  {% if comparison.conflicting_keys %}
+  <p class="field-error"><strong>Conflicting keys:</strong>
+    {% for k, vals in comparison.conflicting_keys.items() %}
+      <code>{{ k }}</code> ({{ vals | join(" vs ") }}){% if not loop.last %}; {% endif %}
+    {% endfor %}
+  </p>
+  {% endif %}
+  {% if do_not_merge_rules %}
+  <p class="help"><strong>Active Do not merge rule(s):</strong>
+    {% for rule in do_not_merge_rules %}
+      #{{ rule.asset_low_id }} and #{{ rule.asset_high_id }} ({{ rule.reason }}){% if not loop.last %}; {% endif %}
+    {% endfor %}
+  </p>
+  {% endif %}
+
+  {% if pair_explanation %}
+  <div class="callout">
+    <h3>Correlation explanation ({{ pair_explanation.outcome_label or pair_explanation.outcome }})</h3>
+    <p>{{ pair_explanation.summary }}</p>
+    <ul>
+      {% for step in pair_explanation.steps %}
+      <li><strong>{{ step.label or step.rule }}:</strong> {{ step.status }} ({{ step.detail }})</li>
+      {% endfor %}
+    </ul>
+    {% if pair_explanation.surviving_preview %}
+    <details>
+      <summary>Preview merge into {{ pair_explanation.surviving_preview.survivor_tag }} ({{ pair_explanation.surviving_preview.total_records_moving }} related record(s) would move)</summary>
+      {% if pair_explanation.surviving_preview.fills %}
+      <ul>
+        {% for label, val in pair_explanation.surviving_preview.fills %}
+        <li><strong>{{ label }}:</strong> <code>{{ val }}</code></li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="help">No blank core fields would be filled.</p>
+      {% endif %}
+      {% if pair_explanation.surviving_preview.custom_fills %}
+      <p><strong>Custom fields that would fill:</strong>
+        {% for key in pair_explanation.surviving_preview.custom_fills %}<code>{{ key }}</code>{% if not loop.last %}, {% endif %}{% endfor %}
+      </p>
+      {% endif %}
+    </details>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  {% if candidates %}
+  <div class="table-wrap">
+    <table class="list">
+      <thead>
+        <tr>
+          <th scope="col">Asset</th>
+          <th scope="col">Stage</th>
+          <th scope="col">Serial number</th>
+          <th scope="col">Hostname</th>
+          <th scope="col">Entra device ID</th>
+          <th scope="col">Source records &amp; hardware keys</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for a in candidates %}
+        <tr>
+          <td><a href="/assets/{{ a.id }}">{{ a.asset_tag }}</a><br>{{ a.name }}</td>
+          <td>{{ a.lifecycle_stage }}</td>
+          <td><code>{{ a.serial_number or "" }}</code></td>
+          <td><code>{{ a.hostname or "" }}</code></td>
+          <td><code>{{ a.entra_device_id or "" }}</code></td>
+          <td>
+            {% for sr in source_records.get(a.id, []) %}
+              <div>
+                <strong>{{ sr.source }}</strong> (<code>{{ sr.external_id }}</code>)
+                {% if sr.bios_uuid %}<br>BIOS UUID: <code>{{ sr.bios_uuid }}</code>{% endif %}
+                {% if sr.cloud_instance_id %}<br>Cloud ID: <code>{{ sr.cloud_instance_id }}</code>{% endif %}
+                {% if sr.edr_agent_id %}<br>EDR ID: <code>{{ sr.edr_agent_id }}</code>{% endif %}
+              </div>
+            {% else %}
+              <span class="muted">No connector records</span>
+            {% endfor %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="empty">No active candidate assets remain for this item.</p>
+  {% endif %}
+</div>
+
+{% if item.status == "open" %}
+<div class="card">
+  <h2>Record decision</h2>
+
+  {% if candidates | length >= 2 %}
+  <h3>Merge duplicate into survivor</h3>
+  <form method="post" action="/reconciliation/items/{{ item.id }}/merge">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div>
+      <label for="merge-source">Duplicate asset (will be retired into survivor)</label>
+      <select id="merge-source" name="source_asset_id" required>
+        {% for a in candidates %}
+        <option value="{{ a.id }}"{% if loop.index == 2 %} selected{% endif %}>{{ a.asset_tag }} ({{ a.name }})</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="merge-target">Surviving asset (stays active)</label>
+      <select id="merge-target" name="target_asset_id" required>
+        {% for a in candidates %}
+        <option value="{{ a.id }}"{% if loop.index == 1 %} selected{% endif %}>{{ a.asset_tag }} ({{ a.name }})</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="merge-reason">Reason</label>
+      <input type="text" id="merge-reason" name="reason" maxlength="500" placeholder="Same physical device verified by serial and BIOS UUID">
+    </div>
+    <p class="actions">
+      <button type="submit" class="btn">Merge assets</button>
+    </p>
+  </form>
+
+  <h3>Keep separate (permanent Do not merge rule)</h3>
+  <form method="post" action="/reconciliation/items/{{ item.id }}/keep-separate">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div>
+      <label for="dnm-a">First asset</label>
+      <select id="dnm-a" name="asset_a_id" required>
+        {% for a in candidates %}
+        <option value="{{ a.id }}"{% if loop.index == 1 %} selected{% endif %}>{{ a.asset_tag }} ({{ a.name }})</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="dnm-b">Second asset</label>
+      <select id="dnm-b" name="asset_b_id" required>
+        {% for a in candidates %}
+        <option value="{{ a.id }}"{% if loop.index == 2 %} selected{% endif %}>{{ a.asset_tag }} ({{ a.name }})</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="dnm-reason">Reason (required)</label>
+      <input type="text" id="dnm-reason" name="reason" maxlength="500" required placeholder="Distinct VMs with different BIOS UUIDs">
+    </div>
+    <p class="actions">
+      <button type="submit" class="btn secondary">Keep separate (Do not merge)</button>
+    </p>
+  </form>
+  {% elif item.source_kind == "field_conflict" %}
+  <h3>Resolve field conflict</h3>
+  <form method="post" action="/reconciliation/items/{{ item.id }}/keep-separate">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div>
+      <label for="dismiss-reason">Resolution note (required)</label>
+      <input type="text" id="dismiss-reason" name="reason" maxlength="500" required placeholder="Confirmed authoritative source or updated field priority rule">
+    </div>
+    <p class="actions">
+      <button type="submit" class="btn secondary">Mark conflict reviewed</button>
+    </p>
+  </form>
+  {% else %}
+  <h3>Keep separate (dismiss queued row)</h3>
+  <form method="post" action="/reconciliation/items/{{ item.id }}/keep-separate">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div>
+      <label for="dismiss-reason">Reason (required)</label>
+      <input type="text" id="dismiss-reason" name="reason" maxlength="500" required placeholder="Verified separate device; do not merge">
+    </div>
+    <p class="actions">
+      <button type="submit" class="btn secondary">Keep separate</button>
+    </p>
+  </form>
+  {% endif %}
+
+  <h3>Defer for later review</h3>
+  <form method="post" action="/reconciliation/items/{{ item.id }}/defer">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div>
+      <label for="defer-reason">Reason (required)</label>
+      <input type="text" id="defer-reason" name="reason" maxlength="500" required placeholder="Waiting on site team to confirm asset tag">
+    </div>
+    <p class="actions">
+      <button type="submit" class="btn secondary">Defer</button>
+    </p>
+  </form>
+</div>
+{% endif %}
+
+{% if decisions %}
+<div class="card">
+  <h2>Decisions recorded for this item</h2>
+  <div class="table-wrap">
+    <table class="list">
+      <thead>
+        <tr>
+          <th scope="col">Recorded</th>
+          <th scope="col">Decision</th>
+          <th scope="col">Reason</th>
+          <th scope="col">Reviewer</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for dec in decisions %}
+        <tr>
+          <td>{{ dec.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
+          <td><strong>{{ dec.decision }}</strong></td>
+          <td>{{ dec.reason }}</td>
+          <td>{{ dec.reviewer_email }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

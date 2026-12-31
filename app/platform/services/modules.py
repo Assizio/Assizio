@@ -57,27 +57,14 @@ MODULES: dict[str, Module] = {
         "manual_contracts", "Manual contracts", "Add and edit contracts by hand in the register.",
         "Recommended off once contracts sync from Freshservice. Turn it on for a mix of synced and manual contracts.",
         default=True, records=False),
-    "software_requests": Module(
-        "software_requests", "Software requests", "Record software requests and the decisions made on them.",
-        "Recommended off when Freshservice runs software requests, unless you record its decisions here.",
-        default=True),
     "checkouts": Module(
         "checkouts", "Check-outs", "Lend hardware to people and record its return.",
         "Turn on if you lend laptops or other devices and want the loans in the register.",
         default=False),
-    "stocktakes": Module(
-        "stocktakes", "Stock-takes", "Count the hardware on site against the register.",
-        "Turn on if you count physical stock and want the counts in the register.",
-        default=False),
-    # 3.13.0 (#201 End-to-end lifecycle workflows): repairs and stockrooms are modules, off until used, as check-outs
-    # and stock-takes are. Loans are part of check-outs.
+    # 3.13.0 (#201 End-to-end lifecycle workflows): repairs is a module, off until used, as check-outs is.
     "repairs": Module(
         "repairs", "Repairs", "Record repairs and RMAs: the fault, the vendor, the dates, the cost and the outcome.",
         "Turn on if devices go away for repair and you want the repairs in the register.",
-        default=False),
-    "stockrooms": Module(
-        "stockrooms", "Stockrooms", "Keep spares in stockrooms, see what is in stock where and set minimum levels.",
-        "Turn on if you hold spare or unissued hardware and want to know when it runs low.",
         default=False),
     # 3.13.0 (#186 Business service views).
     "business_services": Module(
@@ -99,8 +86,7 @@ def _facts(db: Session) -> dict:
     """The saved choices, which modules hold records and every connection's kind and settings, in one statement; then
     the modules the active connections supersede, from their capability manifests."""
     from app.connectors import registry
-    from app.models import (AppSetting, AssetCheckout, AssetRepair, BusinessService, Integration, Location,
-                            SoftwareRequest, StockTake)
+    from app.models import AppSetting, AssetCheckout, AssetRepair, BusinessService, Integration
     from app.platform.services import access
 
     connection = func.json_build_array(Integration.kind, Integration.settings, Integration.enabled,
@@ -108,11 +94,8 @@ def _facts(db: Session) -> dict:
     with access.unlimited(db):
         row = db.execute(select(
             select(AppSetting.value).where(AppSetting.key == SETTINGS_KEY).scalar_subquery().label("choices"),
-            exists().where(SoftwareRequest.id.isnot(None)).label("software_requests"),
             exists().where(AssetCheckout.id.isnot(None)).label("checkouts"),
-            exists().where(StockTake.id.isnot(None)).label("stocktakes"),
             exists().where(AssetRepair.id.isnot(None)).label("repairs"),
-            exists().where(Location.is_stockroom.is_(True)).label("stockrooms"),
             exists().where(BusinessService.id.isnot(None)).label("business_services"),
             select(func.json_agg(connection)).scalar_subquery().label("connections"),
         )).one()

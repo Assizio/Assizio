@@ -1,5 +1,5 @@
 """The filter builder's pages (2.39.0, issue 244): the field list, operator steps, values forms, chips and
-walks on the asset, contract and software request lists, without script.
+walks on the asset and contract lists, without script.
 
 The routes and services already parse and apply every filter; these tests pin the markup app.js hooks onto,
 and walk each step as a browser without script would: follow the field link, then an operator link, then submit
@@ -14,7 +14,7 @@ from urllib.parse import parse_qsl, quote, urlparse
 
 from lxml.html import document_fromstring
 
-from app.models import SoftwareRequest, SourceRecord, Supplier, User, utcnow
+from app.models import SourceRecord, Supplier, User, utcnow
 from app.connectors.services import sightings
 from tests.html_query import filter_group, legend_texts, one, text
 
@@ -372,17 +372,6 @@ def test_walk_contract_supplier_is(admin_client, make_contract, db):
     assert "Support plan" in page and "No supplier here" not in page
 
 
-def test_walk_request_decision_is_not(admin_client, db):
-    db.add_all([SoftwareRequest(application_name="Figma", decision="approved"),
-                SoftwareRequest(application_name="Legacy tool", decision="denied")])
-    db.commit()
-    page, form = _walk(admin_client, "/requests?fb=list", "decision", "is not")
-    assert ("not_decision", "approved", False) in _boxes(form)
-    page = _page(admin_client, "/requests?not_decision=approved")
-    assert _chip(page, "Decision is not")["value"] == "Approved"
-    assert "Legacy tool" in page and "Figma" not in page
-
-
 def test_text_step_lists_each_current_text_then_an_empty_one(admin_client):
     page = _page(admin_client, "/assets?name_contains=laptop-a&name_contains=dell&fb=name&fbop=contains")
     form = _values_form(page)
@@ -554,10 +543,10 @@ def test_the_days_chip_reads_within_the_last(admin_client):
 
 
 # --------------------------------------------------------------------------- access
-def test_staff_are_refused_the_owner_and_decision_steps(app, db):
+def test_staff_are_refused_the_owner_steps(app, db):
     staff = _user(db, role="staff")
     c = _sign_in(app, staff)
-    for url in ("/assets?fb=owner&fbop=is", "/contracts?fb=owner&fbop=is", "/requests?fb=decision&fbop=is"):
+    for url in ("/assets?fb=owner&fbop=is", "/contracts?fb=owner&fbop=is"):
         assert c.get(url).status_code == 403, url
 
 
@@ -658,17 +647,11 @@ def test_the_source_step_reads_in_words(admin_client):
     assert "Added in the register" in page and "CSV import" in page
 
 
-# --------------------------------------------------------------------------- contracts and requests
+# --------------------------------------------------------------------------- contracts
 def test_contract_fields_are_in_the_specified_order(admin_client):
     page = _page(admin_client, "/contracts?fb=list")
     assert _field_keys(page) == ["kind", "status", "supplier", "due", "owner", "end_date", "start_date",
                                  "name", "reference"]
-
-
-def test_request_fields_are_in_the_specified_order(admin_client):
-    page = _page(admin_client, "/requests?fb=list")
-    assert _field_keys(page) == ["decision", "application_type", "decision_date", "application_name",
-                                 "requester_email"]
 
 
 def test_the_contract_pager_keeps_a_supplier_filter(admin_client, make_contract, db):
@@ -746,12 +729,6 @@ def test_without_script_submitting_each_values_form_filters_the_list(admin_clien
     page, form = _walk(admin_client, "/contracts", "supplier", "is")
     listed = _submit(admin_client, form, [("supplier", str(acme.id))])
     assert "Walk contract" in listed and "Other contract" not in listed
-    db.add(SoftwareRequest(application_name="Walk app", requester_email="w@example.test", decision="denied"))
-    db.add(SoftwareRequest(application_name="Kept app", requester_email="k@example.test", decision="approved"))
-    db.commit()
-    page, form = _walk(admin_client, "/requests", "decision", "is not")
-    listed = _submit(admin_client, form, [("not_decision", "denied")])
-    assert "Kept app" in listed and "Walk app" not in listed
 
 
 def test_the_asset_list_keeps_a_sort_menu_with_every_sort_and_the_filters(admin_client, make_asset):

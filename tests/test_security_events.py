@@ -18,7 +18,6 @@ from app.models import AuditEvent, SignInAccount, User, issue_token
 from app.platform.services import security_events
 from tests.helpers_collector_foundation import _bearer  # noqa: F401
 from tests.test_auth_dashboard import csrf_from  # noqa: F401
-from tests.test_support_access import _operator, on  # noqa: F401
 
 
 ADMIN_EMAIL = "admin@example.test"
@@ -154,21 +153,6 @@ def test_wrong_codes_that_lock_the_account_are_recorded(app, db, caplog):
         local_mfa._count_failure(db, admin.id)
     assert len(_audit(db, "account_locked")) == 1
     assert db.query(SignInAccount.locked_until).filter_by(person_id=admin.id).scalar() is not None
-
-
-def test_the_support_operator_lockout_is_recorded_at_the_threshold(on, db, caplog):
-    from app.platform.services import support_access as sa
-
-    op, secret = _operator(db, on)
-    for _ in range(sa.LOCKOUT_THRESHOLD - 1):
-        assert sa.authenticate(db, on.state.settings, op.email, "wrong password 1234", "000000") is None
-    assert _events(caplog, "account_locked") == [] and _audit(db, "account_locked") == []
-    assert sa.authenticate(db, on.state.settings, op.email, "wrong password 1234", "000000") is None
-    (line,) = _events(caplog, "account_locked")
-    assert line.family == "sign-in" and line.subject == f"support_operator {op.id}"
-    (event,) = _audit(db, "account_locked")
-    assert (event.entity_type, event.entity_id) == ("support_operator", op.id)
-    assert "wrong password 1234" not in _everything(db, caplog)
 
 
 # ------------------------------------------------------------------ the sign-in

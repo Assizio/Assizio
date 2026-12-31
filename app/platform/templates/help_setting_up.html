@@ -3,8 +3,8 @@
    screens (nav: Settings, then People and sign-in, Connectors, Email and notifications, Branding). #}
 {% block article %}
 {% from "_macros.html" import loop_figure, callout, code_block %}
-{# Companies come with Assizio Intelligence (#1006). The steps after them count from this number. #}
-{% set step = 2 if entitled("intelligence") else 1 %}
+{# Step 2 is Organisation and Microsoft tenants, available in both Core and Intelligence. #}
+{% set step = 2 %}
 <p>Work through these steps in order, as an administrator. Each one uses the screen named after its heading, under the Settings menu. Once Microsoft sign-in works, you can sign in with it, and once the people and connectors are in, the register fills itself from the tools you already use.</p>
 
 <h2>Step 1: Sign in with Microsoft</h2>
@@ -22,28 +22,26 @@
 <p>When someone signs in with Microsoft for the first time, the register connects that account to the account with the same email address, or creates one at the Staff level. An administrator can switch automatic accounts off, so that only people an administrator has added can sign in.</p>
 {% call callout(kind="warn") %}Keep at least one break-glass admin with a strong password stored in your password vault, before you clear Allow password sign-in for everyone.{% endcall %}
 
-{% if entitled("intelligence") %}
 <h2>Step 2: Organisation and Microsoft tenants</h2>
-<p>An Assizio instance serves one organisation and can connect more than one Microsoft 365 tenant and more than one connector of each kind. Rename your organisation and list its Microsoft tenants under Settings, People and sign-in, <a href="/admin/companies">Companies</a>. Use tag-based access restrictions for scoped internal IT teams, or separate Assizio instances for separate organisations.</p>
+<p>An Assizio instance serves one organisation and can connect more than one Microsoft 365 tenant and more than one connector of each kind. Rename your organisation and list its Microsoft tenants under Settings, People and sign-in, <a href="/admin/sign-in">Sign-in</a>.{% if entitled("intelligence") %} Use tag-based access restrictions for scoped internal IT teams, or separate Assizio instances for separate organisations.{% else %} Use separate Assizio instances for separate organisations.{% endif %}</p>
 <p>Under your organisation, add each Microsoft tenant by directory (tenant) ID. People from a listed tenant can sign in with the one Sign in with Microsoft button. Anyone else is refused before an account is made.</p>
-<p>Each listed tenant's admin consents once, with the Give admin consent link beside the tenant on the Companies page. The People import, licences, the Microsoft 365 directory and SharePoint sites read every listed tenant.</p>
-{% call loop_figure("On Companies, the second tenant's directory (tenant) ID is added under your organisation, and the Give admin consent link beside it is what that tenant's admin uses, once.") %}
-<div class="mock__chrome"><i></i><i></i><i></i><span>Settings, People and sign-in, Companies</span></div>
+<p>Each listed tenant's admin consents once, with the admin consent link beside the tenant on the Sign-in page. The People import and licences{% if entitled("identity") %}, the Microsoft 365 directory and SharePoint sites{% endif %} read every listed tenant.</p>
+{% call loop_figure("On Sign-in, the second tenant's directory (tenant) ID is added under your organisation, and the admin consent link beside it is what that tenant's admin uses, once.") %}
+<div class="mock__chrome"><i></i><i></i><i></i><span>Settings, People and sign-in, Sign-in</span></div>
 <div class="mock__body mock__body--plain">
   <div class="mock__main ct">
     <h3>Head office</h3>
     <div class="mock__rows">
       <div class="head"><span>Directory (tenant) ID</span><span>Admin consent</span></div>
-      <div><span class="mtag">0a1b2c3d-1111-4e5f-8a9b-000000000001</span><span class="mbtn ct__link">Give admin consent</span></div>
-      <div class="ct__new"><span class="mtag">0a1b2c3d-2222-4e5f-8a9b-000000000002</span><span class="mbtn ct__link ct__press">Give admin consent</span></div>
+      <div><span class="mtag">0a1b2c3d-1111-4e5f-8a9b-000000000001</span><span class="mbtn ct__link">Open admin consent link</span></div>
+      <div class="ct__new"><span class="mtag">0a1b2c3d-2222-4e5f-8a9b-000000000002</span><span class="mbtn ct__link ct__press">Open admin consent link</span></div>
     </div>
     <div class="mock__row"><span class="mbtn">Add tenant</span></div>
     <svg class="mock__cursor ct__cursor" viewBox="0 0 14 14"><path d="M1 1l11 5-5 1.5L5.5 13z"/></svg>
   </div>
 </div>
 {% endcall %}
-<p>Once a second tenant is listed, set the sign-in app registration's supported account types to accounts in any organisational directory. Add the register's address, followed by /admin/companies/consented, to its Web redirect URIs. Microsoft requires the consent address to match a redirect URI registered on the app.</p>
-{% endif %}
+<p>Once a second tenant is listed, set the sign-in app registration's supported account types to accounts in any organisational directory. Add the register's address, followed by /admin/sso/consented, to its Web redirect URIs. Microsoft requires the consent address to match a redirect URI registered on the app.</p>
 
 <h2>Step {{ step + 1 }}: People and teams</h2>
 <p>Bring people and teams in from Microsoft Entra ID under Settings, People and sign-in, People import (<a href="/admin/people-import">People import</a>).</p>
@@ -96,11 +94,11 @@
 <p>{% if hosted %}Managed email sends invitations and alerts from the first start.{% else %}Invitations and alerts go out once you set up email.{% endif %} Under Settings, Email and notifications, <a href="/admin/email">Email</a>, the page shows what is saved, in panels. Check the Sending panel for the sender and the Register address panel for the address. Choose <em>Change email settings</em> or <em>Change the address</em> to edit them, then <em>Save changes</em>. Then use <em>Send a test email</em>, in the panel Check that email arrives, to check delivery. It sends one message at once with what is saved, and it does not save settings. Save first, then send.</p>
 <ul>
   <li>Microsoft 365 sends through Microsoft Graph, as one mailbox with an app registration. A mail server over SMTP works as well.</li>
-  <li>The register's address, for example https://assets.example.org, is the address that alert emails, service desk emails and the QR codes on labels link to. Without it, service desk emails carry no links, labels carry no QR code and a stock-take reads typed tags only. The address must start with https://.</li>
+  <li>The register's address, for example https://assets.example.org, is the address that alert emails and service desk emails link to. Without it, service desk emails carry no links. The address must start with https://.</li>
 </ul>
 <p>Then switch on the alerts you need:</p>
 <ul>
-  {% if entitled("intelligence") %}<li><strong>Coverage gap alerts</strong>, under Settings, Alerts, Coverage gap alerts (<a href="/admin/coverage-alerts">Coverage gap alerts</a>). Each alert has tool pairs, such as in vCenter but not in Tenable, its own assets chosen with the filters of the asset list, a grace period (7 days by default) and its recipients: plain addresses, people, or whole teams. Each gap is emailed once while it stays open.</li>
+  {% if entitled("intelligence") %}<li><strong>Coverage policy notifications</strong>, under Governance, Coverage policies (<a href="/reports/coverage-policies">Coverage policies</a>). Each versioned coverage policy has its own target population, required tool, grace period, freshness safeguard, dated exceptions, and notification recipients (people, teams, or plain email addresses).</li>
   <li><strong>Email alerts</strong>, under Settings, Alerts, Email alerts (<a href="/admin/email-alerts">Email alerts</a>). A list covers any of warranty ending, support ending, end of life, contract renewals, supplier reviews due, missed owner confirmations and leavers who still hold a Microsoft 365 licence, each with its own number of days ahead. A new list is off until you switch it on.</li>{% endif %}
   <li><strong>Owner confirmation</strong>, under Settings, Ownership and check-out, Owner confirmation (<a href="/admin/owner-confirmation">Owner confirmation</a>). It sets how often owners confirm on My items that they still hold their assets.</li>
   <li><strong>Notifications</strong>, under Settings, Email and notifications, Notifications (<a href="/admin/notifications">Notifications</a>). It sets how each kind of notification reaches people until they choose for themselves.</li>
@@ -122,7 +120,7 @@
 </ul>
 {% if entitled("intelligence") %}
 <h3>Custom roles</h3>
-<p>Under Settings, People and sign-in, <a href="/admin/roles">Roles</a>, a custom role sets, for each area, no access, view, or view and edit. The areas are assets, people and teams, contracts, suppliers, software requests, licences, SharePoint sites, and apps and agents. The role also ticks the actions it may take. There are {{ action_count }}: {% for row in role_actions %}{{ row.label }}{{ ", and " if loop.index == loop.length - 1 else ("" if loop.last else ", ") }}{% endfor %}. A new role starts with none of them ticked, so Send records by email and Run stock-takes are off until you tick them. Users, roles, sign-in, connector settings, companies and branding stay with Admins. A change to a role applies at once.</p>
+<p>Under Settings, People and sign-in, <a href="/admin/roles">Roles</a>, a custom role sets, for each area, no access, view, or view and edit. The areas are assets, people and teams, contracts, suppliers, licences, SharePoint sites, and apps and agents. The role also ticks the actions it may take. There are {{ action_count }}: {% for row in role_actions %}{{ row.label }}{{ ", and " if loop.index == loop.length - 1 else ("" if loop.last else ", ") }}{% endfor %}. A new role starts with none of them ticked, so Send records by email stays off until you tick it. Users, roles, sign-in, connector settings and branding stay with Admins. A change to a role applies at once.</p>
 {% call loop_figure("The custom role form: for each area a choice of No access, View or View and edit, and a tick for each action the role may take. The drawing moves the choice for Assets along the three options and ticks See reports.") %}
 <div class="mock__chrome"><i></i><i></i><i></i><span>Settings, People and sign-in, Roles</span></div>
 <div class="mock__body mock__body--plain">
@@ -134,7 +132,7 @@
       <div><span>Assets</span>
         <span class="rl__options"><span class="rl__pick"></span><span>No access</span><span>View</span><span>View and edit</span></span>
       </div>
-      <div><span>Software requests</span>
+      <div><span>Suppliers</span>
         <span class="rl__options"><span>No access</span><span>View</span><span>View and edit</span></span>
       </div>
     </div>
@@ -172,15 +170,14 @@
 <p>Imports, connections and alerts can also be run at any time from their own pages. Each connection's run history is under Runs in its row menu on the Connectors page, and runs are in the audit log.</p>
 
 {% if entitled("intelligence") %}
-<h2>AI assistants and quick answers</h2>
-<p>Under Settings, <a href="/admin/ai">AI assistants</a> (the page is headed AI assistants and quick answers) you decide whether people may connect AI assistants to the register, and whether those assistants may propose changes to asset records. Both are off until you switch them on.</p>
+<h2>AI assistants and enrichment</h2>
+<p>Under Settings, <a href="/admin/ai">AI assistants</a> (the page is headed AI assistants and enrichment) you decide whether people may connect AI assistants to the register, whether those assistants may propose changes to asset records, and whether daily AI enrichment proposals are switched on. All three are off until you switch them on.</p>
 <ul>
   <li><strong>AI assistants:</strong> choose <em>Change AI assistant settings</em> and tick <em>Let people connect AI assistants</em>. Give people the register's address. It is shown on that page and needs the register's address, set under Settings, first. Each person signs in, checks what the assistant asks for and presses Allow. An assistant sees only what that person can see. Staff accounts cannot use assistants.</li>
   <li><strong>Changes:</strong> on the same form, tick Allow changes to asset records and each kind of change you want to allow. Each change is shown to the person, who agrees to it before it is made.</li>
   <li><strong>AI enrichment</strong> is optional. Choose <em>Change AI enrichment settings</em>, review the model and data, and give separate consent. The daily job sends incomplete asset and application details, linked records, teams and candidate owner IDs across companies to suggest missing fields and links. A person reviews proposals in Suggestions. A changed purpose, model host or deployment needs fresh approval.</li>
   <li><strong>Result limits</strong> apply to each lookup. Asset and contract lists start at page 1 with 25 rows and allow up to 100. Repeat the filters and increase the page until the total is reached. Register queries default to 50 rows, up to 100. Increase the offset by the rows returned. A truncated search or graph needs a narrower question.</li>
   <li><strong>Change proposals</strong> show full current and proposed values. Check every row before confirming in the browser.</li>
-  <li><strong>Quick answers:</strong> support can ask for a draft reply to a problem report. Switching them on, with <em>Change quick answer settings</em>, needs the consent box, and they are available only where the register's hosting includes the settings for them. Support reads every draft before anything is sent.</li>
   <li><strong>Connected assistants:</strong> an administrator can disconnect any connected assistant on the same page. Each person can disconnect their own under Account, Connected assistants.</li>
 </ul>
 {% endif %}

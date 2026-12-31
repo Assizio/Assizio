@@ -47,7 +47,7 @@ def staff_client(app, db):
 
 
 def _hrefs(role):
-    return [page["href"] for page in nav.palette_pages(role, problem_reports=False, telemetry_notice=False)]
+    return [page["href"] for page in nav.palette_pages(role)]
 
 
 @pytest.mark.parametrize("role", ["viewer", "editor", "admin"])
@@ -75,7 +75,7 @@ def test_the_palette_is_rendered_for_viewers_and_up_with_their_pages_and_every_h
     options = dialog.xpath(".//*[@role='option']")
     assert options == box.xpath(".//a[@role='option']")
     expected = [
-        p["href"] for p in nav.palette_pages("viewer", areas=["hardware"], problem_reports=False, telemetry_notice=False)
+        p["href"] for p in nav.palette_pages("viewer", areas=["hardware"])
     ]
     assert [p for p in expected if p.startswith("/assets/area/") or p == "/software"] == [
         "/assets/area/hardware", "/software"]

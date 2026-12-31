@@ -30,13 +30,13 @@ from app import constants
 from app.models import Asset, AssetCheckout, Team, TeamMember, User
 
 LEVEL_NOTHING, LEVEL_OWN, LEVEL_REGISTER = "nothing", "own", "register"
-KINDS = ("asset", "person", "team", "contract", "supplier", "request", "location", "licence")
+KINDS = ("asset", "person", "team", "contract", "supplier", "location", "licence")
 EDITOR_ONLY_KINDS = ("licence",)  # 2.38.0: the licences pages are for Editors and Admins
 REGISTER_ROLES = ("viewer", "editor", "admin")
 EDITOR_ROLES = ("editor", "admin")
 # 2.47.0 (docs/TENANTS-ROLES-SPEC.md design call 14): the area a custom role must view to find each kind.
 KIND_AREAS = {"asset": "assets", "location": "assets", "person": "people", "team": "people", "contract": "contracts",
-              "supplier": "suppliers", "request": "requests", "licence": "licences"}
+              "supplier": "suppliers", "licence": "licences"}
 
 # Field vocabularies, in the order services/search.INDEXED_TEXT lists them (each a part of that text).
 ASSET_FIELDS = ("asset_tag", "name", "subtype", "description", "owner_group", "department", "classification",
@@ -51,9 +51,6 @@ CONTRACT_FIELDS = ("name", "reference", "notes")  # shown on the contract page t
 SUPPLIER_FIELDS = ("name", "website", "contact_name", "contact_email", "notes", "country", "company_number",
                    "grc_reference", "certifications")  # the supplier page, Editor and Admin only
 SUPPLIER_FIELDS_VIEWER = ("name", "country")  # the text a Viewer sees on the Suppliers list and /suppliers/N (2.40.0)
-REQUEST_FIELDS = ("fs_ticket", "application_name", "version_required", "description", "purpose", "requester_email",
-                  "application_owner", "deployment", "contract_term", "data_types_processed", "data_storage",
-                  "data_location", "data_retention", "grc_reference", "decided_by", "conditions")
 LOCATION_FIELDS = ("name", "kind", "address")  # the Locations list's columns
 LICENCE_FIELDS = ("product_name", "sku_part_number")  # the licences list's columns (2.38.0)
 
@@ -62,7 +59,7 @@ LICENCE_FIELDS = ("product_name", "sku_part_number")  # the licences list's colu
 LIST_SEARCH_FIELDS = {"person": ("display_name", "email"), "supplier": ("name", "contact_name", "contact_email")}
 # 2.41.0 (#251): kinds whose results open the record's own page (2.40.0, Viewer level and above), and its address.
 RECORD_PAGES = {"asset": "/assets/{id}", "person": "/people/{id}", "team": "/teams/{id}",
-                "contract": "/contracts/{id}", "supplier": "/suppliers/{id}", "request": "/requests/{id}",
+                "contract": "/contracts/{id}", "supplier": "/suppliers/{id}",
                 "licence": "/licences/{id}"}
 
 
@@ -177,7 +174,7 @@ class SearchScope:
         if kind == "supplier":
             return SUPPLIER_FIELDS if self.role in EDITOR_ROLES or self.supplier_edit else SUPPLIER_FIELDS_VIEWER
         return {"person": PERSON_FIELDS, "team": TEAM_FIELDS, "contract": CONTRACT_FIELDS,
-                "request": REQUEST_FIELDS, "location": LOCATION_FIELDS, "licence": LICENCE_FIELDS}[kind]
+                "location": LOCATION_FIELDS, "licence": LICENCE_FIELDS}[kind]
 
     def list_search_fields(self, kind: str) -> tuple[str, ...]:
         """The fields the People or Suppliers list's search box may match for this person (#250): the list's own

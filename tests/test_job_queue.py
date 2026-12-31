@@ -19,8 +19,9 @@ from pathlib import Path
 
 import yaml
 
+import dataclasses
 from app import cli, worker
-from app.models import Job, JobRun, JobWorker, SupportOperator, utcnow
+from app.models import Job, JobRun, JobWorker, utcnow
 from app.platform.services import job_handlers, job_runs, job_schedule, jobs, mail
 from tests.test_job_runs import SMTP_FORM, Outbox  # noqa: F401
 
@@ -201,8 +202,7 @@ def test_a_failed_scheduled_command_is_recorded_and_alerts_support_once(app, db,
     box = Outbox()
     monkeypatch.setattr(mail, "smtp_factory", box.factory)
     assert mail.save(db, settings.encryption_key, SMTP_FORM, ACTOR) == []
-    db.add(SupportOperator(email="ops@example.org", display_name="Ops", password_hash="x", mfa_secret="x",
-                           is_active=True))
+    app.state.settings = dataclasses.replace(app.state.settings, support_email="ops@example.org")
     db.commit()
     monkeypatch.setattr(cli, "run_owner_confirmations", lambda app: 1)
     jobs.enqueue(db, "cli", {"argv": ["owner-confirmations"]}, max_attempts=1)
@@ -220,8 +220,7 @@ def test_a_handler_that_raises_is_retried_then_alerts_support(app, db, settings,
     box = Outbox()
     monkeypatch.setattr(mail, "smtp_factory", box.factory)
     assert mail.save(db, settings.encryption_key, SMTP_FORM, ACTOR) == []
-    db.add(SupportOperator(email="ops@example.org", display_name="Ops", password_hash="x", mfa_secret="x",
-                           is_active=True))
+    app.state.settings = dataclasses.replace(app.state.settings, support_email="ops@example.org")
     db.commit()
     calls: list[int] = []
 

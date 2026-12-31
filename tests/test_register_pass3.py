@@ -10,7 +10,7 @@ from lxml.html import document_fromstring
 
 from app.collaboration.services import checkouts
 from app.models import Location, User
-from app.register.services import moves, repairs, stockrooms
+from app.register.services import moves, repairs
 from tests.html_query import one, text  # noqa: F401
 from tests.test_bulk_bar_browser import _route_client, browser  # noqa: F401
 from tests.test_list_filters import params, term  # noqa: F401
@@ -112,30 +112,20 @@ def test_only_asset_edit_is_primary(app, db, admin_client, admin, make_asset, mo
     check(asset, "Record return", "checkout")
 
 
-def test_stock_status_in_both_themes(browser, admin_client, db, admin, make_asset, modules_on):
-    room = Location(name="Warehouse", is_stockroom=True)
-    db.add(room)
-    db.flush()
-    make_asset(location_id=room.id, lifecycle_stage="in_stock", model="Notebook")
-    for model in ("Notebook", "Desktop"):
-        stockrooms.save_level(db, admin.email, room.id, "hardware", model, 1)
-    db.commit()
+def test_register_lists_in_both_themes(browser, admin_client, db, admin, make_asset, modules_on):
     with browser.new_context() as context:
         _route_client(context, admin_client)
         page = context.new_page()
         errors = []
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         page.set_default_timeout(6000)
-        for path in ("/stock", "/admin/categories", "/teams", "/reports/confirmations"):
+        for path in ("/admin/categories", "/teams", "/reports/confirmations"):
             page.goto("http://testserver" + path)
             for width, theme, density in product((390, 768, 1440, 3840), ("light", "dark"), ("comfortable", "compact")):
                 page.set_viewport_size({"width": width, "height": 900})
                 page.evaluate("attrs => Object.assign(document.documentElement.dataset, attrs)",
                               {"theme": theme, "density": density})
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (path, width, theme, density)
-                if path == "/stock":
-                    assert page.locator("td .quiet", has_text="Enough").count() == 1
-                    assert page.locator("td .badge.bad", has_text="Below minimum").count() == 1
         assert not errors
 
 

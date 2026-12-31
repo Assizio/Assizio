@@ -36,10 +36,20 @@ ALLOWED_ADMIN = {("GET", "/assets/{asset_id}/delete"), ("POST", "/assets/{asset_
 
 # Editor-level routes that see or change the whole register (design calls 6 and 17).
 WHOLE_REGISTER = {
+    ("GET", "/software/decisions/new"), ("POST", "/software/decisions/new"),
     ("POST", "/software/{product}/applications"),
     ("POST", "/software/{product}/decision"),  # #628: a company software decision, whole register
     ("POST", "/suppliers/publishers/link"), ("POST", "/suppliers/decisions/{step}"),
-    ("GET", "/import/assets"), ("POST", "/import/assets"), ("GET", "/teams/new"), ("POST", "/teams/new"),
+    ("GET", "/import/assets"), ("POST", "/import/assets"), ("POST", "/import/assets/map"),
+    ("GET", "/import/assets/jobs/{token}"), ("GET", "/import/assets/jobs/{token}/status"),
+    ("GET", "/reconciliation"), ("GET", "/reconciliation/items/{item_id}"),
+    ("POST", "/reconciliation/items/{item_id}/merge"), ("POST", "/reconciliation/items/{item_id}/keep-separate"),
+    ("POST", "/reconciliation/items/{item_id}/defer"), ("POST", "/reconciliation/do-not-merge"),
+    ("POST", "/reconciliation/do-not-merge/{rule_id}/delete"),
+    ("GET", "/reconciliation/explain"), ("POST", "/reconciliation/explain/merge"),
+    ("POST", "/reconciliation/explain/relationship-correction"),
+    ("POST", "/assets/{asset_id}/queue-field-conflicts"),
+    ("GET", "/teams/new"), ("POST", "/teams/new"),
     ("POST", "/teams/{team_id}/members"), ("POST", "/teams/{team_id}/members/{user_id}/delete"),
     ("POST", "/teams/{team_id}/rename"), ("POST", "/teams/{team_id}/delete"), ("GET", "/audit"),
     ("POST", "/records/{kind}/{record_id}/notes"),  # #267: team and licence notes are whole-register records
@@ -48,6 +58,8 @@ WHOLE_REGISTER = {
     ("GET", "/reports/coverage-policies/{policy_id}/edit"),
     ("POST", "/reports/coverage-policies/{policy_id}"),
     ("POST", "/reports/coverage-policies/{policy_id}/delete"),
+    ("POST", "/reports/coverage-policies/{policy_id}/notify"),
+    ("POST", "/suggestions/refresh"),
 }
 
 

@@ -24,7 +24,6 @@ from app.models import (
     DisposalBatch,
     DisposalEvidence,
     Location,
-    StockLevel,
     Suggestion,
     User,
     today_utc,
@@ -93,8 +92,7 @@ def _loan(db, asset, due_in: int | None, returned: bool = False) -> AssetCheckou
 def test_the_rules_are_registered_after_the_older_ones():
     keys = list(suggestion_rules.rules())
     assert all(k in keys for k in KEYS)
-    assert KEYS == ["repair_overdue", "transit_overdue", "disposal_without_evidence", "loan_overdue", "loan_due",
-                    "stock_below_minimum"]
+    assert KEYS == ["repair_overdue", "transit_overdue", "disposal_without_evidence", "loan_overdue", "loan_due"]
     assert "leaver_assets_not_returned" not in keys  # the legacy leaver check already covers open check-outs
 
 
@@ -256,44 +254,6 @@ def test_loans_due_and_overdue_need_the_checkouts_module_and_clear_on_return(db,
     assert _open(db, "loan_overdue") == []
 
 
-# ------------------------------------------------------------------ stock_below_minimum
-def test_a_stockroom_below_its_minimum_is_raised_on_the_location_and_clears_when_restocked(db, make_asset):
-    _modules(db, stockrooms=True)
-    room = Location(name="Comms store", is_stockroom=True)
-    full = Location(name="Full store", is_stockroom=True)
-    db.add_all([room, full])
-    db.commit()
-    db.add_all([StockLevel(location_id=room.id, category="hardware", model="", minimum=3),
-                StockLevel(location_id=full.id, category="hardware", model="", minimum=1)])
-    make_asset(location_id=room.id, lifecycle_stage="in_stock")
-    make_asset(location_id=full.id, lifecycle_stage="in_stock")
-    db.commit()
-    _run(db)
-    (found,) = _open(db, "stock_below_minimum")
-    assert (found.entity_type, found.entity_id, found.severity) == ("location", room.id, "medium")
-    assert "1 in stock, minimum 3" in found.rationale
-    for _ in range(2):
-        make_asset(location_id=room.id, lifecycle_stage="in_stock")
-    _run(db)
-    assert _open(db, "stock_below_minimum") == []
-    for asset in db.query(Asset).filter_by(location_id=room.id):
-        asset.lifecycle_stage = "in_use"
-    db.commit()
-    _run(db)
-    assert _open(db, "stock_below_minimum")[0].severity == "high"  # none left
-
-
-def test_stock_is_silent_while_the_stockrooms_module_is_off(db, make_asset):
-    room = Location(name="Comms store", is_stockroom=True)
-    db.add(room)
-    db.commit()
-    db.add(StockLevel(location_id=room.id, category="hardware", model="", minimum=3))
-    db.commit()
-    _modules(db, stockrooms=False)
-    _run(db)
-    assert _open(db, "stock_below_minimum") == []
-
-
 # ------------------------------------------------------------------ statements and writes
 def _every_condition(db, make_asset, tag: str, n: int) -> None:
     for i in range(n):
@@ -303,15 +263,10 @@ def _every_condition(db, make_asset, tag: str, n: int) -> None:
         _loan(db, make_asset(name=f"{tag} loan a {i}"), -5)
         _loan(db, make_asset(name=f"{tag} loan b {i}"), 2)
         _stage(db, make_asset(name=f"{tag} stuck {i}"), "in_repair", 40)
-        room = Location(name=f"{tag} room {i}", is_stockroom=True)
-        db.add(room)
-        db.commit()
-        db.add(StockLevel(location_id=room.id, category="hardware", model="", minimum=2))
-        db.commit()
 
 
 def test_each_rule_reads_a_fixed_number_of_statements_however_many_records_it_finds(app, db, make_asset):
-    _modules(db, repairs=True, checkouts=True, stockrooms=True)
+    _modules(db, repairs=True, checkouts=True)
     from app.collaboration.services.suggestion_rules import Run
 
     def statements(rule) -> int:
@@ -336,7 +291,7 @@ def test_each_rule_reads_a_fixed_number_of_statements_however_many_records_it_fi
 
 
 def test_evaluating_the_rules_writes_nothing_but_suggestions(db, make_asset):
-    _modules(db, repairs=True, checkouts=True, stockrooms=True)
+    _modules(db, repairs=True, checkouts=True)
     _every_condition(db, make_asset, "x", 2)
 
     def snapshot():
@@ -346,7 +301,7 @@ def test_evaluating_the_rules_writes_nothing_but_suggestions(db, make_asset):
                 AssetMove: (AssetMove.id, AssetMove.status, AssetMove.received_at),
                 AssetCheckout: (AssetCheckout.id, AssetCheckout.returned_at, AssetCheckout.reminder_sent_at,
                                 AssetCheckout.overdue_notified_at),
-                Location: (Location.id, Location.is_stockroom), StockLevel: (StockLevel.id, StockLevel.minimum),
+                Location: (Location.id,),
                 DisposalEvidence: (DisposalEvidence.id,)}
         out = {m.__tablename__: sorted(db.execute(select(*c)).all(), key=repr) for m, c in cols.items()}
         out["audit"] = db.scalar(select(func.count(AuditEvent.id)))
@@ -418,17 +373,8 @@ def test_the_inbox_offers_the_service_desk_send_for_an_asset_check_and_the_recor
     button = one(form.xpath(".//button[@type='submit']"), "service desk button")
     assert text(button).startswith("Send to the service desk")
     assert case.xpath(".//a[@href=$url]", url=f"/assets/{late.id}")
-    # the location suggestion has no asset to send: only the link to the record
-    _modules(db, stockrooms=True, repairs=True)
-    room = Location(name="Comms store", is_stockroom=True)
-    db.add(room)
-    db.commit()
-    db.add(StockLevel(location_id=room.id, category="hardware", model="", minimum=2))
-    db.commit()
-    _run(db)
-    assert "Stock below minimum: Comms store" in c.get("/suggestions/inbox").text
 
 
-@pytest.mark.parametrize("path", ["/stock", "/admin/suggestions"])
+@pytest.mark.parametrize("path", ["/admin/suggestions"])
 def test_pages_ask_for_sign_in(app, path):
     assert TestClient(app, follow_redirects=False).get(path).status_code in (302, 303, 401)

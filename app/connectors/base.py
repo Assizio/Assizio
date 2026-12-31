@@ -83,6 +83,9 @@ class DiscoveredDevice:
     hostname: str | None = None       # short or fully qualified name as the source reports it
     serial_number: str | None = None
     entra_device_id: str | None = None   # Entra (Azure AD) device id; Defender aadDeviceId == Intune azureADDeviceId
+    bios_uuid: str | None = None         # SMBIOS / BIOS UUID (vCenter, Tenable, ConfigMgr, Azure Arc)
+    cloud_instance_id: str | None = None # Cloud VM / instance id (Azure vmId / Arc / Defender vmMetadata.vmId)
+    edr_agent_id: str | None = None      # Endpoint agent id (Defender machine id, etc.)
     mac_addresses: list[str] = field(default_factory=list)   # lower-case, colon separated
     ip_addresses: list[str] = field(default_factory=list)
     manufacturer: str | None = None
@@ -96,8 +99,9 @@ class DiscoveredDevice:
     extra: dict = field(default_factory=dict)   # small, non-secret, JSON-serialisable (compliance state, risk, etc.)
 
     def __post_init__(self) -> None:
-        for name in ("source", "external_id", "hostname", "serial_number", "entra_device_id", "manufacturer", "model",
-                     "os_name", "os_version", "assigned_user_email"):
+        for name in ("source", "external_id", "hostname", "serial_number", "entra_device_id",
+                     "bios_uuid", "cloud_instance_id", "edr_agent_id",
+                     "manufacturer", "model", "os_name", "os_version", "assigned_user_email"):
             setattr(self, name, strip_nul(getattr(self, name)))
         self.mac_addresses = strip_nul(self.mac_addresses)
         self.ip_addresses = strip_nul(self.ip_addresses)

@@ -10,6 +10,7 @@
 
 <section class="card rec-health" aria-labelledby="ov-q-protected"><h2 id="ov-q-protected">Is it protected?</h2>{{ protection_body() }}</section>
 
+{% include "_asset_reliability_strip.html" %}
 {% include "_asset_notes.html" %}
 {% include "_asset_overview_activity.html" %}
 {{ source_freshness(freshness_rows, compact=true) }}

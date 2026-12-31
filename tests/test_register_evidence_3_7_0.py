@@ -1,25 +1,61 @@
 """#495 Register correctness: a stale asset edit form does not pin fields a sync refreshed (CORE-002), and a finished
-stock-take renders from the snapshot written when it was finished, which a location it names cannot be deleted from
-(CORE-015). The upgrade writes a snapshot for stock-takes finished earlier (migration 0053)."""
+historical stock-take renders from the snapshot written when it was finished, which a location it names cannot be
+deleted from (CORE-015)."""
 from __future__ import annotations
 
 from datetime import date, datetime
 
 import pytest
-from alembic import command
-from sqlalchemy import text
+from fastapi.testclient import TestClient
 
-from app import constants, migrate
-from app.models import Asset, AuditEvent, Location, StockTake, StockTakeItem, StockTakeResult
+from app import constants
+from app.models import Asset, Location, StockTake, StockTakeResult, User, utcnow
 from app.register.routes import assets as asset_routes
+from app.register.services import tags
 from app.reporting.routes import exports
+from tests import paid_rows
 from tests.asset_edit import asset_form, edit_asset
 from tests.html_query import one
-from tests.test_stocktake_pages import _f, _no_inline, _seen, _start, app, clients, world  # noqa: F401
-
-pytestmark = pytest.mark.usefixtures("modules_on")  # 3.10.0 (#520): stock-takes are an optional module
 
 OLD_END, NEW_END = date(2026, 1, 1), date(2028, 6, 30)
+
+
+def _f(client, **extra) -> dict:
+    return {"csrf_token": client.csrf_token, **extra}
+
+
+@pytest.fixture()
+def world(db, make_asset):
+    head = Location(name="Head office")
+    store = Location(name="Store")
+    db.add_all([head, store])
+    db.commit()
+    laptop = make_asset(name="Laptop one", location_id=head.id)
+    server = make_asset(name="Server one", location_id=head.id)
+    gone = make_asset(name="Printer", location_id=head.id)
+    spare = make_asset(name="Spare", location_id=store.id)
+    tag = tags.create_tag(db, "Servers", "tests")
+    db.commit()
+    tags.apply_form_tags(db, server, "Servers")
+    db.commit()
+    return {"head": head, "store": store, "laptop": laptop, "server": server, "gone": gone, "spare": spare, "tag": tag}
+
+
+@pytest.fixture()
+def clients(app, db, world):
+    admin = db.query(User).filter_by(email="admin@example.test").one()
+    editor = User(email="editor@example.test", display_name="Editor", role="editor", is_active=True)
+    limited = User(email="limited@example.test", display_name="Limited", role="viewer", is_active=True)
+    db.add_all([editor, limited])
+    db.commit()
+    paid_rows.set_limits(db, [world["tag"].id], "tests", user=limited)
+    db.commit()
+    out = {}
+    for key, person in (("admin", admin), ("editor", editor), ("limited", limited)):
+        c = TestClient(app, follow_redirects=False)
+        c.csrf_token = c.post(f"/test/sign-in/{person.id}").json()["csrf"]
+        out[key] = c
+    return out
 
 
 def _refreshable(db, make_asset):
@@ -137,106 +173,57 @@ def test_the_csv_import_pins_a_changed_warranty_end_only(db, make_asset, setting
     db.rollback()
 
 
-# --------------------------------------------------------------------------- finished stock-takes
+# --------------------------------------------------------------------------- historical stock-take snapshots
 
-def _finish(client, st):
-    assert client.post(f"/stock-takes/{st}/finish", data=_f(client, confirm="1")).status_code == 303
+def _seed_finished_snapshot(db, world) -> StockTake:
+    head, laptop, server, gone, spare = world["head"], world["laptop"], world["server"], world["gone"], world["spare"]
+    now = utcnow()
+    st = StockTake(
+        company_id=laptop.company_id, location_id=head.id, location_name=head.name, status="finished",
+        started_by="editor@example.test", finished_by="editor@example.test", finished_at=now, snapshot_at=now,
+    )
+    db.add(st)
+    db.flush()
+    db.add_all([
+        StockTakeResult(stock_take_id=st.id, asset_id=laptop.id, outcome="found",
+                        asset_tag=laptop.asset_tag, asset_name=laptop.name, location_name=head.name,
+                        seen_at=now, seen_by="editor@example.test", how="typed"),
+        StockTakeResult(stock_take_id=st.id, asset_id=server.id, outcome="found",
+                        asset_tag=server.asset_tag, asset_name=server.name, location_name=head.name,
+                        seen_at=now, seen_by="editor@example.test", how="typed"),
+        StockTakeResult(stock_take_id=st.id, asset_id=spare.id, outcome="wrong_place",
+                        asset_tag=spare.asset_tag, asset_name=spare.name, location_name=world["store"].name,
+                        seen_at=now, seen_by="editor@example.test", how="typed"),
+        StockTakeResult(stock_take_id=st.id, asset_id=gone.id, outcome="missing",
+                        asset_tag=gone.asset_tag, asset_name=gone.name, location_name=head.name),
+    ])
+    db.commit()
+    return st
 
 
-def test_finishing_writes_every_outcome_and_the_page_renders_from_it(app, db, world, clients):
+def test_historical_snapshot_renders_recorded_labels_even_after_asset_changes_or_deletion(app, db, world, clients):
     editor = clients["editor"]
-    head, laptop, spare, gone = world["head"], world["laptop"], world["spare"], world["gone"]
-    st = _start(editor, head.id)
-    _seen(editor, st, laptop.asset_tag)
-    _seen(editor, st, spare.asset_tag)
-    _finish(editor, st)
-    db.expire_all()
-    take = db.get(StockTake, st)
-    assert take.snapshot_at is not None and take.snapshot_from_upgrade is False
-    rows = {r.asset_tag: r for r in db.query(StockTakeResult).filter_by(stock_take_id=st)}
-    assert rows[laptop.asset_tag].outcome == "found" and rows[laptop.asset_tag].location_name == "Head office"
-    assert rows[spare.asset_tag].outcome == "wrong_place" and rows[spare.asset_tag].location_name == "Store"
-    assert rows[gone.asset_tag].outcome == "missing" and rows[gone.asset_tag].asset_name == "Printer"
-    before = editor.get(f"/stock-takes/{st}/results").text
-    assert "Found (1)" in before and "Wrong place (1)" in before and "Missing (3)" in before
-    csv_before = editor.get(f"/stock-takes/{st}/results.csv").text
-    # later, the register changes under the finished stock-take
+    st = _seed_finished_snapshot(db, world)
+    laptop, gone = world["laptop"], world["gone"]
+    before = editor.get(f"/reports/historical-counts/{st.id}").text
+    assert laptop.asset_tag in before and "Laptop one" in before and "Printer" in before
     db.get(Asset, laptop.id).name = "Renamed laptop"
-    db.get(Asset, laptop.id).location_id = world["store"].id
-    db.get(Asset, gone.id).lifecycle_stage = "retired"
-    db.get(Asset, world["server"].id).location_id = world["store"].id
-    db.get(Location, head.id).name = "Renamed office"
+    db.delete(db.get(Asset, gone.id))
     db.commit()
-    after = editor.get(f"/stock-takes/{st}/results").text
-    assert "Found (1)" in after and "Wrong place (1)" in after and "Missing (3)" in after
+    after = editor.get(f"/reports/historical-counts/{st.id}").text
     assert "Laptop one" in after and "Renamed laptop" not in after and "Printer" in after
-    assert editor.get(f"/stock-takes/{st}/results.csv").text == csv_before
-    _no_inline(after)
+    assert f'href="/assets/{gone.id}"' not in after
 
 
-def test_a_deleted_asset_still_appears_in_a_finished_stock_take(app, db, world, clients):
-    editor = clients["editor"]
-    st = _start(editor, world["head"].id)
-    _seen(editor, st, world["laptop"].asset_tag)
-    _finish(editor, st)
-    tag, gone_tag = world["laptop"].asset_tag, world["gone"].asset_tag
-    db.query(StockTakeItem).filter_by(stock_take_id=st).delete()  # (the item row is not what the page reads)
-    db.delete(db.get(Asset, world["laptop"].id))
-    db.delete(db.get(Asset, world["gone"].id))
-    db.commit()
-    page = editor.get(f"/stock-takes/{st}/results").text
-    assert tag in page and "Laptop one" in page and gone_tag in page and "Found (1)" in page and "Missing (3)" in page
-    assert f'href="/assets/{world["laptop"].id}"' not in page  # no link to a record that is gone
-    assert tag in editor.get(f"/stock-takes/{st}/results.csv").text
-
-
-def test_an_asset_seen_then_deleted_before_finishing_is_kept_as_removed(app, db, world, clients):
-    editor = clients["editor"]
-    st = _start(editor, world["head"].id)
-    _seen(editor, st, world["laptop"].asset_tag)
-    tag = world["laptop"].asset_tag
-    db.delete(db.get(Asset, world["laptop"].id))
-    db.commit()
-    _finish(editor, st)
-    page = editor.get(f"/stock-takes/{st}/results").text
-    assert "Seen, asset since removed (1)" in page and tag in page
-
-
-def test_actions_on_a_finished_stock_take_use_the_snapshot_and_check_the_asset_now(app, db, world, clients):
-    editor = clients["editor"]
-    head, spare, gone, server = world["head"], world["spare"], world["gone"], world["server"]
-    st = _start(editor, head.id)
-    _seen(editor, st, spare.asset_tag)
-    _finish(editor, st)
-    db.get(Asset, server.id).location_id = world["store"].id  # moved elsewhere after the stock-take
-    db.get(Asset, gone.id).lifecycle_stage = "retired"
-    db.commit()
-    editor.post(f"/stock-takes/{st}/missing", data=_f(editor, ids=[str(server.id), str(gone.id), str(world["laptop"].id)]))
-    db.get(Asset, spare.id).location_id = head.id  # someone already put it right
-    db.commit()
-    editor.post(f"/stock-takes/{st}/move", data=_f(editor, ids=[str(spare.id)]))
-    db.expire_all()
-    assert db.query(AuditEvent).filter_by(entity_type="asset", entity_id=spare.id).filter(
-        AuditEvent.summary.like("Moved to%")).count() == 0
-    assert db.get(Asset, server.id).missing_since is None and db.get(Asset, gone.id).missing_since is None
-    assert db.get(Asset, world["laptop"].id).missing_since is not None
-    assert db.get(Asset, spare.id).location_id == head.id
-
-
-def test_a_tag_limited_reader_sees_only_their_part_of_a_finished_stock_take(app, db, world, clients):
+def test_a_tag_limited_reader_sees_only_their_part_of_a_historical_snapshot(app, db, world, clients):
     admin, limited = clients["admin"], clients["limited"]
-    st = _start(admin, world["head"].id)
-    _seen(admin, st, world["server"].asset_tag)
-    _seen(admin, st, world["laptop"].asset_tag)
-    _finish(admin, st)
-    page = limited.get(f"/stock-takes/{st}/results").text
-    assert world["server"].asset_tag in page and world["laptop"].asset_tag not in page and "Found (1)" in page
-    csv_text = limited.get(f"/stock-takes/{st}/results.csv").text
-    assert world["server"].asset_tag in csv_text and world["laptop"].asset_tag not in csv_text
+    st = _seed_finished_snapshot(db, world)
+    page = limited.get(f"/reports/historical-counts/{st.id}").text
+    assert world["server"].asset_tag in page and world["laptop"].asset_tag not in page
     db.delete(db.get(Asset, world["server"].id))
     db.commit()
-    assert "Found (0)" in limited.get(f"/stock-takes/{st}/results").text  # a deleted asset cannot be placed in the limit
-    assert "Found (2)" in admin.get(f"/stock-takes/{st}/results").text
+    assert world["server"].asset_tag not in limited.get(f"/reports/historical-counts/{st.id}").text
+    assert world["server"].asset_tag in admin.get(f"/reports/historical-counts/{st.id}").text
 
 
 def test_a_location_a_stock_take_names_cannot_be_deleted(app, db, world, clients):
@@ -244,7 +231,8 @@ def test_a_location_a_stock_take_names_cannot_be_deleted(app, db, world, clients
     empty = Location(name="Empty room")
     db.add(empty)
     db.commit()
-    _start(admin, empty.id)
+    db.add(StockTake(location_id=empty.id, location_name=empty.name, status="finished", started_by="admin@example.test"))
+    db.commit()
     refused = admin.post(f"/locations/{empty.id}/delete", data=_f(admin))
     assert refused.status_code == 200 and "used by a stock-take" in refused.text
     assert db.get(Location, empty.id) is not None
@@ -254,18 +242,13 @@ def test_a_location_a_stock_take_names_cannot_be_deleted(app, db, world, clients
     assert admin.post(f"/locations/{free.id}/delete", data=_f(admin)).status_code == 303
 
 
-
-
-def test_the_results_page_says_when_a_snapshot_was_taken_at_the_upgrade(app, db, world, clients):
+def test_historical_snapshot_says_when_written_at_upgrade(app, db, world, clients):
     editor = clients["editor"]
-    st = _start(editor, world["head"].id)
-    _finish(editor, st)
-    db.expire_all()
-    take = db.get(StockTake, st)
-    take.snapshot_from_upgrade, take.snapshot_at = True, datetime(2026, 12, 8, 9, 30)
+    st = _seed_finished_snapshot(db, world)
+    st.snapshot_from_upgrade, st.snapshot_at = True, datetime(2026, 12, 8, 9, 30)
     db.commit()
-    page = editor.get(f"/stock-takes/{st}/results").text
-    assert "written down on 08 Dec 2026 09:30, when the register was upgraded" in page
-    take.snapshot_from_upgrade = False
+    page = editor.get(f"/reports/historical-counts/{st.id}").text
+    assert "written down on 8 Dec 2026 09:30" in page and "when the register was upgraded" in page
+    st.snapshot_from_upgrade = False
     db.commit()
-    assert "when the register was upgraded" not in editor.get(f"/stock-takes/{st}/results").text
+    assert "when the register was upgraded" not in editor.get(f"/reports/historical-counts/{st.id}").text

@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block title %}Reconciliation &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head("Reconciliation", "Review possible duplicates and identifier conflicts from spreadsheet imports and connectors, record permanent Do not merge rules, and inspect past decisions.") %}
+  {% if entitled("intelligence") and explain_available %}
+  <a class="btn secondary" href="/reconciliation/explain">Explain any pair</a>
+  {% endif %}
+  <a class="btn secondary" href="/assets">Back to assets</a>
+{% endcall %}
+
+<nav class="tabs" aria-label="Reconciliation views">
+  <a class="tab{% if tab == 'open' %} is-active{% endif %}"{% if tab == 'open' %} aria-current="page"{% endif %} href="/reconciliation?tab=open">Open queue ({{ counts.open }})</a>
+  <a class="tab{% if tab == 'resolved' %} is-active{% endif %}"{% if tab == 'resolved' %} aria-current="page"{% endif %} href="/reconciliation?tab=resolved">Resolved ({{ counts.resolved }})</a>
+  <a class="tab{% if tab == 'do-not-merge' %} is-active{% endif %}"{% if tab == 'do-not-merge' %} aria-current="page"{% endif %} href="/reconciliation?tab=do-not-merge">Do not merge rules ({{ counts.do_not_merge }})</a>
+  <a class="tab{% if tab == 'decisions' %} is-active{% endif %}"{% if tab == 'decisions' %} aria-current="page"{% endif %} href="/reconciliation?tab=decisions">Decision history ({{ counts.decisions }})</a>
+</nav>
+
+{% if tab in ("open", "resolved") %}
+<div class="card">
+  <form method="get" action="/reconciliation" class="filters">
+    <input type="hidden" name="tab" value="{{ tab }}">
+    <label for="rec-source">Source</label>
+    <select id="rec-source" name="source">
+      <option value="">All sources</option>
+      <option value="csv_import"{% if source_filter == "csv_import" %} selected{% endif %}>CSV import</option>
+      <option value="intune"{% if source_filter == "intune" %} selected{% endif %}>Intune</option>
+      <option value="defender"{% if source_filter == "defender" %} selected{% endif %}>Defender</option>
+      <option value="vcenter"{% if source_filter == "vcenter" %} selected{% endif %}>vCenter</option>
+      <option value="azure"{% if source_filter == "azure" %} selected{% endif %}>Azure</option>
+      <option value="tenable"{% if source_filter == "tenable" %} selected{% endif %}>Tenable</option>
+      <option value="configmgr"{% if source_filter == "configmgr" %} selected{% endif %}>ConfigMgr</option>
+      <option value="field_conflict"{% if source_filter == "field_conflict" %} selected{% endif %}>Field conflict</option>
+    </select>
+    <label for="rec-reason">Reason</label>
+    <select id="rec-reason" name="reason">
+      <option value="">All reasons</option>
+      <option value="conflict"{% if reason_filter == "conflict" %} selected{% endif %}>Identifier conflict</option>
+      <option value="ambiguous"{% if reason_filter == "ambiguous" %} selected{% endif %}>Ambiguous match</option>
+      <option value="ambiguous_serial"{% if reason_filter == "ambiguous_serial" %} selected{% endif %}>Ambiguous serial</option>
+      <option value="ambiguous_hostname"{% if reason_filter == "ambiguous_hostname" %} selected{% endif %}>Ambiguous hostname</option>
+    </select>
+    <button type="submit" class="btn secondary">Filter</button>
+  </form>
+
+  {% if items %}
+  <div class="table-wrap">
+    <table class="list">
+      <thead>
+        <tr>
+          <th scope="col">Incoming record</th>
+          <th scope="col">Source</th>
+          <th scope="col">Reason</th>
+          <th scope="col">Match key</th>
+          <th scope="col">Candidates</th>
+          <th scope="col">Recorded</th>
+          <th scope="col">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in items %}
+        <tr>
+          <td><strong>{{ item.incoming_label or ("Item #" ~ item.id) }}</strong></td>
+          <td>{{ item.source_kind }}</td>
+          <td>{{ item.reason }}</td>
+          <td><code>{{ item.match_key }}{% if item.match_value %}: {{ item.match_value }}{% endif %}</code></td>
+          <td>{{ item.candidate_asset_ids | length }}</td>
+          <td>{{ item.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
+          <td><a class="btn secondary" href="/reconciliation/items/{{ item.id }}" aria-label="Review {{ item.incoming_label or ('item #' ~ item.id) }}">Review</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="empty">No {{ "open" if tab == "open" else "resolved" }} reconciliation items match the current filters.</p>
+  {% endif %}
+</div>
+
+{% elif tab == "do-not-merge" %}
+<div class="card">
+  <h2>Permanent Do not merge rules</h2>
+  <p class="help">Pairs listed here are protected against accidental merges in both connector reconciliation and manual asset merges.</p>
+  {% if dnm_rules %}
+  <div class="table-wrap">
+    <table class="list">
+      <thead>
+        <tr>
+          <th scope="col">First asset</th>
+          <th scope="col">Second asset</th>
+          <th scope="col">Reason</th>
+          <th scope="col">Recorded by</th>
+          <th scope="col">Recorded</th>
+          <th scope="col">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for rule, low, high in dnm_rules %}
+        <tr>
+          <td>{% if low %}<a href="/assets/{{ low.id }}">{{ low.asset_tag }}</a> ({{ low.name }}){% else %}#{{ rule.asset_low_id }}{% endif %}</td>
+          <td>{% if high %}<a href="/assets/{{ high.id }}">{{ high.asset_tag }}</a> ({{ high.name }}){% else %}#{{ rule.asset_high_id }}{% endif %}</td>
+          <td>{{ rule.reason }}</td>
+          <td>{{ rule.created_by_email }}</td>
+          <td>{{ rule.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
+          <td>
+            <form method="post" action="/reconciliation/do-not-merge/{{ rule.id }}/delete" data-confirm="Remove this Do not merge rule? These assets will be allowed to merge again.">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn secondary" aria-label="Remove rule for {{ low.asset_tag if low else '#' ~ rule.asset_low_id }} and {{ high.asset_tag if high else '#' ~ rule.asset_high_id }}">Remove rule</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="empty">No Do not merge rules have been recorded yet.</p>
+  {% endif %}
+</div>
+
+{% elif tab == "decisions" %}
+<div class="card">
+  <h2>Immutable decision history</h2>
+  <p class="help">Every merge, separation, deferral, and relationship correction is recorded here independently of asset notes.</p>
+  {% if decisions %}
+  <div class="table-wrap">
+    <table class="list">
+      <thead>
+        <tr>
+          <th scope="col">Recorded</th>
+          <th scope="col">Decision</th>
+          <th scope="col">Assets</th>
+          <th scope="col">Reason</th>
+          <th scope="col">Reviewer</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for dec in decisions %}
+        <tr>
+          <td>{{ dec.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
+          <td><strong>{{ dec.decision }}</strong></td>
+          <td>
+            {% for aid in dec.candidate_asset_ids %}
+              {% set a = decision_assets.get(aid) %}
+              {% if a %}<a href="/assets/{{ a.id }}">{{ a.asset_tag }}</a>{% else %}#{{ aid }}{% endif %}{% if not loop.last %}, {% endif %}
+            {% endfor %}
+          </td>
+          <td>{{ dec.reason or dec.rule_outcome }}</td>
+          <td>{{ dec.reviewer_email }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="empty">No reconciliation decisions have been recorded yet.</p>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

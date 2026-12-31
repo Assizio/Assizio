@@ -6,7 +6,7 @@ from sqlalchemy import and_, false, func, or_, select, update
 
 from app.models import (
     AssetCheckout, AssetConfirmation, CheckoutTerms, Comment, CommentMention, Notification, NotificationPreference,
-    RecordFollow, SendTemplate, ServiceDeskAddress, ServiceRequest, ServiceRequestMail, SoftwareRequest, SoftwareReview, SuggestionDismissal,
+    RecordFollow, SendTemplate, ServiceDeskAddress, ServiceRequest, ServiceRequestMail,
     CaseEvent, EntityLink, FreshserviceReference, RelationshipDecision, Suggestion,
 )
 from app.models.common import utcnow
@@ -17,18 +17,6 @@ def _checkout_where(i: Ident):
     return or_(AssetCheckout.user_id == i.person_id, i.email_match(AssetCheckout.recipient_email),
                i.email_match(AssetCheckout.checked_out_by), i.email_match(AssetCheckout.returned_by),
                i.contains_email(AssetCheckout.notes), i.contains_email(AssetCheckout.return_notes))
-
-
-def _request_where(i: Ident):
-    return or_(SoftwareRequest.owner_id == i.person_id, i.email_match(SoftwareRequest.requester_email),
-               i.email_match(SoftwareRequest.created_by), i.name_match(SoftwareRequest.application_owner),
-               i.name_match(SoftwareRequest.decided_by), i.contains_email(SoftwareRequest.description),
-               i.contains_email(SoftwareRequest.purpose), i.contains_email(SoftwareRequest.deployment),
-               i.contains_email(SoftwareRequest.conditions))
-
-
-def _review_where(i: Ident):
-    return or_(i.name_match(SoftwareReview.reviewer), i.contains_email(SoftwareReview.notes))
 
 
 def _comment_where(i: Ident):
@@ -54,17 +42,6 @@ def _notification_where(i: Ident):
 def _service_where(i: Ident):
     return or_(ServiceRequest.sender_id == i.person_id, i.email_match(ServiceRequest.sender_email),
                i.email_match(ServiceRequest.closed_by), i.json_contains_email(ServiceRequest.recipients))
-
-
-def _dismissal_where(i: Ident):
-    keys = [SuggestionDismissal.subject_key.iendswith(oid, autoescape=True) for oid in i.object_ids]
-    return or_(i.email_match(SuggestionDismissal.dismissed_by), i.contains_email(SuggestionDismissal.reason), *keys)
-
-
-def _dismissal_scrub(db, i: Ident) -> int:
-    keys = [SuggestionDismissal.subject_key.iendswith(oid, autoescape=True) for oid in i.object_ids]
-    n = delete_rows(SuggestionDismissal, lambda x: or_(*keys))(db, i) if keys else 0
-    return n + replace(SuggestionDismissal, emails=["dismissed_by"], text=["reason"])(db, i)
 
 
 def _suggestion_account(i: Ident):
@@ -116,7 +93,7 @@ def _freshservice_where(i: Ident):
     reviews = func.jsonb_array_elements(FreshserviceReference.detail["reviews"]).table_valued("value")
     reviewer = func.jsonb_extract_path_text(reviews.c.value, "reviewer")
     named = select(1).select_from(reviews).where(i.name_match(reviewer)).exists()
-    return or_(and_(FreshserviceReference.kind == "request", named),
+    return or_(and_(FreshserviceReference.kind.in_(("request", "software_decision")), named),
                i.json_contains_email(FreshserviceReference.detail))
 
 
@@ -134,17 +111,6 @@ KINDS: tuple[Kind, ...] = (
          "Copied name and address replaced by their token; the dates, acceptance and device kept as evidence",
          ("id", "asset_id", "user_id", "recipient_email", "recipient_name", "checked_out_at", "checked_out_by", "notes",
           "accepted_at", "accepted_via", "returned_at", "returned_by", "return_notes")),
-    Kind("software_requests", "Software requests", SoftwareRequest, _request_where,
-         replace(SoftwareRequest, emails=["requester_email", "created_by"], names=["application_owner", "decided_by"],
-                 text=["description", "purpose", "deployment", "conditions"]),
-         "Requester address, owner (a link), the application owner and decider as typed names, and any address in the text",
-         "Addresses replaced by their token address; typed names that are exactly theirs replaced by their token name",
-         ("id", "application_name", "requester_email", "application_owner", "owner_id", "decided_by", "created_by",
-          "description", "purpose", "deployment", "conditions")),
-    Kind("software_reviews", "Software request reviews", SoftwareReview, _review_where,
-         replace(SoftwareReview, names=["reviewer"], text=["notes"]),
-         "The reviewer's typed name", "A name that is exactly theirs replaced by their token name",
-         ("id", "request_id", "stage", "reviewer", "notes")),
     Kind("comments", "Discussion comments", Comment, _comment_where, _comments_scrub,
          "Comments they wrote (an author link), comments on their own page, and their address inside any comment",
          "Comments on their page emptied like a deleted comment; comments they wrote stay with the token as author",
@@ -168,9 +134,6 @@ KINDS: tuple[Kind, ...] = (
     Kind("service_request_mails", "Service desk emails", ServiceRequestMail,
          lambda i: i.email_match(ServiceRequestMail.recipient), replace(ServiceRequestMail, emails=["recipient"]),
          "Their address as the recipient of a service desk email", "Replaced by their token address"),
-    Kind("suggestion_dismissals", "Dismissed suggestions", SuggestionDismissal, _dismissal_where, _dismissal_scrub,
-         "Who dismissed a suggestion, and suggestions about their Microsoft 365 account",
-         "Dismissals about their account deleted; the dismissing address replaced by their token address"),
     Kind("suggestions", "Governance inbox suggestions", Suggestion, _suggestion_where, _suggestion_scrub,
          "Suggestions about them or their Microsoft 365 account, text that names them, case ownership and resolution",
          "Account suggestions deleted. Other suggestions retain ownership and use the person's token"),

@@ -39,7 +39,7 @@ CSRF_EXEMPT = {("POST", "/auth/entra/callback")}
 # 2.23.0: the API routes that make changes take a bearer API token only and refuse a session cookie
 # (deps.api_writer), so another site cannot make a signed-in browser call them; a CSRF token has no role.
 API_WRITE = {("POST", "/api/v1/assets"), ("PATCH", "/api/v1/assets/{asset_id}"),
-             ("POST", "/api/v1/assets/{asset_id}/retire"), ("POST", "/api/v1/requests")}
+             ("POST", "/api/v1/assets/{asset_id}/retire")}
 # Wave 4 (#631): read-only POST query execution takes a Bearer API token with read scope only (deps.api_query_reader)
 # and refuses session cookies with 401, so a CSRF token has no role.
 API_QUERY_READ = {("POST", "/api/v1/queries/run")}
@@ -53,23 +53,15 @@ COLLECTOR_API = {("POST", "/api/v1/collector/heartbeat"), ("POST", "/api/v1/coll
                  ("POST", "/api/v1/collector/uploads/{run_key}/finish"),
                  ("POST", "/api/v1/collector/uploads/{run_key}/fail")}
 CSRF_EXEMPT |= COLLECTOR_REGISTER | {(m, p) for m, p in COLLECTOR_API if m != "GET"}
-# 2.36.0: support access. Its pages need a support session (support_access.current_operator), which is never a
-# register session; its sign-in and sign-out need only the install setting (support_access.require_enabled). Every
-# one answers 404 while SUPPORT_ACCESS is off; the POSTs keep CSRF (tests/test_support_access.py).
-SUPPORT_SIGN_IN = {("GET", "/support/login"), ("POST", "/support/login"), ("POST", "/support/logout")}
-SUPPORT_PAGES = {("GET", "/support"), ("GET", "/support/reports"), ("GET", "/support/reports/{report_id}"),
-                 ("POST", "/support/reports/{report_id}/reply"), ("POST", "/support/reports/{report_id}/status"),
-                 # 2.51.0: the telemetry page and its CSV (docs/HOSTED-SERVICE-SPEC.md, design call 23).
-                 ("GET", "/support/telemetry"), ("GET", "/support/telemetry.csv")}
-SUPPORT_DRAFT_PAGES = {
-                 # 2.59.0: quick answer drafts on a report (ee/intelligence/ai/routes/support_drafts.py).
-                 ("POST", "/support/reports/{report_id}/draft"),
-                 ("POST", "/support/reports/{report_id}/draft/{draft_id}/send"),
-                 ("POST", "/support/reports/{report_id}/draft/{draft_id}/discard")}
 # Issue #271: the Exchange worker's two endpoints take only the worker's own bearer token (routes/exchange_worker
 # .require_worker), never a session, so a CSRF token has no role; they answer 404 while EXCHANGE_WORKER_TOKEN is unset
 # (tests/test_mailboxes_foundation.py).
-WORKER = {("POST", "/api/worker/exchange/claim"), ("POST", "/api/worker/exchange/jobs/{job_id}/result")}
+WORKER = {
+    ("POST", "/api/worker/exchange/claim"),
+    ("POST", "/api/worker/exchange/jobs/{job_id}/batches"),
+    ("POST", "/api/worker/exchange/jobs/{job_id}/complete"),
+    ("POST", "/api/worker/exchange/jobs/{job_id}/result"),
+}
 CSRF_EXEMPT |= WORKER
 # 2.59.0 (docs/AI-ACCESS-SPEC.md design calls 1 to 10): the MCP server and its OAuth authorisation server. The
 # metadata is public; /mcp, /oauth/token and /oauth/revoke take a bearer token or a public client's form post and
@@ -82,7 +74,7 @@ AI_BEARER = {("POST", "/mcp"), ("POST", "/oauth/token"), ("POST", "/oauth/revoke
 AI_SIGN_IN = {("GET", "/oauth/authorize"), ("POST", "/oauth/authorize")}
 CSRF_EXEMPT |= AI_BEARER | {("DELETE", "/mcp")}
 # Sign-out must work even with an expired session; it is still CSRF-protected (checked below).
-AUTH_EXEMPT = PUBLIC | {("POST", "/logout")} | SUPPORT_SIGN_IN | SUPPORT_PAGES | SUPPORT_DRAFT_PAGES | WORKER \
+AUTH_EXEMPT = PUBLIC | {("POST", "/logout")} | WORKER \
     | COLLECTOR_REGISTER | AI_PUBLIC | AI_BEARER | AI_SIGN_IN
 STATE_CHANGING = {"POST", "PUT", "PATCH", "DELETE"}
 MIN_ROUTES = 60  # the app has well over this many; fewer means the walker broke
@@ -172,8 +164,7 @@ def test_api_routes_read_with_api_auth_and_only_listed_routes_write(app):
               if m != "GET" and (m, r.path) not in WORKER and (m, r.path) not in query_reads}
     assert set(writes) == API_WRITE
     assert writes == {("POST", "/api/v1/assets"): "assets:create", ("PATCH", "/api/v1/assets/{asset_id}"): "assets:update",
-                      ("POST", "/api/v1/assets/{asset_id}/retire"): "assets:retire",
-                      ("POST", "/api/v1/requests"): "requests:create"}
+                      ("POST", "/api/v1/assets/{asset_id}/retire"): "assets:retire"}
     for method, route in api:
         if method == "GET":
             assert deps.api_user in _dependency_calls(route.dependant), route.path
@@ -208,10 +199,9 @@ def test_every_state_changing_route_rejects_a_missing_csrf_token(app, admin_clie
 
 def test_every_protected_route_refuses_anonymous_callers(app, client):
     wrong = []
-    all_support = SUPPORT_SIGN_IN | SUPPORT_PAGES | SUPPORT_DRAFT_PAGES
     for method, route in _app_routes(app):
-        if (method, route.path) in PUBLIC | COLLECTOR_REGISTER or (method, route.path) in all_support:
-            continue  # support routes: tests/test_support_access.py and below
+        if (method, route.path) in PUBLIC | COLLECTOR_REGISTER:
+            continue
         response = client.request(method, _concrete(route.path))
         expected = {404} if (method, route.path) in WORKER | AI_PUBLIC | AI_BEARER else {403, 404} \
             if (method, route.path) in AI_SIGN_IN else {401} if route.path.startswith("/api/") else {303, 403}
@@ -234,31 +224,9 @@ def test_the_worker_routes_are_exactly_the_listed_ones_and_carry_their_guard(app
         assert exchange_worker.require_worker in calls and security.current_user not in calls, key
 
 
-def test_support_routes_are_exactly_the_listed_ones_and_carry_their_guards(app):
-    from app.platform.services import support_access
-
-    expected_pages = SUPPORT_PAGES | (SUPPORT_DRAFT_PAGES if app.state.extensions.has("ee.intelligence") else set())
-    found = {(m, r.path): _dependency_calls(r.dependant) for m, r in _app_routes(app) if r.path.startswith("/support")}
-    assert set(found) == SUPPORT_SIGN_IN | expected_pages
-    for key in expected_pages:
-        assert support_access.current_operator in found[key], key
-        assert security.current_user not in found[key], key
-    for key in SUPPORT_SIGN_IN:
-        assert support_access.require_enabled in found[key], key
-
-
-def test_support_routes_answer_404_when_off_and_send_anonymous_callers_to_the_support_sign_in(app, client):
-    from dataclasses import replace
-
-    expected_pages = SUPPORT_PAGES | (SUPPORT_DRAFT_PAGES if app.state.extensions.has("ee.intelligence") else set())
-    for method, path in sorted(SUPPORT_SIGN_IN | expected_pages):
-        assert client.request(method, _concrete(path)).status_code in (403, 404), path  # 403: a POST without CSRF
-    app.state.settings = replace(app.state.settings, support_access=True)
-    assert client.get("/support/login").status_code == 200
-    for method, path in sorted(expected_pages):
-        if method == "GET":
-            response = client.get(_concrete(path))
-            assert response.status_code == 303 and response.headers["location"] == "/support/login", path
+def test_no_support_routes_remain(app):
+    found = [(m, r.path) for m, r in _app_routes(app) if r.path.startswith("/support")]
+    assert found == []
 
 
 def test_admin_areas_reject_editors(db, client, app):

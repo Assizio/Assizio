@@ -7,7 +7,7 @@
 {# @component
 when_to_use: Hold a header's, or a list row's, non-primary actions in one menu beside the primary.
 not_for: Filters, list toolbars, links that belong in a record tab, or the primary action itself.
-canonical_example: {% call header_more("asset-more", asset.name) %}<a class="more-menu__item" href="/labels">Print labels</a>{% endcall %}
+canonical_example: {% call header_more("asset-more", asset.name) %}<a class="more-menu__item" href="/assets/{{ asset.id }}/merge">Merge duplicate</a>{% endcall %}
 #}{% macro header_more(id, title) -%}
 {%- set items = caller() %}
 {%- if items | trim %}

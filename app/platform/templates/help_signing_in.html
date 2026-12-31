@@ -60,28 +60,28 @@
 <ol>
 <li><strong>Your own server (isolation).</strong> {% if hosted %}In the hosted service every organisation has its own server and its own database. Another organisation's data is never in yours, and nothing in the register can reach across.{% else %}Your register runs on its own server with its own database, which your organisation controls.{% endif %} This is the only layer that separates one organisation from another.</li>
 <li><strong>Roles (which areas, and view or edit).</strong> Staff, Viewer, Editor, Admin and Owner{% if entitled("intelligence") %}, or a custom role,{% endif %} decide which parts of the register a person may open and whether they may change them. A role works on whole areas, such as assets, people, contracts or suppliers.</li>
-{% if entitled("intelligence") %}<li><strong>Tag limits (which assets).</strong> A limit on a person or a team narrows the assets they see to those that carry one of the limit's tags. It applies to assets and to the records that belong to an asset (its links, contract lines, check-outs, connector records and security details). People, suppliers, contracts, locations and software requests carry no tags, so they follow the person's role and are not narrowed by a tag limit. A contract page lists only the assets the person may see.</li>{% endif %}
+{% if entitled("intelligence") %}<li><strong>Tag limits (which assets).</strong> A limit on a person or a team narrows the assets they see to those that carry one of the limit's tags. It applies to assets and to the records that belong to an asset (its links, contract lines, check-outs, connector records and security details). People, suppliers, contracts and locations carry no tags, so they follow the person's role and are not narrowed by a tag limit. A contract page lists only the assets the person may see.</li>{% endif %}
 </ol>
 {% if entitled("intelligence") %}
 <p>Roles and tag limits work together: the role says what a person may do, and the limit says which assets it applies to. A person with no limit sees every asset their role allows. Admins set tags and limits under Settings, Tags and limits. A custom role with Manage tags and rules can manage tags and rules there.</p>
 {% endif %}
 
-{% if entitled("intelligence") %}
 <h2>Organisation and Microsoft tenants</h2>
-<p>An Assizio instance serves one organisation. Admins rename it and list the Microsoft tenants its people sign in from under Settings, People and sign-in, <a href="/admin/companies">Companies</a>. To separate different organisations, run separate Assizio instances; to scope internal IT teams within one organisation, use tag limits.</p>
+<p>An Assizio instance serves one organisation. Admins rename it and list the Microsoft tenants its people sign in from under Settings, People and sign-in, <a href="/admin/sign-in">Sign-in</a>. To separate different organisations, run separate Assizio instances{% if entitled("intelligence") %}; to scope internal IT teams within one organisation, use tag limits{% endif %}.</p>
 <p>To list a Microsoft tenant, enter its directory (tenant) ID under your organisation. A person from a tenant that is not listed cannot sign in, and removing a tenant stops its people signing in at once.</p>
-<p>Each listed tenant gives consent once. The Companies page shows an admin consent link beside each tenant; an administrator of that tenant opens it and approves the register for their organisation. The tenant value Microsoft sends back after consent is shown on the page, but the register never uses it to sign anyone in.</p>
-<p>Once a second tenant is listed, the app registration must be set to accept accounts in any organisational directory. Its redirect address is the register's address with <code>/admin/companies/consented</code> added to the end.</p>
+<p>Each listed tenant gives consent once. The Sign-in page shows an admin consent link beside each tenant; an administrator of that tenant opens it and approves the register for their organisation. The tenant value Microsoft sends back after consent is shown on the page, but the register never uses it to sign anyone in.</p>
+<p>Once a second tenant is listed, the app registration must be set to accept accounts in any organisational directory. Its redirect address is the register's address with <code>/admin/sso/consented</code> added to the end.</p>
 
+{% if entitled("intelligence") %}
 <h2>Custom roles</h2>
-<p>An administrator can give a person a custom role instead of a built-in one. Under Settings, People and sign-in, <a href="/admin/roles">Roles</a> each part of the register gets one of three levels: no access, view, or view and edit. The parts are assets with locations, people with teams, contracts with renewals, suppliers, software requests, licences, SharePoint sites, and apps and agents.</p>
+<p>An administrator can give a person a custom role instead of a built-in one. Under Settings, People and sign-in, <a href="/admin/roles">Roles</a> each part of the register gets one of three levels: no access, view, or view and edit. The parts are assets with locations, people with teams, contracts with renewals, suppliers, licences, SharePoint sites, and apps and agents.</p>
 <p>A custom role can also be given up to {{ action_count }} actions. Each is a separate tick, and a new role starts with none of them ticked:</p>
 <ul>
   {% for row in role_actions %}<li><strong>{{ row.label }}.</strong> {{ row.meaning }}</li>
   {% endfor %}
 </ul>
-<p>Send records by email and Run stock-takes stay off until an admin ticks them, including on roles made before they existed.</p>
-<p>Some things a custom role can never give. These stay with Admins: users, roles, sign-in, the People import's settings, connector settings, branding, companies, mail, API tokens, the other settings pages, and deleting records. Two more stay with the built-in roles: the export of the whole register (Viewer and above) and the audit log (Editor and above). A custom role can never give itself more, because only Admins change roles.</p>
+<p>Send records by email stays off until an admin ticks it, including on roles made before it existed.</p>
+<p>Some things a custom role can never give. These stay with Admins: users, roles, sign-in, the People import's settings, connector settings, branding, mail, API tokens, the other settings pages, and deleting records. Two more stay with the built-in roles: the export of the whole register (Viewer and above) and the audit log (Editor and above). A custom role can never give itself more, because only Admins change roles.</p>
 <p>A person has one role at a time: a built-in role or one custom role. A tag limit on a person still applies on top of a custom role, so the role shows only the assets the limit allows. A role that people hold cannot be deleted until they have another role.</p>
 <p>A change to a role applies on the person's next page. Someone already signed in does not need to sign in again.</p>
 {% endif %}

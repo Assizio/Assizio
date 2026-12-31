@@ -8,7 +8,7 @@ import pytest
 from app.platform.services import nav, permissions
 
 
-WORK = {"/disposals", "/stock-takes", "/suggestions"}
+WORK = {"/disposals", "/suggestions"}
 
 
 MISSING = {f"/integrations/{kind}/missing" for kind in ("vcenter", "configmgr", "azure")}
@@ -32,7 +32,7 @@ def _items(groups):
 def test_work_lists_keep_read_access_without_alert_settings(role):
     grants = _grants(assets="view") if role == "custom" else None
     for limited in (False, True):
-        options = dict(grants=grants, limited=limited, modules=frozenset({"stocktakes"}))
+        options = dict(grants=grants, limited=limited)
         pages = _pages(role, **options)
         assert WORK <= pages.keys()
         assert WORK <= _items(nav.for_user(role, "", **options))
@@ -40,17 +40,17 @@ def test_work_lists_keep_read_access_without_alert_settings(role):
 
 
 @pytest.mark.parametrize("role", ["viewer", "editor", "admin", "custom"])
-def test_stock_takes_off_removes_search_panel_and_active_state(role):
-    grants = _grants("run_stock_takes", assets="edit") if role == "custom" else None
+def test_repairs_off_removes_search_panel_and_active_state(role):
+    grants = _grants(assets="edit") if role == "custom" else None
     options = dict(grants=grants, modules=frozenset())
-    groups = nav.for_user(role, "stock_takes", **options)
-    assert "/stock-takes" not in _items(groups)
-    assert "/stock-takes" not in _pages(role, **options)
+    groups = nav.for_user(role, "repairs", **options)
+    assert "/repairs" not in _items(groups)
+    assert "/repairs" not in _pages(role, **options)
     assert nav.shell(groups)["current"] == ""
 
 
 def test_actions_without_asset_read_do_not_show_work_or_source_reports():
-    grants = _grants("run_stock_takes", "see_reports", people="view")
+    grants = _grants("see_reports", people="view")
     denied = WORK | MISSING
     assert denied.isdisjoint(_items(nav.for_user("custom", "", grants=grants)))
     assert denied.isdisjoint(_pages("custom", grants=grants))

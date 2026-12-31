@@ -22,7 +22,7 @@ def _state(*modules: str) -> entitlements.EntitlementState:
 
 def test_help_lists_only_the_connectors_the_register_has():
     core = set(help_connectors.available_pages(_state()))
-    assert {"people-import", "licences", "warranty", "intune"} <= core
+    assert {"people-import", "licences", "intune"} <= core
     assert core.isdisjoint({"directory", "sharepoint", "mailboxes", "vcenter", "azure", "tenable", "defender", "snow", "configmgr"})
     assert {"directory", "sharepoint", "mailboxes"} <= set(help_connectors.available_pages(_state(IDENTITY)))
     assert set(help_connectors.available_pages(_state(INTELLIGENCE, IDENTITY))) == set(help_connectors.CONNECTOR_PAGES)

@@ -211,9 +211,12 @@ def apply_tools(query: Query, flt: ToolFilter, db: Session, now: datetime | None
     for kind in flt.not_seen:
         query = query.filter(~seen_clause(kind, cutoff(days[kind], now)))
         if flt.expected_only:
+            from app.platform import extensions
             from app.reporting.services.applicability import outside_scope
 
-            query = query.filter(~outside_scope(db, kind))
+            exclude_fn = extensions.load().capability("coverage.expected_only_exclude_clause")
+            exclude_cl = exclude_fn(db, kind, now) if callable(exclude_fn) else None
+            query = query.filter(~(exclude_cl if exclude_cl is not None else outside_scope(db, kind)))
     if flt.seen_any:
         query = query.filter(or_(*(seen_clause(kind, cutoff(days[kind], now)) for kind in flt.seen_any)))
     return query

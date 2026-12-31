@@ -1,7 +1,6 @@
 """Company policy on the visible software catalogue. Callers commit the review and its audit event together."""
 from __future__ import annotations
 
-from collections import defaultdict
 from dataclasses import dataclass, field, replace
 from datetime import date
 
@@ -9,7 +8,7 @@ from sqlalchemy import select
 
 from app.connectors.services import software_catalogue as catalogue
 from app.connectors.services.software_inventory import digest
-from app.models import (Asset, AuditEvent, Company, PortfolioRevision, PublisherLink, SaasService, SoftwareMapping, SoftwareRequest,
+from app.models import (AuditEvent, Company, PortfolioRevision, PublisherLink, SaasService, SoftwareDecision, SoftwareMapping,
                         Supplier, today_utc)
 from app.platform.services import access, audit
 
@@ -44,7 +43,6 @@ class Product:
     protected: bool = False
     new: bool = False
     evidence: str | None = None
-    requests: list[int] = field(default_factory=list)
     previous: str | None = None
     unscoped: bool = False
     ai: set[str] = field(default_factory=set)
@@ -93,38 +91,21 @@ def _check(profile, version):
         raise Conflict("The products, links or decisions have changed. Review the current portfolio and try again.")
 
 
-def _request_evidence(db, scope, profiles, context, delivery):
-    """A ticket without a verified product, company, publisher and use cannot grant approval."""
-    candidates = defaultdict(list)
-    for profile in profiles.values():
-        if profile.supplier_id:
-            for product in profile.products:
-                candidates[profile.supplier_id, catalogue.normal(product.title)].append(product)
-    if not candidates:
+def _catalogue_decision_evidence(db, scope, profiles):
+    """Drive product-level previous evidence from SoftwareDecision rows (Wave 15, Item 1)."""
+    by_key = {product.key: product for profile in profiles.values() for product in profile.products}
+    if not by_key:
         return
-    decisions = defaultdict(set)
-    tickets = select(SoftwareRequest, Asset.name, Asset.supplier_id).join(
-        Asset, Asset.id == SoftwareRequest.asset_id).where(Asset.company_id == scope.company,
-        Asset.category == "software", SoftwareRequest.supplier_id == Asset.supplier_id,
-        SoftwareRequest.decision.is_not(None)).order_by(SoftwareRequest.id)
-    for ticket, name, supplier in db.execute(tickets):
-        purpose, kind = catalogue.normal(ticket.purpose), catalogue.normal(ticket.deployment)
-        if (purpose in CONTEXTS and purpose != context) or (kind in DELIVERIES and kind != delivery):
-            continue
-        title = catalogue.normal(ticket.application_name)
-        if catalogue.normal(name) != title:
-            continue
-        matches = candidates.get((supplier, title), [])
-        for product in matches:
-            product.requests.append(ticket.id)
-            exact = (len(matches) == 1 and not ticket.version_required and purpose == context and kind == delivery
-                     and ticket.decision in {"approved", "denied"})
-            decisions[product.key].add(ticket.decision if exact else "review")
-    for group in candidates.values():
-        for product in group:
-            outcomes = decisions.get(product.key)
-            if outcomes and product.requests:
-                product.previous = next(iter(outcomes)) if len(outcomes) == 1 else "review"
+    rows = db.scalars(
+        select(SoftwareDecision).where(
+            SoftwareDecision.company_id == scope.company,
+            SoftwareDecision.product.in_(list(by_key)),
+        )
+    )
+    for dec in rows:
+        product = by_key.get(dec.product)
+        if product is not None:
+            product.previous = "review" if dec.needs_review else dec.decision
 
 
 def _resolve(product, rule, decision, acknowledged, corrected, today, reviewer):
@@ -136,7 +117,7 @@ def _resolve(product, rule, decision, acknowledged, corrected, today, reviewer):
         product.outcome = product.previous
         if corrected or (product.evidence and product.evidence != product.previous):
             product.outcome = "review"
-        product.explanation = "Check the original requests" if product.outcome == "review" else "Verified request"
+        product.explanation = "Needs review" if product.outcome == "review" else "Recorded catalogue decision"
         product.independent = product.protected = product.outcome != "approved"
         return
     if not effective:
@@ -226,7 +207,7 @@ def _apply_revisions(db, scope, profiles, context, delivery, corrected, history,
                 profile = profiles.setdefault(key, Profile(key, publisher, supplier_id))
                 profile.products.append(Product(product_key, title))
     if delivery != "saas":
-        _request_evidence(db, scope, profiles, context, delivery)
+        _catalogue_decision_evidence(db, scope, profiles)
     for profile in profiles.values():
         rule = profile.standing = None if delivery == "saas" else rules.get(profile.key)
         profile.history = histories.get(profile.key, [])[::-1]
@@ -249,7 +230,7 @@ def _apply_revisions(db, scope, profiles, context, delivery, corrected, history,
             profile.version = digest(scope.company, context, delivery, profile.key, profile.name,
                                      last, profile.mapping_revision, profile.link_revision, today.isoformat(),
                                      sorted(profile.links.items()), sorted(profile.publishers),
-                                     [(p.key, p.title, p.evidence, p.previous, p.requests, sorted(p.devices)) for p in profile.products])
+                                     [(p.key, p.title, p.evidence, p.previous, sorted(p.devices)) for p in profile.products])
 
 
 def publisher_keys(db, scope):

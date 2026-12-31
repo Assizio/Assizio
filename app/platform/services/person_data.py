@@ -5,12 +5,12 @@ replaces the person's identifying values with their token and keeps every event,
 """
 from __future__ import annotations
 
-from sqlalchemy import Boolean, Column, DateTime, Integer, JSON, MetaData, String, Table, Text, and_, or_, select, text
+from sqlalchemy import Boolean, Column, DateTime, Integer, MetaData, String, Table, Text, and_, or_, select, text
 from sqlalchemy.orm import Session
 
 from app.models import (
-    AccessDecision, AccessReview, ApiToken, AppSetting, AuditEvent, EmailLog, Job, PasswordReset,
-    ProblemReply, ProblemReport, SignInAccount,
+    AccessDecision, AccessReview, ApiToken, AppSetting, AuditEvent, EmailLog, FindingTriageDecision,
+    FirstDiscoverySnapshot, Job, PasswordReset, SetupStageState, SignInAccount,
     UserInvitation, UserRecoveryCode,
 )
 from app.platform.services.pseudonymise import Ident, Kind, delete_rows, replace
@@ -64,40 +64,6 @@ _ASSISTANT_GRANTS = Table(
     Column("revoked_at", DateTime),
     Column("revoked_reason", String(100)),
 )
-_QUICK_ANSWER_DRAFTS = Table(
-    "quick_answer_drafts", _RESIDUAL,
-    Column("id", Integer, primary_key=True),
-    Column("report_id", Integer),
-    Column("requested_by", String(254)),
-    Column("status", String(20)),
-    Column("token_expires_at", DateTime),
-    Column("text", Text),
-    Column("failure", String(200)),
-    Column("outcome", String(20)),
-    Column("created_at", DateTime),
-    Column("finished_at", DateTime),
-    Column("decided_at", DateTime),
-)
-_QUICK_ANSWER_LOOKUPS = Table(
-    "quick_answer_lookups", _RESIDUAL,
-    Column("id", Integer, primary_key=True),
-    Column("draft_id", Integer),
-    Column("tool", String(60)),
-    Column("arguments", JSON),
-    Column("results", Integer),
-    Column("outcome", String(20)),
-    Column("at", DateTime),
-)
-
-
-def _draft_where(i: Ident):
-    about_them = _QUICK_ANSWER_DRAFTS.c.report_id.in_(select(ProblemReport.id).where(or_(
-        ProblemReport.created_by_id == i.person_id, i.email_match(ProblemReport.reporter_email))))
-    return or_(i.email_match(_QUICK_ANSWER_DRAFTS.c.requested_by), i.contains_email(_QUICK_ANSWER_DRAFTS.c.text), about_them)
-
-
-def _lookup_where(i: Ident):
-    return i.json_contains_email(_QUICK_ANSWER_LOOKUPS.c.arguments)
 
 
 def _decision_roles(i: Ident):
@@ -144,9 +110,83 @@ def _audit_text(db: Session, ids: list[int]) -> dict[int, tuple]:
     return out
 
 
-def _report_where(i: Ident):
-    return or_(ProblemReport.created_by_id == i.person_id, i.email_match(ProblemReport.reporter_email),
-               i.contains_email(ProblemReport.title), i.contains_email(ProblemReport.body))
+def _setup_stage_roles(i: Ident):
+    return {
+        "author": or_(SetupStageState.updated_by_id == i.person_id, i.email_match(SetupStageState.updated_by_email)),
+        "mentioned": i.contains_email(SetupStageState.note),
+    }
+
+
+def _scrub_setup_stages(db: Session, ident: Ident) -> int:
+    from sqlalchemy import update
+
+    where = lambda i: or_(*_setup_stage_roles(i).values())
+    n = replace(SetupStageState, where, emails=["updated_by_email"], tied_text=["note"])(db, ident)
+    res = db.execute(
+        update(SetupStageState)
+        .where(
+            SetupStageState.updated_by_id == ident.person_id,
+            SetupStageState.updated_by_email != ident.token_email,
+        )
+        .values(updated_by_email=ident.token_email)
+        .execution_options(synchronize_session=False)
+    )
+    return int(n) + int(getattr(res, "rowcount", 0) or 0)
+
+
+def _triage_decision_roles(i: Ident):
+    return {
+        "decider": or_(
+            FindingTriageDecision.decided_by_id == i.person_id,
+            i.email_match(FindingTriageDecision.decided_by_email),
+        ),
+        "assignee": FindingTriageDecision.assigned_user_id == i.person_id,
+        "mentioned": i.contains_email(FindingTriageDecision.justification),
+    }
+
+
+def _scrub_triage_decisions(db: Session, ident: Ident) -> int:
+    from sqlalchemy import update
+
+    where = lambda i: or_(*_triage_decision_roles(i).values())
+    n = replace(FindingTriageDecision, where, emails=["decided_by_email"], tied_text=["justification"])(db, ident)
+    res = db.execute(
+        update(FindingTriageDecision)
+        .where(
+            FindingTriageDecision.decided_by_id == ident.person_id,
+            FindingTriageDecision.decided_by_email != ident.token_email,
+        )
+        .values(decided_by_email=ident.token_email)
+        .execution_options(synchronize_session=False)
+    )
+    return int(n) + int(getattr(res, "rowcount", 0) or 0)
+
+
+def _discovery_snapshot_roles(i: Ident):
+    return {
+        "capturer": or_(
+            FirstDiscoverySnapshot.captured_by_id == i.person_id,
+            i.email_match(FirstDiscoverySnapshot.captured_by_email),
+        ),
+        "mentioned": i.contains_email(FirstDiscoverySnapshot.label),
+    }
+
+
+def _scrub_discovery_snapshots(db: Session, ident: Ident) -> int:
+    from sqlalchemy import update
+
+    where = lambda i: or_(*_discovery_snapshot_roles(i).values())
+    n = replace(FirstDiscoverySnapshot, where, emails=["captured_by_email"], tied_text=["label"])(db, ident)
+    res = db.execute(
+        update(FirstDiscoverySnapshot)
+        .where(
+            FirstDiscoverySnapshot.captured_by_id == ident.person_id,
+            FirstDiscoverySnapshot.captured_by_email != ident.token_email,
+        )
+        .values(captured_by_email=ident.token_email)
+        .execution_options(synchronize_session=False)
+    )
+    return int(n) + int(getattr(res, "rowcount", 0) or 0)
 
 
 def _email_where(i: Ident):
@@ -173,14 +213,6 @@ KINDS: tuple[Kind, ...] = (
          lambda i: _ASSISTANT_GRANTS.c.user_id == i.person_id,
          delete_rows(_ASSISTANT_GRANTS, lambda i: _ASSISTANT_GRANTS.c.user_id == i.person_id),
          "Assistants they connected (tokens kept as hashes, never exported)", "Deleted, so the assistants lose access"),
-    Kind("quick_answer_drafts", "Quick answer drafts", _QUICK_ANSWER_DRAFTS, _draft_where,
-         replace(_QUICK_ANSWER_DRAFTS, _draft_where, emails=["requested_by"], tied_text=["text", "failure"]),
-         "Who asked for a draft, and the draft text of an answer to their report (which can name them)",
-         "Their address and name in the text replaced by their token"),
-    Kind("quick_answer_lookups", "Quick answer lookups", _QUICK_ANSWER_LOOKUPS, _lookup_where,
-         replace(_QUICK_ANSWER_LOOKUPS, json_cols=["arguments"]),
-         "Search terms a model used, if they held their address", "Replaced by their token address",
-         ("id", "draft_id", "tool", "arguments", "at")),
     Kind("audit_log", "Audit log", AuditEvent, _audit_where, _scrub_audit,
          "Their email as the actor of what they did, and their name and email in the summaries and changes of events about them",
          "Name and email replaced by their token; every event, its time, action and record kept",
@@ -196,21 +228,33 @@ KINDS: tuple[Kind, ...] = (
          replace(EmailLog, _email_where, emails=["recipient", "actor"], tied_text=["subject", "error"]),
          "The address an email was sent to, who started it, and any address in its subject or error",
          "Address replaced by their token address; the subject, time and result kept"),
-    Kind("problem_reports", "Problem reports and feature requests", ProblemReport, _report_where,
-         replace(ProblemReport, _report_where, emails=["reporter_email"], tied_text=["title", "body"],
-                 name_when=[("reporter_name", lambda i: or_(ProblemReport.created_by_id == i.person_id,
-                                                            i.email_match(ProblemReport.reporter_email)))]),
-         "Who sent it (a link, a copied name and a copied address) and what they wrote",
-         "Copied name and address replaced by their token; their own addresses and name in the text replaced"),
-    Kind("problem_report_replies", "Replies to problem reports", ProblemReply,
-         lambda i: i.contains_email(ProblemReply.body), replace(ProblemReply, text=["body"]),
-         "Their address, if a reply quotes it", "Their address replaced by their token address"),
     Kind("jobs", "Background jobs", Job, lambda i: i.email_match(Job.actor),
          replace(Job, emails=["actor"]), "Who started the job", "Replaced by their token address"),
     Kind("app_settings_actor", "Who last changed a setting", AppSetting, lambda i: i.email_match(AppSetting.updated_by),
          replace(AppSetting, emails=["updated_by"]), "Their email as the person who last saved a setting",
          "Replaced by their token address; the setting's value is never touched",
          ("key", "updated_at", "updated_by")),
+    Kind("setup_stage_states", "Guided setup stage updates", SetupStageState,
+         lambda i: or_(*_setup_stage_roles(i).values()),
+         _scrub_setup_stages,
+         "Guided setup stage updates they made or are named in (leaves out other people's addresses)",
+         "Address replaced by their token address; the stage status and timestamp stay",
+         ("id", "stage_key", "status", "updated_at", "note"),
+         derived_columns=_setup_stage_roles),
+    Kind("finding_triage_decisions", "Setup finding triage decisions", FindingTriageDecision,
+         lambda i: or_(*_triage_decision_roles(i).values()),
+         _scrub_triage_decisions,
+         "Setup finding disposition decisions they made, were assigned, or are named in (leaves out other people's addresses)",
+         "Address replaced by their token address; the disposition record stays as evidence",
+         ("id", "rule_key", "severity", "disposition", "defer_until", "justification", "decided_at"),
+         derived_columns=_triage_decision_roles),
+    Kind("first_discovery_snapshots", "First-discovery baseline snapshots", FirstDiscoverySnapshot,
+         lambda i: or_(*_discovery_snapshot_roles(i).values()),
+         _scrub_discovery_snapshots,
+         "First-discovery baseline snapshots they captured or are named in (leaves out other people's addresses)",
+         "Address replaced by their token address; the snapshot metrics stay",
+         ("id", "label", "kind", "captured_at"),
+         derived_columns=_discovery_snapshot_roles),
     Kind("invitations", "Invitation links", UserInvitation,
          lambda i: or_(UserInvitation.user_id == i.person_id, i.email_match(UserInvitation.created_by)),
          lambda db, i: (delete_rows(UserInvitation, lambda x: UserInvitation.user_id == x.person_id)(db, i)

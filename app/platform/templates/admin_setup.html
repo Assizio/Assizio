@@ -3,10 +3,10 @@
 {% from "_page_intro.html" import page_intro %}
 {% block title %}Setup mode &middot; {{ branding.product_name }}{% endblock %}
 {% block content %}
-{{ page_head("Setup mode", purpose="Prepare connectors, owners, and baselines calmly before turning on live alerts and weekly pings.") }}
+{{ page_head("Setup mode", purpose="Work calmly through the seven onboarding stages, triage Day-1 findings selectively, and preview live notifications before going live.") }}
 
-{% call page_intro("How setup mode works", "Quiet staged onboarding for your organisation") %}
-  <p>While setup mode is active for <strong>{{ state.company_name }}</strong>, Assizio pauses weekly suggestion pings and {% if entitled("intelligence") %}scheduled outbound alert and notification digests{% else %}scheduled notification digests{% endif %}, keeps Home calm during Day-1 imports, and lets you baseline historical findings before going live.{% if entitled("intelligence") %} Connectors that have not finished their first sync are always excluded from coverage gap reports and alerts.{% endif %}</p>
+{% call page_intro("How guided setup mode works", "Seven skippable stages for calm enterprise rollout") %}
+  <p>While setup mode is active for <strong>{{ state.company_name }}</strong>, Assizio pauses weekly suggestion pings and {% if entitled("intelligence") %}scheduled outbound alert and notification digests{% else %}scheduled notification digests{% endif %}, keeps Home calm during Day-1 imports, and records an onboarding baseline on the <a href="/reports/first-discovery">First-Discovery Report</a>. Every stage below can be completed in any order or skipped when it does not apply to your rollout.</p>
 {% endcall %}
 
 <section class="card setup-status" aria-labelledby="setup-status-title">
@@ -24,8 +24,19 @@
     <span class="badge {{ 'info' if state.enabled else 'ok' }}">{{ 'Setup mode active' if state.enabled else 'Live' }}</span>
   </div>
 
+  <div class="setup-progress" aria-label="Guided setup progress">
+    <div class="setup-progress__meta">
+      <strong>{{ guided.completed_count + guided.skipped_count }} of {{ guided.total_stages }} stages complete</strong>
+      <span class="muted">
+        {{ guided.completed_count }} completed{% if guided.skipped_count %} &middot; {{ guided.skipped_count }} skipped{% endif %} &middot; {{ guided.progress_pct }}%
+      </span>
+    </div>
+    <progress class="setup-progress__bar" value="{{ guided.completed_count + guided.skipped_count }}" max="{{ guided.total_stages }}">{{ guided.progress_pct }}%</progress>
+  </div>
+
   <div class="setup-status__actions">
     {% if state.enabled %}
+    <a class="btn secondary" href="#go-live-preview">Preview notifications ({{ guided.preview.unique_recipient_count }} {{ 'recipient' if guided.preview.unique_recipient_count == 1 else 'recipients' }})</a>
     <form method="post" action="/admin/setup/exit">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <button type="submit" class="btn">Exit setup mode and go live</button>
@@ -36,68 +47,264 @@
       <button type="submit" class="btn secondary">Enter setup mode</button>
     </form>
     {% endif %}
-    <span class="setup-status__audit">Entering, baselining, and exiting are recorded in the <a href="/audit">audit log</a>.</span>
+    <a class="btn ghost" href="/reports/first-discovery">First-Discovery Report</a>
+    <span class="setup-status__audit">All transitions and triage decisions are recorded in the <a href="/audit">audit log</a>.</span>
   </div>
 </section>
 
-<section class="card setup-checklist" aria-labelledby="setup-checklist-title">
+<section class="card setup-checklist" aria-labelledby="setup-stages-title">
   <div class="setup-checklist__head">
     <div>
-      <h2 id="setup-checklist-title">Go-live readiness checklist</h2>
-      <p class="panel-purpose">Review each stage of your rollout before exiting setup mode.</p>
+      <h2 id="setup-stages-title">7-stage guided rollout</h2>
+      <p class="panel-purpose">Stages auto-detect readiness from live register state and can be marked done or skipped at any time.</p>
     </div>
-    <span class="badge {{ 'ok' if checklist.ready_count == checklist.total_count else 'info' }}">
-      {{ checklist.ready_count }} of {{ checklist.total_count }} ready
+    <span class="badge {{ 'ok' if (guided.completed_count + guided.skipped_count) == guided.total_stages else 'info' }}">
+      {{ guided.completed_count + guided.skipped_count }} / {{ guided.total_stages }} handled
     </span>
   </div>
 
-  <ul class="setup-steps">
-    {% for item in checklist.items %}
-    <li class="setup-step">
-      <span class="setup-step__mark {{ 'is-ready' if item.ready else 'is-pending' }}" aria-hidden="true">{{ '✓' if item.ready else '!' }}</span>
+  <ol class="setup-steps">
+    {% for stage in guided.stages %}
+    <li class="setup-step" id="stage-{{ stage.key }}">
+      <span class="setup-step__mark {{ 'is-ready' if stage.status == 'completed' else ('is-skipped' if stage.status == 'skipped' else ('is-progress' if stage.status == 'in_progress' else 'is-pending')) }}" aria-hidden="true">
+        {% if stage.status == 'completed' %}&#10003;{% elif stage.status == 'skipped' %}&ndash;{% else %}{{ stage.number }}{% endif %}
+      </span>
       <div class="setup-step__body">
         <div class="setup-step__title">
-          <strong>{{ item.title }}</strong>
-          <span class="badge {{ 'ok' if item.ready else 'warn' }}">{{ 'Ready' if item.ready else 'Action needed' }}</span>
+          <strong>{{ stage.number }}. {{ stage.title }}</strong>
+          <span class="badge {{ 'ok' if stage.status == 'completed' else ('muted' if stage.status == 'skipped' else ('info' if stage.status == 'in_progress' else 'warn')) }}">
+            {{ 'Completed' if stage.status == 'completed' else ('Skipped' if stage.status == 'skipped' else ('In progress' if stage.status == 'in_progress' else 'Pending')) }}
+          </span>
+          <span class="setup-stage__metric">{{ stage.metric_label }}</span>
         </div>
-        <p class="setup-step__detail">{{ item.detail }}</p>
+        <p class="setup-step__detail">{{ stage.detail }}</p>
+        {% if stage.note %}
+        <p class="setup-stage__note">Note: {{ stage.note }}</p>
+        {% endif %}
       </div>
-      <div class="setup-step__act">
-        {% if item.key == "baseline" and (checklist.open_findings_total > 0 or checklist.actionable_unscheduled_assets > 0) %}
-        <form method="post" action="/admin/setup/baseline">
+      <div class="setup-step__act setup-stage__actions">
+        {% if stage.action_href %}
+        <a class="btn small ghost" href="{{ stage.action_href }}">{{ stage.action_label }}</a>
+        {% endif %}
+        {% if stage.key == 'assign' and checklist.actionable_unscheduled_assets > 0 %}
+        <form method="post" action="/admin/setup/grace">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-          <button type="submit" class="btn small secondary">Baseline all</button>
+          <button type="submit" class="btn small secondary">Apply grace ({{ checklist.actionable_unscheduled_assets }})</button>
         </form>
-        {% elif item.action_href %}
-        <a class="btn small ghost" href="{{ item.action_href }}">{{ item.action_label }}</a>
+        {% endif %}
+        {% if stage.key != 'go_live' %}
+          {% if stage.status != 'completed' %}
+          <form method="post" action="/admin/setup/stage/{{ stage.key }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="status" value="completed">
+            <button type="submit" class="btn small secondary">Mark done</button>
+          </form>
+          {% endif %}
+          {% if stage.status != 'skipped' %}
+          <form method="post" action="/admin/setup/stage/{{ stage.key }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="status" value="skipped">
+            <button type="submit" class="btn small ghost">Skip</button>
+          </form>
+          {% else %}
+          <form method="post" action="/admin/setup/stage/{{ stage.key }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="status" value="pending">
+            <button type="submit" class="btn small ghost">Restore</button>
+          </form>
+          {% endif %}
         {% endif %}
       </div>
     </li>
     {% endfor %}
-  </ul>
+  </ol>
+</section>
+
+<section class="card setup-triage" id="finding-disposition" aria-labelledby="setup-triage-title">
+  <div class="setup-checklist__head">
+    <div>
+      <h2 id="setup-triage-title">Stage 6 &middot; Selective Day-1 finding handling</h2>
+      <p class="panel-purpose">Handle each finding group explicitly instead of dismissing everything at once. Critical and high findings stay highlighted by default; every choice updates your Governance Inbox cases with full audit history.</p>
+    </div>
+    <span class="badge {{ 'ok' if not guided.finding_groups else ('bad' if guided.high_priority_findings else 'warn') }}">
+      {% if not guided.finding_groups %}
+        Inbox clean
+      {% else %}
+        {{ checklist.open_inbox_suggestions }} open{% if guided.high_priority_findings %} ({{ guided.high_priority_findings }} critical/high){% endif %}
+      {% endif %}
+    </span>
+  </div>
+
+  {% if guided.finding_groups %}
+  <div class="triage-matrix">
+    {% for grp in guided.finding_groups %}
+    <article class="triage-group {{ 'triage-group--high' if grp.keep_visible else '' }}">
+      <div class="triage-group__head">
+        <div>
+          <div class="triage-group__title">
+            <strong>{{ grp.title }}</strong>
+            <span class="badge {{ 'bad' if grp.top_severity == 'critical' else ('warn' if grp.top_severity == 'high' else 'info') }}">
+              {{ grp.total_count }} {{ 'finding' if grp.total_count == 1 else 'findings' }}
+            </span>
+            {% if grp.keep_visible %}
+            <span class="badge bad">Keep visible &mdash; review carefully</span>
+            {% endif %}
+          </div>
+          <p class="triage-group__counts">
+            {% if grp.critical_count %}<span>Critical: <strong>{{ grp.critical_count }}</strong></span>{% endif %}
+            {% if grp.high_count %}<span>High: <strong>{{ grp.high_count }}</strong></span>{% endif %}
+            {% if grp.medium_count %}<span>Medium: <strong>{{ grp.medium_count }}</strong></span>{% endif %}
+            {% if grp.low_count %}<span>Low: <strong>{{ grp.low_count }}</strong></span>{% endif %}
+            {% if grp.info_count %}<span>Info: <strong>{{ grp.info_count }}</strong></span>{% endif %}
+          </p>
+        </div>
+        <a class="btn small ghost" href="{{ grp.drill_href }}">Open in Governance inbox</a>
+      </div>
+
+      <details class="triage-group__panel">
+        <summary class="triage-group__summary">Choose disposition for {{ grp.title }}</summary>
+        <form method="post" action="/admin/setup/triage" class="triage-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="rule_key" value="{{ grp.rule_key }}">
+
+          <div class="triage-form__grid">
+            <label class="triage-field">
+              <span>Disposition</span>
+              <select name="disposition" required>
+                <option value="investigate_now">Investigate now (keep open &amp; mark investigating)</option>
+                <option value="assign_team">Assign to team (route to an authorised team member)</option>
+                <option value="defer_until">Defer until date (snooze in Governance inbox)</option>
+                <option value="accept_risk">Accept risk with recorded justification (dismiss)</option>
+              </select>
+            </label>
+
+            <label class="triage-field">
+              <span>Severity scope</span>
+              <select name="severity">
+                <option value="all">All severities in group ({{ grp.total_count }})</option>
+                {% if grp.critical_count %}<option value="critical">Critical only ({{ grp.critical_count }})</option>{% endif %}
+                {% if grp.high_count %}<option value="high">High only ({{ grp.high_count }})</option>{% endif %}
+                {% if grp.medium_count %}<option value="medium">Medium only ({{ grp.medium_count }})</option>{% endif %}
+                {% if grp.low_count %}<option value="low">Low only ({{ grp.low_count }})</option>{% endif %}
+                {% if grp.info_count %}<option value="info">Info only ({{ grp.info_count }})</option>{% endif %}
+              </select>
+            </label>
+
+            <label class="triage-field">
+              <span>Team (for Assign to team)</span>
+              <select name="team_id">
+                <option value="">Select a team&hellip;</option>
+                {% for team in teams %}
+                <option value="{{ team.id }}">{{ team.name }}</option>
+                {% endfor %}
+              </select>
+            </label>
+
+            <label class="triage-field">
+              <span>Defer until (for Defer until date)</span>
+              <input type="date" name="defer_until" min="{{ today_iso }}">
+            </label>
+          </div>
+
+          <label class="triage-field triage-field--full">
+            <span>Justification / triage note <span class="muted">(required, at least 10 characters when accepting risk)</span></span>
+            <input type="text" name="justification" maxlength="500" placeholder="Record why this group is being assigned, deferred, or accepted.">
+          </label>
+
+          <div class="triage-form__actions">
+            <button type="submit" class="btn small">Apply disposition</button>
+          </div>
+        </form>
+      </details>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="setup-checklist__note">No open deterministic findings are waiting in the Governance Inbox.</p>
+  {% endif %}
+
+  {% if guided.recent_decisions %}
+  <div class="triage-history">
+    <h3>Recent triage decisions</h3>
+    <ul class="triage-history__list">
+      {% for dec in guided.recent_decisions %}
+      <li>
+        <strong>{{ dec.rule_key | replace('_', ' ') | capitalize }}</strong>
+        <span class="badge info">{{ dec.disposition | replace('_', ' ') }}</span>
+        <span>{{ dec.affected_count }} {{ 'finding' if dec.affected_count == 1 else 'findings' }}</span>
+        {% if dec.defer_until %}<span class="muted">until {{ dec.defer_until | date }}</span>{% endif %}
+        {% if dec.justification %}<span class="muted">&mdash; {{ dec.justification }}</span>{% endif %}
+        <span class="muted">({{ dec.decided_at | datetime }})</span>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
 
   {% if checklist.open_findings_total > 0 or checklist.actionable_unscheduled_assets > 0 %}
-  <div class="setup-checklist__foot">
-    <p class="setup-checklist__note">
-      Baselining dismisses open Day-1 findings with the reason <em>Baselined during implementation setup</em>{% if checklist.actionable_unscheduled_assets %} and applies the initial confirmation grace window to owned assets with a blank review date{% endif %}.
-    </p>
-    <form method="post" action="/admin/setup/baseline">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <button type="submit" class="btn secondary">
-        {% if checklist.open_findings_total > 0 and checklist.actionable_unscheduled_assets > 0 %}
-        Baseline {{ checklist.open_findings_total }} Day-1 {{ 'finding' if checklist.open_findings_total == 1 else 'findings' }} and {{ checklist.actionable_unscheduled_assets }} unscheduled {{ 'asset' if checklist.actionable_unscheduled_assets == 1 else 'assets' }}
-        {% elif checklist.open_findings_total > 0 %}
-        Baseline {{ checklist.open_findings_total }} Day-1 {{ 'finding' if checklist.open_findings_total == 1 else 'findings' }}
-        {% else %}
-        Apply initial grace to {{ checklist.actionable_unscheduled_assets }} unscheduled {{ 'asset' if checklist.actionable_unscheduled_assets == 1 else 'assets' }}
-        {% endif %}
-      </button>
-    </form>
-  </div>
+  <details class="setup-legacy-baseline">
+    <summary>Advanced: baseline all open Day-1 findings at once</summary>
+    <div class="setup-checklist__foot">
+      <p class="setup-checklist__note">
+        Use per-group triage above whenever critical or high findings are present. Bulk baselining dismisses all open Day-1 findings with the reason <em>Baselined during implementation setup</em>{% if checklist.actionable_unscheduled_assets %} and applies initial confirmation grace to unscheduled owned assets{% endif %}.
+      </p>
+      <form method="post" action="/admin/setup/baseline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="btn secondary">
+          {% if checklist.open_findings_total > 0 and checklist.actionable_unscheduled_assets > 0 %}
+          Baseline {{ checklist.open_findings_total }} Day-1 {{ 'finding' if checklist.open_findings_total == 1 else 'findings' }} and {{ checklist.actionable_unscheduled_assets }} unscheduled {{ 'asset' if checklist.actionable_unscheduled_assets == 1 else 'assets' }}
+          {% elif checklist.open_findings_total > 0 %}
+          Baseline {{ checklist.open_findings_total }} Day-1 {{ 'finding' if checklist.open_findings_total == 1 else 'findings' }}
+          {% else %}
+          Apply initial grace to {{ checklist.actionable_unscheduled_assets }} unscheduled {{ 'asset' if checklist.actionable_unscheduled_assets == 1 else 'assets' }}
+          {% endif %}
+        </button>
+      </form>
+    </div>
+  </details>
   {% elif state.baselined_at %}
   <div class="setup-checklist__foot">
     <p class="setup-checklist__note">Last baselined on {{ state.baselined_at | datetime }}.</p>
   </div>
   {% endif %}
+</section>
+
+<section class="card golive-preview" id="go-live-preview" aria-labelledby="golive-preview-title">
+  <div class="setup-checklist__head">
+    <div>
+      <h2 id="golive-preview-title">Stage 7 &middot; Go-live notification preview</h2>
+      <p class="panel-purpose">Dry-run summary of exact channels and recipients that will activate when Setup Mode ends.</p>
+    </div>
+    <span class="badge {{ 'warn' if guided.preview.total_items > 0 else 'ok' }}">
+      {{ guided.preview.unique_recipient_count }} {{ 'recipient' if guided.preview.unique_recipient_count == 1 else 'recipients' }} affected
+    </span>
+  </div>
+
+  <ul class="golive-channels">
+    {% for ch in guided.preview.channels %}
+    <li class="golive-channel">
+      <div class="golive-channel__head">
+        <div>
+          <strong>{{ ch.title }}</strong>
+          <span class="badge {{ 'warn' if ch.would_fire else 'ok' }}">{{ 'Would send' if ch.would_fire else 'Quiet' }}</span>
+        </div>
+        {% if ch.manage_href %}
+        <a class="btn small ghost" href="{{ ch.manage_href }}">Configure</a>
+        {% endif %}
+      </div>
+      <p class="setup-step__detail">{{ ch.detail }}</p>
+      {% if ch.recipients %}
+      <ul class="golive-recips" aria-label="Recipients for {{ ch.title }}">
+        {% for r in ch.recipients %}
+        <li class="golive-recip">{{ r.display_name }} <span class="muted">({{ r.email }})</span></li>
+        {% endfor %}
+        {% if ch.recipient_count > ch.recipients | length %}
+        <li class="golive-recip muted">+{{ ch.recipient_count - (ch.recipients | length) }} more</li>
+        {% endif %}
+      </ul>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
 </section>
 {% endblock %}

@@ -27,9 +27,9 @@ The story the data tells (across every pillar: Inventory, Graph, Governance, Int
 - **Security & coverage**: WMS-DB-01 has critical vulnerabilities and runs end-of-support SQL Server 2016; five
   warehouse scanners and two meeting-room PCs are seen by no tool; two Defender-only laptops miss Intune; one Intune
   laptop has a broken Defender sensor; coverage alerts and open coverage gaps are populated.
-- **Lifecycle operations**: stockrooms with minimum-level shortages, overdue and due-soon loaner check-outs, overdue
+- **Lifecycle operations**: overdue and due-soon loaner check-outs, overdue
   and in-SLA repairs (RMA), in-transit asset moves, closed & open WEEE disposal batches with destruction certificates
-  (plus a disposal-without-evidence finding), and both finished and in-progress stock-takes.
+  (plus a disposal-without-evidence finding), and a historical stock-take snapshot.
 """
 from __future__ import annotations
 
@@ -224,10 +224,10 @@ LOCATIONS = [
     {"name": "Bristol Distribution Centre", "kind": "Warehouse", "address": "Unit 7, Avonmouth Park, Bristol BS11 9XX"},
     {"name": "Slough Data Centre", "kind": "Data centre", "address": "Colocation suite C3, Slough SL1 4XX"},
     {"name": "Remote / home", "kind": "Home", "address": ""},
-    {"name": "London HQ — IT Store", "kind": "Stockroom",
-     "address": "4th Floor Store Room, 12 Quayside Walk, London E14 9XX", "is_stockroom": True},
-    {"name": "Bristol Distribution Centre — IT Cage", "kind": "Stockroom",
-     "address": "Unit 7 Cage B, Avonmouth Park, Bristol BS11 9XX", "is_stockroom": True},
+    {"name": "London HQ — IT Store", "kind": "Secure storage",
+     "address": "4th Floor Store Room, 12 Quayside Walk, London E14 9XX"},
+    {"name": "Bristol Distribution Centre — IT Cage", "kind": "Secure storage",
+     "address": "Unit 7 Cage B, Avonmouth Park, Bristol BS11 9XX"},
     {"name": "Azure UK South", "kind": "Cloud region", "address": "London, United Kingdom"},
 ]
 SUPPLIERS = [  # name, website, country, criticality, personal data, DPA, certifications, review outcome
@@ -1156,22 +1156,11 @@ def _lifecycle(today: date, people: list[Person]) -> dict:
                  assets=("disp:1", "disp:2", "disp:3"),
                  evidence=()),
         ],
-        "stock_levels": [
-            # 4 in stock vs min 5 -> 1 short (triggers stock_below_minimum!)
-            ("London HQ — IT Store", "hardware", "Latitude 7450", 5),
-            # 2 in stock vs min 2 -> healthy
-            ("London HQ — IT Store", "hardware", "MacBook Pro 14 M4", 2),
-            # 2 in stock vs min 3 -> 1 short (triggers stock_below_minimum!)
-            ("Bristol Distribution Centre — IT Cage", "hardware", "TC52ax", 3),
-        ],
         "stock_takes": [
             dict(location="Bristol Distribution Centre", status="finished", started_days=-21, finished_days=-20,
                  started_by=t["Warehouse Manager"],
                  # Leave 2 Bristol assets unscanned (missing) and include 1 London asset scanned here (wrong_place)
                  skip_keys=("scanner:4", "printer:4"), wrong_place_keys=("pc:6",)),
-            dict(location="London HQ — IT Store", status="open", started_days=-2, finished_days=None,
-                 started_by=t["Systems Administrator"],
-                 scan_keys=("spare:lt:1", "spare:lt:2", "spare:mac:1")),
         ],
     }
 
@@ -1217,13 +1206,6 @@ def _governance(people: list[Person]) -> dict:
             ("Bristol Distribution Centre kit", "department=Warehouse"),
             ("Cloud & SaaS estate", "category=cloud_service"),
         ],
-        "coverage_alerts": [
-            dict(name="Intune endpoints missing Defender", enabled=True, pairs=["intune:defender"],
-                 grace_days=7, asset_filter="", people=[t["Head of IT"], t["Information Security Analyst"]],
-                 teams=["IT"]),
-            dict(name="Defender endpoints missing Intune", enabled=True, pairs=["defender:intune"],
-                 grace_days=7, asset_filter="", people=[t["Systems Administrator"]], teams=["IT"]),
-        ],
         "email_alerts": [
             dict(name="Weekly IT renewals and expiries", enabled=True,
                  kinds={"warranty": 60, "support": 90, "renewal": 60, "end_of_life": 90},
@@ -1237,13 +1219,13 @@ def _governance(people: list[Person]) -> dict:
         "custom_roles": [
             dict(name="External ISO Auditor", permissions={
                 "areas": {"assets": "view", "people": "view", "contracts": "view", "suppliers": "view",
-                          "requests": "view", "licences": "view", "sites": "view", "apps": "view"},
+                          "licences": "view", "sites": "view", "apps": "view"},
                 "actions": ["see_reports"],
             }),
             dict(name="Warehouse Operations Lead", permissions={
                 "areas": {"assets": "edit", "people": "view", "contracts": "view", "suppliers": "view",
-                          "requests": "none", "licences": "none", "sites": "none", "apps": "none"},
-                "actions": ["run_stock_takes", "see_reports"],
+                          "licences": "none", "sites": "none", "apps": "none"},
+                "actions": ["see_reports"],
             }),
         ],
         "service_accounts": [

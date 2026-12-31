@@ -5,9 +5,9 @@ Core's tests. Those that need ee/ are in ee/tests/test_software_query.py.
 
 from dataclasses import replace
 
-from app.models import AssetTag, SoftwareRequest, Tag
+from app.models import AssetTag, Tag
 from app.register.services import software_query as query
-from tests.test_supplier_policy import mapped, save  # noqa: F401
+from tests.test_supplier_policy import mapped
 
 
 def test_only_tagged_services_have_visible_installations(db):
@@ -25,23 +25,3 @@ def test_only_tagged_services_have_visible_installations(db):
     for denied in (replace(authorised, review=True), replace(authorised, reconcile=True),
                    replace(authorised, tags=frozenset()), replace(authorised, unrestricted=True)):
         assert not query.products(db, denied)
-
-
-def test_verified_requests_and_ambiguity(db, make_asset):
-    _, scope, supplier = mapped(db, names=("Writer",))
-    manual = make_asset(category="software", name="Writer", supplier_id=supplier.id)
-    def request(outcome, supplier_id):
-        db.add(SoftwareRequest(asset_id=manual.id, application_name="Writer", supplier_id=supplier_id,
-                               purpose="internal", deployment="installed", decision=outcome))
-        db.commit()
-
-    request("approved", None)
-    assert query.products(db, scope)[0].outcome == "review"
-    request("denied", supplier.id)
-    assert query.products(db, scope)[0].outcome == "denied"
-    save(db, scope, "standing", "approved")
-    db.commit()
-    assert query.products(db, scope)[0].outcome == "denied"
-    request("approved", supplier.id)
-    assert query.products(db, scope)[0].outcome == "review"
-    assert manual.name == "Writer"

@@ -6,24 +6,24 @@ from sqlalchemy import or_, select
 from starlette.datastructures import QueryParams
 
 from app.ids import parse_id
-from app.models import ListView, SignInAccount, Team, TeamMember, User
+from app.models import ListView, SignInAccount, Team, TeamMember, User, utcnow
 from app.platform.services import access, permissions
 from app.register.services import areas, asset_filters, filter_values, list_filters, saved_filters
 from app.register.services.search_scope import scope_for
 
 STAFF = {"notifications", "my_assets", "search"}
 ASSETS = {"assets", *("assets_" + area for area in areas.AREAS)}
-KINDS = {"renewals": "contract", "contracts": "contract", "requests": "request", "teams": "team", "people": "person",
+KINDS = {"renewals": "contract", "contracts": "contract", "teams": "team", "people": "person",
          "locations": "location", "suppliers": "supplier", "licences": "licence", "licence_assignments": "licence"}
 PRIVATE = {"missing_vcenter", "missing_azure", "missing_configmgr",
            "account_assistants", "audit", "access_reviews", "my_assets", "notifications"}
 OTHER = {"trends", "audit_pack", "supplier_devices", "service_gaps", "explorer_start",
          "home", "suggestions", "software", "software_devices", "software_report", "software_usage",
          "discovery", "coverage", "coverage_gaps", "report_results", "explorer", "leavers", "business_apps",
-         "services", "confirmations", "checkouts", "repairs", "moves", "stock", "stock_takes", "stock_results",
+         "services", "confirmations", "checkouts", "repairs", "moves",
          "disposals", "mailboxes", "directory", "sharepoint", "team_members"}
 ADMIN = {"admin_email_log", "admin_integration_runs", "admin_observed_connections", "admin_users", "admin_service_accounts", "admin_tokens", "admin_integrations", "admin_assistants",
-         "admin_end_users", "admin_problem_reports"}
+         "admin_end_users"}
 
 
 def _allowed(db, user, key):
@@ -134,26 +134,75 @@ def _teams(db, user, key):
             .order_by(Team.name_key, Team.id).limit(100).all())
 
 
+def list_own(db, user, key) -> list[ListView]:
+    """Named personal views owned by ``user`` on ``key``, ordered by name."""
+    if not _allowed(db, user, key):
+        return []
+    return (_mine(db, user, key).filter(ListView.name_key != "")
+            .order_by(ListView.name_key, ListView.id).limit(saved_filters.MAX_PER_PERSON).all())
+
+
+def has_column_preference(db, user, key) -> bool:
+    if not _allowed(db, user, key):
+        return False
+    return _mine(db, user, key).filter(ListView.name_key == "").first() is not None
+
+
+def get_own(db, user, key, raw_id) -> ListView | None:
+    """The person's own named view on ``key`` with ``raw_id``, or None."""
+    if not _allowed(db, user, key):
+        return None
+    ident = parse_id(raw_id)
+    if ident is None:
+        return None
+    return _mine(db, user, key).filter(ListView.id == ident, ListView.name_key != "").one_or_none()
+
+
 def options(db, user, key, action):
     if not _allowed(db, user, key):
         return {}
-    teams = [{"value": str(i), "label": label} for i, label in _teams(db, user, key)]
+    team_rows = _teams(db, user, key)
+    team_names = dict(team_rows)
+    teams = [{"value": str(i), "label": label} for i, label in team_rows]
     area = {"area": key[7:]} if key in ASSETS and key != "assets" else {}
-    views = [{"label": row.name, "id": row.id, "shared": row.user_id != user.id,
-              "href": action + "?" + urlencode(dict(area, saved_view=row.id))}
-             for row in _visible(db, user, key).order_by(ListView.name_key, ListView.id).limit(100)]
+    rows = _visible(db, user, key).order_by(ListView.name_key, ListView.id).limit(100).all()
+    views = []
+    own_views = []
+    for row in rows:
+        own = row.user_id == user.id
+        item = {
+            "label": row.name,
+            "id": row.id,
+            "shared": not own,
+            "own": own,
+            "is_default": bool(row.is_default) if own else False,
+            "team_id": str(row.team_id) if own and row.team_id is not None else "",
+            "team_name": team_names.get(row.team_id, "") if own and row.team_id is not None else "",
+            "href": action + "?" + urlencode(dict(area, saved_view=row.id)),
+        }
+        views.append(item)
+        if own:
+            own_views.append(item)
     # A default view or column preference changes the bare list, so All must say all=1 to bypass it.
     defaulted = db.info.get(_DEFAULTED, {}).pop((user.id, key), None)
     if defaulted is None:
         defaulted = _mine(db, user, key).filter(or_(ListView.is_default, ListView.name_key == "")).first() is not None
-    return dict(views=views, teams=teams, can_share=bool(teams), defaulted=defaulted,
-                save_url="/list-views?" + urlencode({"action": action}))
+    col_pref = has_column_preference(db, user, key)
+    return dict(
+        views=views,
+        own_views=own_views,
+        own_view_count=len(own_views),
+        max_views=saved_filters.MAX_PER_PERSON,
+        has_column_pref=col_pref,
+        teams=teams,
+        can_share=bool(teams),
+        defaulted=defaulted,
+        save_url="/list-views?" + urlencode({"action": action}),
+        manage_url="/list-views/manage?" + urlencode({"key": key, "action": action}),
+    )
 
 
-def save(db, user, key, form):
-    if not _allowed(db, user, key):
-        raise HTTPException(403, "This list is unavailable. Go to Home and choose another list.")
-    raw = form.get("query", "")
+def _validate_query(db, user, key, raw, *, preference: bool = False):
     if len(raw) > 24000 or len(raw.split("&")) > 250:
         raise ValueError("Shorten the view before saving.")
     params = QueryParams(raw)
@@ -162,12 +211,6 @@ def save(db, user, key, form):
     }:
         raise ValueError("Remove one-off actions before saving a view.")
     params = QueryParams([(k, v) for k, v in params.multi_items() if k not in ("page", "all")])
-    preference = form.get("preference") == "1"
-    default = not preference and form.get("default") == "1"
-    name = "" if preference else saved_filters.clean_name(form.get("name"))
-    team = parse_id(form.get("team_id"))
-    if form.get("team_id") and (preference or team not in dict(_teams(db, user, key))):
-        raise HTTPException(403, "Choose a team you can share with.")
     if key in ASSETS:
         if (asset_filters.unknown_params(params, ("columns", "sort", "dir", "area", "comparison_at"))
                 or key != ("assets_" + params["area"] if params.get("area") else "assets")):
@@ -180,18 +223,118 @@ def save(db, user, key, form):
         raise ValueError("Choose columns first.")
     if not params:
         raise ValueError("Choose a filter or columns first.")
+    return params
+
+
+def save(db, user, key, form):
+    if not _allowed(db, user, key):
+        raise HTTPException(403, "This list is unavailable. Go to Home and choose another list.")
+    preference = form.get("preference") == "1"
+    params = _validate_query(db, user, key, form.get("query", ""), preference=preference)
+    default = not preference and form.get("default") == "1"
+    name = "" if preference else saved_filters.clean_name(form.get("name"))
+    team = parse_id(form.get("team_id"))
+    if form.get("team_id") and (preference or team not in dict(_teams(db, user, key))):
+        raise HTTPException(403, "Choose a team you can share with.")
     # Serialise replacements and the per-person cap, including the first save.
     db.query(User.id).filter(User.id == user.id).with_for_update().one()
     mine = _mine(db, user, key)
     row = mine.filter_by(name_key=name.lower()).one_or_none()
     if default:
         mine.filter_by(is_default=True).update({"is_default": False})
+    now = utcnow()
     if row is None:
         if not preference and mine.filter(ListView.name_key != "").count() >= saved_filters.MAX_PER_PERSON:
             raise ValueError("Replace an existing view or remove one first.")
-        row = ListView(company_id=user.company_id, user_id=user.id, list_key=key, name_key=name.lower())
+        row = ListView(
+            company_id=user.company_id, user_id=user.id, list_key=key, name_key=name.lower(),
+            created_at=now, updated_at=now,
+        )
         db.add(row)
-    row.name, row.team_id, row.is_default = name, team, default
+    row.name, row.team_id, row.is_default, row.updated_at = name, team, default, now
     row.query = urlencode({"columns": params["columns"]}) if preference else str(params)
     db.flush()
     return params
+
+
+def update_view(db, user, key, raw_id, form) -> ListView:
+    """Rename, toggle default, change team sharing, or update the saved query of ``user``'s own view."""
+    if not _allowed(db, user, key):
+        raise HTTPException(403, "This list is unavailable. Go to Home and choose another list.")
+    db.query(User.id).filter(User.id == user.id).with_for_update().one()
+    row = get_own(db, user, key, raw_id)
+    if row is None:
+        raise HTTPException(404, "View not found.")
+    name = saved_filters.clean_name(form.get("name")) if "name" in form else row.name
+    name_key = name.lower()
+    mine = _mine(db, user, key)
+    if name_key != row.name_key:
+        clash = mine.filter(ListView.name_key == name_key, ListView.id != row.id).first()
+        if clash is not None:
+            raise ValueError("Another view on this list already has that name.")
+    team = row.team_id
+    if "team_id" in form:
+        raw_team = (form.get("team_id") or "").strip()
+        if not raw_team:
+            team = None
+        else:
+            parsed = parse_id(raw_team)
+            if parsed not in dict(_teams(db, user, key)):
+                raise HTTPException(403, "Choose a team you can share with.")
+            team = parsed
+    default = row.is_default
+    if "default" in form or "default_present" in form:
+        default = form.get("default") == "1"
+    if form.get("update_query") == "1" and "query" in form:
+        params = _validate_query(db, user, key, form.get("query", ""), preference=False)
+        row.query = str(params)
+    if default and not row.is_default:
+        mine.filter(ListView.is_default.is_(True), ListView.id != row.id).update({"is_default": False})
+    row.name = name
+    row.name_key = name_key
+    row.team_id = team
+    row.is_default = default
+    row.updated_at = utcnow()
+    db.flush()
+    return row
+
+
+def set_default(db, user, key, raw_id, is_default: bool) -> ListView:
+    """Set or unset ``user``'s own view as default for ``key``."""
+    if not _allowed(db, user, key):
+        raise HTTPException(403, "This list is unavailable. Go to Home and choose another list.")
+    db.query(User.id).filter(User.id == user.id).with_for_update().one()
+    row = get_own(db, user, key, raw_id)
+    if row is None:
+        raise HTTPException(404, "View not found.")
+    if is_default:
+        _mine(db, user, key).filter(ListView.is_default.is_(True), ListView.id != row.id).update({"is_default": False})
+    row.is_default = bool(is_default)
+    row.updated_at = utcnow()
+    db.flush()
+    return row
+
+
+def delete(db, user, key, raw_id) -> ListView | None:
+    """Delete ``user``'s own named view on ``key``; returns it or None."""
+    if not _allowed(db, user, key):
+        raise HTTPException(403, "This list is unavailable. Go to Home and choose another list.")
+    db.query(User.id).filter(User.id == user.id).with_for_update().one()
+    row = get_own(db, user, key, raw_id)
+    if row is None:
+        return None
+    db.delete(row)
+    db.flush()
+    return row
+
+
+def clear_column_preference(db, user, key) -> bool:
+    """Delete ``user``'s saved personal column-order preference (``name_key == ''``) for ``key``."""
+    if not _allowed(db, user, key):
+        raise HTTPException(403, "This list is unavailable. Go to Home and choose another list.")
+    row = _mine(db, user, key).filter(ListView.name_key == "").one_or_none()
+    if row is None:
+        return False
+    db.delete(row)
+    db.flush()
+    return True

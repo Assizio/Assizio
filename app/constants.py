@@ -34,14 +34,33 @@ CATEGORIES: dict[str, tuple[str, str, list[str]]] = {
     "mailbox": ("Mailbox", "MBX", ["User", "Shared", "Room", "Equipment", "Other"]),
 }
 
-# Fields a connector refreshes on every sync (see app/connectors/reconcile.py). A person's edit to one of
+# Fields a connector refreshes on every sync by default (see app/connectors/reconcile.py). A person's edit to one of
 # them is recorded as owned by MANUAL_SOURCE in attributes["field_sources"], which outranks
 # every connector, so the next sync does not undo it. Clearing the field hands it back.
 CONNECTOR_REFRESH_FIELDS = ("os_name", "os_version", "ip_addresses")
+# Wave 14 (#638): every connector-managed field eligible for per-field source priority and render-time
+# diffing (RENDERED_PREFIX), so unrelated form edits never silently pin fields as manual. Never includes owner_id.
+CONNECTOR_MANAGED_FIELDS: tuple[str, ...] = (
+    "os_name",
+    "os_version",
+    "ip_addresses",
+    "serial_number",
+    "hostname",
+    "manufacturer",
+    "model",
+    "assigned_user_id",
+)
 MANUAL_SOURCE = "manual"
 # Fields a maker's warranty lookup writes (2.46.0, app/register/services/warranty.py). A person's change marks them
 # MANUAL_SOURCE the same way, and the lookup leaves a manual date alone unless the admin chose otherwise.
 MAKER_REFRESH_FIELDS = ("warranty_start", "warranty_end")
+RELEASABLE_MANUAL_FIELDS: tuple[str, ...] = (
+    *CONNECTOR_MANAGED_FIELDS,
+    *MAKER_REFRESH_FIELDS,
+    "owner_id",
+    "name",
+    "subtype",
+)
 # #495: the asset edit form carries the value each of those fields had when the form was drawn in a hidden field named
 # RENDERED_PREFIX + the field, so a form left open while a sync or lookup refreshed a field does not write the old value
 # back and pin it as a person's edit (services/assets.untouched_refresh_fields).
@@ -64,8 +83,16 @@ LIFECYCLE_STAGES: dict[str, str] = {
     "lost_stolen": "Lost / stolen",
 }
 # #537: the key that linked a connector record to its asset (SourceRecord.matched_on), as the Discovery tab words it.
-MATCHED_ON_LABELS = {"external_id": "External ID", "entra_id": "Entra ID", "serial": "Serial number",
-                     "mac": "MAC address", "hostname": "Host name"}
+MATCHED_ON_LABELS = {
+    "external_id": "External ID",
+    "entra_id": "Entra ID",
+    "bios_uuid": "BIOS UUID",
+    "cloud_instance_id": "Cloud instance ID",
+    "edr_agent_id": "EDR agent ID",
+    "serial": "Serial number",
+    "mac": "MAC address",
+    "hostname": "Host name",
+}
 
 # 3.13.0 (#201 End-to-end lifecycle workflows, migration 0068): the stages a person may move an asset to from each stage
 # (app/register/services/lifecycle.py). A connector sync is not held to this map: it reports what it sees. "Lost /

@@ -133,12 +133,11 @@ def record_types_text() -> str:
 ROLE_ACTION_MEANINGS: dict[str, str] = {
     "run_connectors": "Use Sync now on connections and the Import now buttons, and open the Connector syncs page. "
                       "Connector settings stay with Admins.",
-    "manage_alerts": "Make and change email alert lists and coverage gap alerts.",
+    "manage_alerts": "Make and change email alert lists.",
     "manage_tags": "Make and change tags and the rules that add them.",
     "see_reports": "Open the reports under Governance and Intelligence, apart from the register export.",
     "send_records": "Send records to the service desk from the lists and from Suggestions, and record the ticket "
                     "number that comes back.",
-    "run_stock_takes": "Start and run stock-takes. The Stock-takes module must be on.",
 }
 
 
@@ -148,14 +147,13 @@ def role_action_rows() -> list[dict]:
 
 
 # ---------------------------------------------------------------------------------------------------- schedule
-# Each scheduled job in app/platform/services/job_schedule.py has a line here, in one of three groups, or is left out
-# because only our support team sees what it does (SUPPORT_SIDE).
+# Each scheduled job in app/platform/services/job_schedule.py has a line here, in one of three groups.
 GROUP_OWN = "own"
 GROUP_SOURCES = "sources"
 GROUP_FEATURES = "features"
 SCHEDULE_TEXT: dict[str, tuple[str, str]] = {
     # Checks and reminders: they work on what the register already holds.
-    "coverage-alerts": (GROUP_OWN, "Coverage gap alerts go to the people each alert names."),
+    "coverage-alerts": (GROUP_OWN, "Coverage policy notifications go to the people, teams, and addresses each policy names."),
     "owner-confirmations": (GROUP_OWN, "Recent connector sightings count as owner confirmations, for the organisations "
                                        "that chose that."),
     "loan-reminders": (GROUP_OWN, "People with a device due back are reminded, and people with an overdue device are "
@@ -163,6 +161,7 @@ SCHEDULE_TEXT: dict[str, tuple[str, str]] = {
     "notifications-housekeeping": (GROUP_OWN, "Notifications older than 90 days are deleted."),
     "daily-facts": (GROUP_OWN, "The day's figures are recorded for the trend graphs."),
     "email-alerts": (GROUP_OWN, "The email alert lists that are due go."),
+    "suggestions-evaluate": (GROUP_OWN, "Unified governance findings are refreshed across the register."),
     "suggestions-weekly": (GROUP_OWN, "Each person with suggestions is told to look at them."),
     "notifications-digest": (GROUP_OWN, "Each person's daily digest of notifications goes."),
     "audit-seal": (GROUP_OWN, "New audit log entries are sealed into the tamper-evident chain."),
@@ -172,7 +171,6 @@ SCHEDULE_TEXT: dict[str, tuple[str, str]] = {
     "sync": (GROUP_SOURCES, "Every switched-on connection syncs."),
     "directory-import": (GROUP_SOURCES, "The Microsoft 365 directory is read."),
     "sharepoint-import": (GROUP_SOURCES, "The SharePoint sites are read."),
-    "warranty-lookup": (GROUP_SOURCES, "The warranty dates of Lenovo devices are looked up."),
     "mailboxes-import": (GROUP_SOURCES, "The Exchange Online mailboxes are read."),
     # Work that needs a feature switched on.
     "observed-connections": (GROUP_FEATURES, "Server connections are read from Defender, for each Defender "
@@ -180,12 +178,10 @@ SCHEDULE_TEXT: dict[str, tuple[str, str]] = {
                                             "not seen for a while lose confidence."),
     "ai-enrichment": (GROUP_FEATURES, "AI enrichment proposes missing details for incomplete records, when an admin "
                                       "has switched it on and given consent."),
-    "quick-answers": (GROUP_FEATURES, "Draft replies to problem reports are made, when quick answers are on."),
+    "ai-housekeeping": (GROUP_FEATURES, "Expired AI assistant codes, previews, old call records and stale rate limits are cleaned up."),
     "collector-check": (GROUP_FEATURES, "Collectors are checked, and admins are told about a collector that has gone "
                                         "quiet. It only matters once you have an on-site collector."),
 }
-# Jobs that only our support team sees the effect of: problem reports on their way to us, and usage information.
-SUPPORT_SIDE: frozenset[str] = frozenset({"problem-reports-send", "telemetry-housekeeping", "telemetry-warnings"})
 
 _DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
@@ -214,7 +210,7 @@ def schedule_groups() -> dict[str, list[dict]]:
     state = entitlements.active()
     out: dict[str, list[dict]] = {GROUP_OWN: [], GROUP_SOURCES: [], GROUP_FEATURES: []}
     for schedule in sorted(job_schedule.all_schedules(), key=_order):
-        if schedule.name in SUPPORT_SIDE or schedule.name not in SCHEDULE_TEXT:
+        if schedule.name not in SCHEDULE_TEXT:
             continue
         if state is not None and not entitlements.command_allowed(state, schedule.argv, write=False):
             continue

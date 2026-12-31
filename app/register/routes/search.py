@@ -42,11 +42,7 @@ def _set_timeout(db: Session) -> None:
 
 
 def _active_kinds(db: Session, scope) -> tuple[str, ...]:
-    from app.platform.services import modules
-
-    if modules.enabled(db, "software_requests"):
-        return tuple(k for k in search.KINDS if scope.allows(k))
-    return tuple(k for k in search.KINDS if k != "request" and scope.allows(k))
+    return tuple(k for k in search.KINDS if scope.allows(k))
 
 
 def _software_results(db, user, scope, results, limit, offset=0):

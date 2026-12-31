@@ -24,9 +24,7 @@ ROUTER_MODULES = [
     "mfa",  # authenticator app: the code step, set-up, recovery codes, admin removal (2.18.0)
     "password_reset",  # self-service password reset: request form and the emailed link (2.19.0)
     "whats_new",  # /whats-new and /roadmap, from data files that ship with the release (2.35.0)
-    "problem_reports",  # report a problem, feature requests, My reports, admin read-only list (2.36.0)
     "hosted_service",
-    "support",  # support access: its own sign-in, reports, replies and statuses (2.36.0)
     "modules",  # admin /admin/modules: the optional modules and modes (3.10.0, #520)
     "setup_mode",  # admin /admin/setup: Setup / Implementation Mode readiness & baseline (#697)
     "editions",  # /editions: calm Core showcase of optional commercial add-on modules (#1050)

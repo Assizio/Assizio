@@ -77,15 +77,12 @@ SCHEDULES: tuple[Schedule, ...] = (
     parse("people-import", "5 2 *", "people-import"),
     parse("licence-import", "10 2 *", "licence-import"),
     parse("sync", "15 2 *", "sync", "all"),
-    parse("warranty-lookup", "30 2 *", "warranty-lookup"),
+    parse("suggestions-evaluate", "45 2 *", "suggestions-evaluate"),  # Wave 17: daily unified inbox refresh
     parse("owner-confirmations", "50 2 *", "owner-confirmations"),
     parse("loan-reminders", "55 2 *", "loan-reminders"),  # 3.13.0 (#202): reminders and overdue notices for loans
     parse("notifications-housekeeping", "15 3 *", "notifications-housekeeping"),
-    parse("telemetry-housekeeping", "15 4 *", "telemetry-housekeeping"),
     parse("suggestions-weekly", "30 6 1", "suggestions-weekly"),
     parse("notifications-digest", "0 7 *", "notifications-digest"),
-    parse("telemetry-warnings", "30 7 *", "telemetry-warnings"),
-    parse("problem-reports-send", "*/5 * *", "problem-reports-send"),
     parse("audit-seal", "*/5 * *", "audit-seal"),  # 3.13.0 (#541): the audit log's hash chain
 )
 

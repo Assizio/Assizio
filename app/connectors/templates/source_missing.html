@@ -26,8 +26,9 @@
 {% else %}
 {% from "_macros.html" import list_controls with context %}
 {{ list_controls(controls) }}
+{% set missing_base = "/integrations/" ~ kind ~ "/missing" ~ ("?integration_id=" ~ integration.id if request.query_params.get("integration_id") else "") %}
 {% if not rows %}
-{{ no_matches(noun ~ "s", controls.q or "", "/integrations/" ~ kind ~ "/missing") }}
+{{ no_matches(noun ~ "s", controls.q or "", missing_base) }}
 {% else %}
 <div class="card">
   <div class="table-wrap">
@@ -70,6 +71,6 @@
 {% endif %}
 {% endif %}
 
-<p class="help">Retire a {{ noun }} on its asset page once it has gone for good. A {{ noun }} that comes back leaves this list at the next sync.{% if not retire.on %} An admin can have the register retire {{ noun }}s that stay missing, {% if user and user.role == "admin" and not access_limited %}in the <a href="/integrations/{{ kind }}">{{ label }} settings</a>.{% else %}in the {{ label }} settings.{% endif %}{% endif %}</p>
+<p class="help">Retire a {{ noun }} on its asset page once it has gone for good. A {{ noun }} that comes back leaves this list at the next sync.{% if not retire.on %} An admin can have the register retire {{ noun }}s that stay missing, {% if user and user.role == "admin" and not access_limited %}in the <a href="/integrations/c/{{ integration.id }}">{{ label }} settings</a>.{% else %}in the {{ label }} settings.{% endif %}{% endif %}</p>
 {% endif %}
 {% endblock %}

@@ -78,7 +78,7 @@ def legacy_estate(db, make_asset):
 
 
 def test_the_four_asset_checks_are_filed_as_the_page_works_them_out(db, legacy_estate):
-    live = {(s.check, s.record_id): s for s in suggestions.compute(db, _admin(db))}
+    raw = {(s.check, s.record_id): s for s in suggestions._all(db, today_utc(), utcnow(), suggestions.thresholds(db), None, identity=False)}
     result = evaluate(db, rule_keys=LEGACY_ASSET_CHECKS)
     db.commit()
     for check in LEGACY_ASSET_CHECKS:
@@ -88,14 +88,13 @@ def test_the_four_asset_checks_are_filed_as_the_page_works_them_out(db, legacy_e
         row = rows[0]
         assert (row.tier, row.status, row.entity_type, row.confidence) == ("deterministic", "pending", "asset", 1.0)
         assert row.company_id == asset.company_id and row.fingerprint == f"{check}:asset:{asset.id}"
-        assert row.title == suggestions.CHECKS[check].label
-        assert row.evidence_json["facts"] == live[(check, asset.id)].fingerprint
+        assert row.title.startswith(suggestions.CHECKS[check].label)
+        assert row.evidence_json["facts"] == raw[(check, asset.id)].fingerprint
         assert row.evidence_json["internal_url"] == f"/assets/{asset.id}"
         assert suggestions.CHECKS[check].step in row.rationale
     assert not db.query(Suggestion).filter_by(entity_id=legacy_estate["calm"].id).count()
-    # every live asset suggestion is in the inbox, and nothing else
     filed = {(r.rule_key, r.entity_id) for r in db.query(Suggestion).all()}
-    assert filed == {(c, rid) for (c, rid) in live if c in LEGACY_ASSET_CHECKS}
+    assert filed == {(c, rid) for (c, rid) in raw if c in LEGACY_ASSET_CHECKS}
     assert result.created == len(filed)
 
 
@@ -307,33 +306,32 @@ def test_a_snooze_holds_until_its_date_then_resurfaces(db, pii_vuln):
     assert db.query(Suggestion).filter_by(rule_key="compound_pii_risk").count() == 1
 
 
-def test_the_legacy_page_dismissals_are_mirrored(db, make_asset):
+def test_the_migrated_checks_dismiss_reopen_and_snooze_in_suggestions(db, make_asset):
+    from app.collaboration.services import operational_cases, suggestion_actions
+
     admin = _admin(db)
-    asset = make_asset(name="Mirrored warranty", warranty_end=today_utc() + timedelta(days=15))
+    asset = make_asset(name="Unified warranty", warranty_end=today_utc() + timedelta(days=15))
     evaluate(db, rule_keys=["warranty"])
     db.commit()
-    dismissal = suggestions.dismiss(db, admin, "warranty", "asset", asset.id, "Replacing it next month", "change")
+    row = _open(db, "warranty", entity_id=asset.id)[0]
+    suggestion_actions.dismiss_suggestion(db, row.id, admin, "Replacing it next month")
     db.commit()
     evaluate(db, rule_keys=["warranty"])
     db.commit()
-    row = db.query(Suggestion).filter_by(rule_key="warranty", entity_id=asset.id).one()
+    db.refresh(row)
     assert (row.status, row.dismiss_reason, row.resolved_by) == ("dismissed", "Replacing it next month",
                                                                  admin.email)
-    assert row.evidence_json["legacy_dismissal_id"] == dismissal.id
-    suggestions.restore(db, admin, dismissal.id)
+    operational_cases.change(db, admin, row.id, "reopen", revision=row.case_revision, reason="Still needed")
     db.commit()
-    evaluate(db, rule_keys=["warranty"])
-    db.commit()
-    rows = db.query(Suggestion).filter_by(rule_key="warranty", entity_id=asset.id).order_by(Suggestion.id).all()
-    assert [r.status for r in rows] == ["dismissed", "pending"]
-    assert rows[1].evidence_json["reopened_because"] == "dismissal_lifted"
-    suggestions.dismiss(db, admin, "warranty", "asset", asset.id, "Later", "30")
+    db.refresh(row)
+    assert row.status == "pending"
+    suggestion_actions.snooze_suggestion(db, row.id, admin, days=30, today=today_utc())
     db.commit()
     evaluate(db, rule_keys=["warranty"])
     db.commit()
     snoozed = _open(db, "warranty", entity_id=asset.id)[0]
-    assert (snoozed.id, snoozed.status, snoozed.snoozed_until) == (rows[1].id, "snoozed",
-                                                                    today_utc() + timedelta(days=30))
+    assert (snoozed.id, snoozed.status, snoozed.snoozed_until) == (row.id, "snoozed",
+                                                                  today_utc() + timedelta(days=30))
 
 
 def test_ai_proposals_are_never_touched(db, pii_vuln):

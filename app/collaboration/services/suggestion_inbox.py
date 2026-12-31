@@ -1,27 +1,24 @@
-"""The governance inbox store (3.12.0, #522 Phase 3, Slice 3B): the idempotent evaluator and the read helper.
+"""The unified governance inbox store (3.12.0 #522; unified in 4.17.0 Wave 17, Item 15).
 
-``evaluate`` runs the Tier 1 rules (app/collaboration/services/suggestion_rules.py) for each company and keeps the
-``suggestions`` table in step with what they find. ``list_suggestions`` is the one read the Phase 3 MCP tool
-(Slice 3A) and the inbox (Slice 3C) call.
+Every finding — security, coverage policy, compound risk, identity review, leavers, asset lifecycle,
+software usage, and AI proposals — lives as one stored ``Suggestion`` row with uniform ownership,
+dismissal/snooze/resolution, on-demand per-rule recheck, and three-valued safe auto-closure.
 
-The lifecycle, per company and fingerprint (``<rule>:<entity type>:<id>``, #522 invariant 5):
+Lifecycle per company and fingerprint (``<rule>:<entity type>:<id>`` or ``<rule>:subject:<key>``):
 - Found and no row yet, or the last row was auto-resolved: a new ``pending`` row.
-- Found and the open row is ``pending``: its title, rationale, severity and ``evidence_json`` are refreshed in place.
-  A re-run never adds a second row (and a partial unique index refuses one).
-- Found and the open row is ``snoozed``: kept snoozed (evidence refreshed) until ``snoozed_until`` has passed, then
-  back to ``pending``.
-- Found and the last row is ``dismissed`` or ``accepted``: left alone while the risk is no worse; a new ``pending``
-  row opens when the severity rises above the one dismissed, or when the condition had cleared (``evidence_json``
-  ``cleared_at``) and has come back.
-- Not found: an open (``pending`` or ``snoozed``) row turns ``auto_resolved``; a dismissed or accepted row is marked
-  ``cleared_at`` so a later return counts as new.
-- The eight legacy checks keep their dismissals in ``suggestion_dismissals`` (the suggestions page writes them): while
-  one suppresses a check, its row is ``dismissed`` or ``snoozed`` with that reason; once it no longer does (facts
-  changed, snooze ended, brought back), the row opens again, as the page shows it again.
-
-Only the rules that ran are touched, and only ``tier = "deterministic"`` rows; AI proposals (Slice 3C) never are.
-Every entity is checked against the entity registry in the company (supplier, team and location are shared) before a
-row is written, so a rule can never file a suggestion in the wrong tenant.
+- Found and the open row is ``pending``: title, rationale, severity, ``evidence_json``, and recheck
+  provenance are refreshed in place (partial unique index forbids duplicates).
+- Found and the open row is ``snoozed``: kept snoozed (evidence refreshed) until ``snoozed_until``
+  passes, then returned to ``pending``.
+- Found and the last row is ``dismissed`` or ``accepted``: left alone while the risk is no worse
+  and underlying facts have not changed; a new ``pending`` row opens when severity rises,
+  ``evidence_json["facts"]`` changes, the condition cleared (``cleared_at``) and returned, or a
+  rule's ``dismiss_days`` elapsed.
+- Not found: checked against three-valued feed completeness. If the relevant feed/import is
+  incomplete, failed, or stale, open rows stay open with ``evidence_completeness`` set to
+  ``incomplete_feed`` or ``stale_feed`` and ``recheck_outcome`` set to ``kept_open_incomplete`` or
+  ``kept_open_stale`` (and dismissed/accepted rows do not receive ``cleared_at``). Only complete
+  evidence auto-resolves open rows (with ``auto_close_policy == 'safe_when_complete'``).
 """
 from __future__ import annotations
 
@@ -36,7 +33,8 @@ from sqlalchemy.orm import Session
 from app.collaboration.services import suggestion_rules as tier1
 from app.collaboration.services.suggestion_rules import SEVERITY_RANK, Candidate, Run
 from app.models import Company, Suggestion, today_utc, utcnow
-from app.platform.services import entity_registry
+from app.platform.services import audit, entity_registry
+from app.platform.services.lock_ids import SUGGESTIONS_EVALUATE_LOCK_ID
 
 TIERS = ("deterministic", "ai_enrichment")
 STATUSES = ("pending", "accepted", "dismissed", "snoozed", "auto_resolved")
@@ -44,6 +42,9 @@ OPEN_STATUSES = ("pending", "snoozed")
 EVALUATOR = "system:suggestion-evaluator"
 MAX_LIMIT = 50
 DEFAULT_LIMIT = 25
+
+# Default freshness window (hours) for connector feeds when checking drift / unseen auto-closure.
+CONNECTOR_STALE_HOURS = 72
 
 
 class SuggestionQueryError(ValueError):
@@ -57,6 +58,7 @@ class EvaluationResult:
     resurfaced: int = 0
     suppressed: int = 0
     auto_resolved: int = 0
+    kept_open_incomplete: int = 0
     skipped: int = 0  # candidates whose entity is not in the company
 
     def add(self, other: EvaluationResult) -> None:
@@ -64,12 +66,324 @@ class EvaluationResult:
             setattr(self, name, getattr(self, name) + getattr(other, name))
 
 
+@dataclass(frozen=True)
+class RecheckResult:
+    outcome: str           # still_open | cleared | kept_open_incomplete | kept_open_stale | not_supported
+    completeness: str      # complete | incomplete_feed | stale_feed
+    message: str
+    candidate: Candidate | None = None
+
+
+# ------------------------------------------------------------------ three-valued feed completeness
+def _latest_connector_runs(run: Run, company_id: int) -> dict[str, list[tuple[str, datetime | None, str]]]:
+    """Per-connector-kind list of ``(status, finished_or_started_at, label)`` across enabled integrations.
+
+    Uses PostgreSQL ``SELECT DISTINCT ON (integration_id)`` (one statement per company, cached on ``run``)
+    with fallback to ``Integration.last_status`` / ``Integration.last_run_at`` when runs were pruned.
+    """
+    def _compute() -> dict[str, list[tuple[str, datetime | None, str]]]:
+        from app.connectors.services import sightings
+        from app.models import Integration, IntegrationRun
+
+        integrations = run.db.execute(
+            select(Integration.id, Integration.kind, Integration.last_status, Integration.last_run_at)
+            .where(Integration.company_id == company_id, Integration.enabled.is_(True))
+        ).all()
+        if not integrations:
+            return {}
+        ids = [int(i.id) for i in integrations]
+        latest_runs = run.db.execute(
+            select(
+                IntegrationRun.integration_id,
+                IntegrationRun.status,
+                IntegrationRun.finished_at,
+                IntegrationRun.started_at,
+            )
+            .where(IntegrationRun.integration_id.in_(ids))
+            .distinct(IntegrationRun.integration_id)
+            .order_by(IntegrationRun.integration_id, IntegrationRun.started_at.desc(), IntegrationRun.id.desc())
+        ).all()
+        by_id: dict[int, tuple[str, datetime | None]] = {
+            int(iid): (str(status or ""), finished_at or started_at)
+            for iid, status, finished_at, started_at in latest_runs
+        }
+        out: dict[str, list[tuple[str, datetime | None, str]]] = defaultdict(list)
+        for iid, kind, last_status, last_synced_at in integrations:
+            label = sightings.TOOL_LABELS.get(kind, kind)
+            info = by_id.get(int(iid))
+            if info is not None:
+                out[kind].append((info[0], info[1], label))
+            elif last_status or last_synced_at is not None:
+                out[kind].append((str(last_status or ""), last_synced_at, label))
+            else:
+                out[kind].append(("", None, label))
+        return dict(out)
+
+    return run.cached(f"connector_runs:{company_id}", _compute)
+
+
+def _connector_kind_state(
+    run: Run, company_id: int, kind: str, *, stale_hours: int = CONNECTOR_STALE_HOURS,
+) -> tuple[str, str]:
+    """Three-valued feed completeness for one connector kind. Requires ``status == 'ok'`` (partial is incomplete)."""
+    entries = _latest_connector_runs(run, company_id).get(kind)
+    if not entries:
+        return "complete", ""
+    stale_cutoff = run.now - timedelta(hours=stale_hours)
+    worst: tuple[str, str] = ("complete", "")
+    for status, at, label in entries:
+        if not status and at is None:
+            return "incomplete_feed", f"Kept open — {label} has not completed a sync yet."
+        if status != "ok":
+            return "incomplete_feed", f"Kept open — latest {label} sync was incomplete ({status or 'failed'})."
+        if at is None or at < stale_cutoff:
+            worst = ("stale_feed", f"Kept open — latest {label} sync is stale.")
+    return worst
+
+
+def _any_connector_healthy(
+    run: Run, company_id: int, kinds: list[str], *, stale_hours: int,
+) -> tuple[str, str]:
+    """For inventory sources (``seen_by_inventory``): at least one listed enabled kind must be ``ok`` & fresh."""
+    all_runs = _latest_connector_runs(run, company_id)
+    enabled_kinds = [k for k in kinds if k in all_runs]
+    if not enabled_kinds:
+        return "incomplete_feed", "Kept open — no enabled inventory source is available to confirm this finding."
+    first_problem: tuple[str, str] | None = None
+    for kind in enabled_kinds:
+        comp, note = _connector_kind_state(run, company_id, kind, stale_hours=stale_hours)
+        if comp == "complete":
+            return "complete", ""
+        if first_problem is None or (comp == "incomplete_feed" and first_problem[0] != "incomplete_feed"):
+            first_problem = (comp, note)
+    return first_problem or ("incomplete_feed", "Kept open — latest inventory sync is incomplete or stale.")
+
+
+def _identity_feed_state(run: Run, rule_key: str) -> tuple[str, str]:
+    from app.platform import extensions
+
+    def _compute() -> tuple[str, str]:
+        fn = extensions.load().capability("identity.feed_completeness")
+        if callable(fn):
+            res = fn(run.db, rule_key, run.now)
+            if isinstance(res, tuple) and len(res) == 2:
+                return str(res[0]), str(res[1])
+        return "complete", ""
+
+    return run.cached(f"identity_feed:{rule_key}", _compute)
+
+
+def _withheld_policies_for(run: Run, company_id: int) -> dict[int, str]:
+    cached = getattr(run, "_withheld_policy_states", None)
+    if isinstance(cached, dict) and company_id in cached:
+        return cached[company_id]
+
+    def _compute() -> dict[int, str]:
+        from app.platform import extensions
+
+        withheld_fn = extensions.load().capability("coverage.withheld_policy_states")
+        return (withheld_fn(run.db, company_id, run.now) or {}) if callable(withheld_fn) else {}
+
+    return run.cached(f"withheld_policies:{company_id}", _compute)
+
+
+def _asset_is_active(run: Run, company_id: int, asset_id: int) -> bool:
+    from app import constants
+    from app.models import Asset
+
+    row = run.db.execute(
+        select(Asset.lifecycle_stage, Asset.merged_into_asset_id)
+        .where(Asset.company_id == company_id, Asset.id == asset_id)
+    ).first()
+    if row is None:
+        return False
+    return row[0] not in constants.INACTIVE_STAGES and row[1] is None
+
+
+def _completeness_for_unmatched_row(
+    run: Run,
+    company_id: int,
+    row: Suggestion,
+    *,
+    unverified_sec: dict[int, dict[str, str]] | None = None,
+    stale_posture_assets: set[int] | None = None,
+    guard_assets: dict[int, tuple[str | None, int | None, bool]] | None = None,
+    withheld_policies: dict[int, str] | None = None,
+    active_policy_gap_assets: set[int] | None = None,
+    asset_info: dict[int, tuple[bool, datetime | None]] | None = None,
+) -> tuple[str, str, str | None]:
+    """Return ``(completeness, note, blocked_code)`` for a row whose rule did not re-emit a candidate.
+
+    ``completeness`` is ``"complete"``, ``"incomplete_feed"``, or ``"stale_feed"``.
+    When not ``"complete"``, auto-closure MUST be withheld.
+    """
+    from app import constants
+    from app.collaboration.services import suggestions as legacy_checks
+    from app.connectors.services import device_security
+    from app.platform.services import modules
+
+    rk = row.rule_key
+    ev = row.evidence_json or {}
+
+    def _is_active(aid: int) -> bool:
+        if asset_info is not None and aid in asset_info:
+            return asset_info[aid][0]
+        return _asset_is_active(run, company_id, aid)
+
+    # 1. Coverage policy gaps (#632)
+    if rk == "coverage_policy_gap":
+        pid = ev.get("policy_id")
+        aid = int(row.entity_id) if row.entity_type == "asset" and row.entity_id is not None else None
+        policies = withheld_policies if withheld_policies is not None else _withheld_policies_for(run, company_id)
+        asset_active = (
+            aid is None
+            or (aid in active_policy_gap_assets if active_policy_gap_assets is not None else _is_active(aid))
+        )
+        if isinstance(pid, int) and pid in policies and asset_active:
+            state = policies[pid]
+            comp = "stale_feed" if state == "stale" else "incomplete_feed"
+            label = "stale" if comp == "stale_feed" else "incomplete"
+            policy_name = str(ev.get("policy_name") or "coverage policy")
+            return comp, f"Kept open — latest sync for {policy_name} is {label}.", state
+        return "complete", "", None
+
+    # 2. Coverage drift: BOTH missing security controls (72h) AND inventory sources (24h DRIFT_RECENT_HOURS) must be ok!
+    if rk == "coverage_drift":
+        aid = int(row.entity_id) if row.entity_type == "asset" and row.entity_id is not None else None
+        if aid is not None and not _is_active(aid):
+            return "complete", "", None
+        missing = list(ev.get("missing_controls") or ())
+        for kind in missing:
+            comp, note = _connector_kind_state(run, company_id, kind, stale_hours=CONNECTOR_STALE_HOURS)
+            if comp != "complete":
+                return comp, note, comp
+        seen_by = list(ev.get("seen_by_inventory") or ())
+        if seen_by:
+            recent_hours = int(ev.get("recent_hours") or tier1.DRIFT_RECENT_HOURS)
+            comp, note = _any_connector_healthy(run, company_id, seen_by, stale_hours=recent_hours)
+            if comp != "complete":
+                return comp, note, comp
+        return "complete", "", None
+
+    # 3. Software zero usage review
+    if rk == "software_zero":
+        from app.collaboration.services import evidence_reviews
+
+        if not evidence_reviews.activity_confirmed(run, row):
+            return (
+                "incomplete_feed",
+                "Kept open — measured software activity has not been confirmed for this installation.",
+                "unconfirmed_activity",
+            )
+        return "complete", "", None
+
+    # 4. Vulnerability / EOS posture / compound PII risk (#115)
+    sig_keys = set(ev.get("signal_keys") or ())
+    sec_sigs = sig_keys & {"critical_vulns", "eos_software"}
+    if row.entity_type in ("asset", "certificate") and row.entity_id is not None and (
+        sec_sigs or rk in ("critical_vulns", "eos_software") or (rk == "compound_pii_risk" and not sig_keys)
+    ):
+        aid = int(row.entity_id)
+        if guard_assets is not None:
+            asset_state = guard_assets.get(aid)
+        else:
+            from app.models import Asset
+
+            a = run.db.execute(
+                select(Asset.lifecycle_stage, Asset.merged_into_asset_id, Asset.contains_personal_data)
+                .where(Asset.company_id == company_id, Asset.id == aid)
+            ).first()
+            asset_state = (a[0], a[1], bool(a[2])) if a is not None else None
+        asset_in_scope = (
+            asset_state is not None
+            and asset_state[0] not in constants.INACTIVE_STAGES
+            and asset_state[1] is None
+            and (rk != "compound_pii_risk" or asset_state[2])
+        )
+        if asset_in_scope:
+            if unverified_sec is not None:
+                by_source = unverified_sec.get(aid, {})
+            else:
+                by_source = device_security.unverified_by_asset(run.db, [aid], now=run.now).get(aid, {})
+            sources_needed: set[str] = set()
+            if "critical_vulns" in sec_sigs or rk == "critical_vulns":
+                sources_needed.add("tenable")
+            if "eos_software" in sec_sigs or rk == "eos_software":
+                sources_needed.add("defender")
+            blocked_state: str | None = None
+            for src, state in by_source.items():
+                if sources_needed and src not in sources_needed:
+                    continue
+                if blocked_state is None or device_security.UNVERIFIED_RANK[state] > device_security.UNVERIFIED_RANK[blocked_state]:
+                    blocked_state = state
+            if blocked_state is None and ("eos_software" in sec_sigs or rk == "eos_software"):
+                if stale_posture_assets is not None:
+                    is_stale = aid in stale_posture_assets
+                else:
+                    from app.models import DeviceSoftwarePosture
+
+                    is_stale = run.db.execute(
+                        select(DeviceSoftwarePosture.id).where(
+                            DeviceSoftwarePosture.company_id == company_id,
+                            DeviceSoftwarePosture.asset_id == aid,
+                            DeviceSoftwarePosture.sync_status != "active",
+                        ).limit(1)
+                    ).scalar() is not None
+                if is_stale:
+                    blocked_state = device_security.STATE_STALE_OBSERVATION
+            if blocked_state is not None:
+                comp = "stale_feed" if blocked_state == device_security.STATE_STALE_OBSERVATION else "incomplete_feed"
+                label = "stale" if comp == "stale_feed" else "incomplete"
+                return comp, f"Kept open — latest security feed observation is {label}.", blocked_state
+        return "complete", "", None
+
+    # 5. Microsoft 365 identity checks (4 rules)
+    check = legacy_checks.CHECKS.get(rk)
+    if check is not None and check.kind == legacy_checks.IDENTITY_KIND:
+        comp, note = _identity_feed_state(run, rk)
+        if comp != "complete":
+            return comp, note, comp
+        return "complete", "", None
+
+    # 5b. Darktrace model breach signal rule: guard against failed, partial, or stale Darktrace runs.
+    if rk == "darktrace_model_breach":
+        comp, note = _connector_kind_state(run, company_id, "darktrace", stale_hours=CONNECTOR_STALE_HOURS)
+        if comp != "complete":
+            return comp, note, comp
+        return "complete", "", None
+
+    # 6. Lifecycle rules gated by optional product modules
+    # Stage-only repair_overdue findings (no repair_id) still evaluate when repairs module is off.
+    if rk == "repair_overdue" and ev.get("repair_id") is not None and not modules.enabled(run.db, "repairs"):
+        return "incomplete_feed", "Kept open — the repairs module is currently turned off.", "module_disabled"
+    if rk in ("loan_due", "loan_overdue") and not modules.enabled(run.db, "checkouts"):
+        return "incomplete_feed", "Kept open — the checkouts module is currently turned off.", "module_disabled"
+
+    # 7. Unseen asset rule: if the asset is still active and its last_seen hasn't improved,
+    # guard against an incomplete sync falsely clearing it.
+    if rk == "unseen" and row.entity_type in ("asset", "certificate") and row.entity_id is not None:
+        aid = int(row.entity_id)
+        if _is_active(aid):
+            if asset_info is not None and aid in asset_info:
+                last_seen = asset_info[aid][1]
+            else:
+                from app.models import Asset
+
+                last_seen = run.db.scalar(select(Asset.last_seen).where(Asset.company_id == company_id, Asset.id == aid))
+            limit_days = run.cached("legacy_thresholds", lambda: legacy_checks.thresholds(run.db))["unseen"]
+            if last_seen is not None and last_seen < run.now - timedelta(days=limit_days):
+                for kind in _latest_connector_runs(run, company_id):
+                    comp, note = _connector_kind_state(run, company_id, kind, stale_hours=CONNECTOR_STALE_HOURS)
+                    if comp != "complete":
+                        return comp, note, comp
+
+    return "complete", "", None
+
+
 # ------------------------------------------------------------------ evaluating
 def evaluate(db: Session, company_id: int | None = None, *, today: date | None = None, now: datetime | None = None,
              rule_keys: Iterable[str] | None = None, legacy_base: list | None = None) -> EvaluationResult:
-    """Run the Tier 1 rules for one company (or every company) and bring its suggestions up to date. Flushes.
-    ``legacy_base`` is the legacy checks' estate-wide list when the caller has already worked it out (the weekly
-    digest), so it is not worked out twice."""
+    """Run the Tier 1 rules for one company (or every company) and bring its suggestions up to date. Flushes."""
     from app.platform.services import access
 
     today, now = today or today_utc(), now or utcnow()
@@ -87,9 +401,18 @@ def evaluate(db: Session, company_id: int | None = None, *, today: date | None =
             found: list[Candidate] = []
             for key in chosen:
                 found += every[key].evaluate(run, cid)
-            total.add(_apply(db, run, cid, chosen, found))
+            total.add(_apply(db, run, cid, chosen, found, every))
         db.flush()
     return total
+
+
+def evaluate_locked(db: Session, company_id: int | None = None, *, today: date | None = None,
+                    now: datetime | None = None) -> EvaluationResult | None:
+    """Run ``evaluate`` under a transaction-level PostgreSQL advisory lock so overlapping sweeps skip cleanly."""
+    acquired = bool(db.execute(select(func.pg_try_advisory_xact_lock(SUGGESTIONS_EVALUATE_LOCK_ID))).scalar())
+    if not acquired:
+        return None
+    return evaluate(db, company_id=company_id, today=today, now=now)
 
 
 def _valid(db: Session, company_id: int, found: list[Candidate]) -> tuple[list[Candidate], int]:
@@ -141,33 +464,45 @@ def _evidence(run: Run, c: Candidate) -> dict:
     return evidence
 
 
-def _new_row(company_id: int, c: Candidate, evidence: dict, now: datetime) -> Suggestion:
-    return Suggestion(company_id=company_id, tier="deterministic", rule_key=c.rule_key, fingerprint=c.fingerprint,
-                      severity=c.severity, entity_type=c.entity_type, entity_id=c.entity_id,
-                      subject_key=c.subject_key, title=c.title[:300], rationale=c.rationale, evidence_json=evidence,
-                      proposed_changes_json=c.proposed_changes, confidence=c.confidence, status="pending",
-                      created_at=now, updated_at=now)
+def _new_row(company_id: int, c: Candidate, evidence: dict, now: datetime,
+             auto_close_policy: str = "safe_when_complete") -> Suggestion:
+    return Suggestion(
+        company_id=company_id,
+        tier="deterministic",
+        rule_key=c.rule_key,
+        fingerprint=c.fingerprint,
+        severity=c.severity,
+        entity_type=c.entity_type,
+        entity_id=c.entity_id,
+        subject_key=c.subject_key,
+        title=c.title[:300],
+        rationale=c.rationale,
+        evidence_json=evidence,
+        proposed_changes_json=c.proposed_changes,
+        confidence=c.confidence,
+        status="pending",
+        last_rechecked_at=now,
+        recheck_outcome="still_open",
+        auto_close_policy=auto_close_policy,
+        evidence_completeness="complete",
+        created_at=now,
+        updated_at=now,
+    )
 
 
 def _refresh(row: Suggestion, c: Candidate, evidence: dict, now: datetime) -> None:
     row.title, row.rationale, row.severity = c.title[:300], c.rationale, c.severity
     row.evidence_json, row.proposed_changes_json, row.confidence = evidence, c.proposed_changes, c.confidence
+    row.last_rechecked_at = now
+    row.recheck_outcome = "still_open"
+    row.evidence_completeness = "complete"
     row.updated_at = now
 
 
-def _set_legacy_state(row: Suggestion, c: Candidate, evidence: dict, now: datetime) -> None:
-    state = c.legacy_state
-    _refresh(row, c, {**evidence, "legacy_dismissal_id": state.dismissal_id}, now)
-    row.status, row.snoozed_until = state.status, state.until
-    row.dismiss_reason, row.resolved_by, row.resolved_at = state.reason[:300], state.by[:254] or None, state.at
-
-
-def _from_legacy(row: Suggestion) -> bool:
-    return bool((row.evidence_json or {}).get("legacy_dismissal_id"))
-
-
-def _apply(db: Session, run: Run, company_id: int, rule_keys: list[str], found: list[Candidate]) -> EvaluationResult:
+def _apply(db: Session, run: Run, company_id: int, rule_keys: list[str], found: list[Candidate],
+           every: dict[str, tier1.Rule] | None = None) -> EvaluationResult:
     result = EvaluationResult()
+    every = every or tier1.rules(write=True)
     found, result.skipped = _valid(db, company_id, found)
     if "observed_connection" in rule_keys:
         from app.collaboration.services import relationship_decisions
@@ -190,66 +525,70 @@ def _apply(db: Session, run: Run, company_id: int, rule_keys: list[str], found: 
     for fp, c in wanted.items():
         row = latest.get(fp)
         evidence = _evidence(run, c)
-        if c.legacy_state is not None:  # the suggestions page holds a dismissal that still applies
-            if row is not None and row.status in ("pending", "snoozed", "dismissed"):
-                _set_legacy_state(row, c, evidence, now)
-                result.suppressed += 1
-            else:
-                row = _new_row(company_id, c, evidence, now)
-                _set_legacy_state(row, c, evidence, now)
-                db.add(row)
-                result.created += 1
-            continue
+        policy = getattr(every.get(c.rule_key), "auto_close_policy", "safe_when_complete")
         if row is None or row.status == "auto_resolved":
-            db.add(_new_row(company_id, c, evidence, now))
+            db.add(_new_row(company_id, c, evidence, now, auto_close_policy=policy))
             result.created += 1
         elif row.status == "pending":
             _refresh(row, c, evidence, now)
             result.updated += 1
         elif row.status == "snoozed":
-            if (c.legacy and _from_legacy(row)) or row.snoozed_until is None or row.snoozed_until <= today:
+            if row.snoozed_until is None or row.snoozed_until <= today:
                 _refresh(row, c, evidence, now)
                 row.status, row.snoozed_until = "pending", None
                 row.resolved_by = row.resolved_at = row.dismiss_reason = None
                 result.resurfaced += 1
             else:
-                _refresh(row, c, {**evidence, **{k: v for k, v in (row.evidence_json or {}).items()
-                                                 if k == "legacy_dismissal_id"}}, now)
+                _refresh(row, c, evidence, now)
                 result.suppressed += 1
         else:  # dismissed or accepted
             before = row.evidence_json or {}
             worse = SEVERITY_RANK[c.severity] > SEVERITY_RANK.get(row.severity, 0)
             returned = bool(before.get("cleared_at"))
-            lifted = c.legacy and row.status == "dismissed" and _from_legacy(row)
-            # 3.13.0 (#185): a rule may say a dismissal lasts a set number of days (observed connections: 90).
-            days = getattr(tier1.rules().get(c.rule_key), "dismiss_days", None)
+            old_facts = before.get("facts")
+            new_facts = evidence.get("facts")
+            facts_changed = bool(
+                row.status == "dismissed"
+                and isinstance(old_facts, str) and old_facts
+                and isinstance(new_facts, str) and new_facts
+                and old_facts != new_facts
+            )
+            days = getattr(every.get(c.rule_key), "dismiss_days", None)
             expired = bool(days and row.status == "dismissed" and row.resolved_at is not None
                            and row.resolved_at <= now - timedelta(days=days))
-            if worse or returned or lifted or expired:
-                evidence = {**evidence, "previous_suggestion_id": row.id,
-                            "reopened_because": "worse" if worse else "returned" if returned
-                            else "dismissal_lifted" if lifted else "dismissal_ended"}
-                db.add(_new_row(company_id, c, evidence, now))
+            if worse or returned or facts_changed or expired:
+                reason_code = (
+                    "worse" if worse
+                    else "returned" if returned
+                    else "facts_changed" if facts_changed
+                    else "dismissal_ended"
+                )
+                evidence = {**evidence, "previous_suggestion_id": row.id, "reopened_because": reason_code}
+                db.add(_new_row(company_id, c, evidence, now, auto_close_policy=policy))
                 result.resurfaced += 1
             else:
                 result.suppressed += 1
-    # #115: prefetch unverified security & stale software posture states in two batched queries (never N+1)
-    # so open vulnerability/posture suggestions never auto-close when source evidence is missing, incomplete, or stale.
-    candidates_for_guard: dict[str, tuple[Suggestion, set[str]]] = {}
+
+    # Batch prefetch #115 security/posture guards & #632 withheld policies so evaluation never N+1s.
+    candidates_for_guard: dict[str, Suggestion] = {}
+    policy_gap_asset_ids: set[int] = set()
     for fp, row in latest.items():
         if fp in wanted:
             continue
         needs_transition = row.status in OPEN_STATUSES or (
             row.status in ("dismissed", "accepted") and not (row.evidence_json or {}).get("cleared_at")
         )
-        if not needs_transition or row.entity_type not in ("asset", "certificate") or row.entity_id is None:
+        if not needs_transition:
             continue
-        sig_keys = set((row.evidence_json or {}).get("signal_keys") or ())
-        sec_sigs = sig_keys & {"critical_vulns", "eos_software"}
-        if sec_sigs or row.rule_key in ("critical_vulns", "eos_software") or (
-            row.rule_key == "compound_pii_risk" and not sig_keys
-        ):
-            candidates_for_guard[fp] = (row, sec_sigs)
+        if row.rule_key == "coverage_policy_gap" and row.entity_type == "asset" and row.entity_id is not None:
+            policy_gap_asset_ids.add(int(row.entity_id))
+        if row.entity_type in ("asset", "certificate") and row.entity_id is not None:
+            sig_keys = set((row.evidence_json or {}).get("signal_keys") or ())
+            sec_sigs = sig_keys & {"critical_vulns", "eos_software"}
+            if sec_sigs or row.rule_key in ("critical_vulns", "eos_software") or (
+                row.rule_key == "compound_pii_risk" and not sig_keys
+            ):
+                candidates_for_guard[fp] = row
 
     unverified_sec: dict[int, dict[str, str]] = {}
     stale_posture_assets: set[int] = set()
@@ -260,7 +599,7 @@ def _apply(db: Session, run: Run, company_id: int, rule_keys: list[str], found: 
         from app.models import Asset, DeviceSoftwarePosture
 
         guard_asset_ids = sorted(
-            {int(row.entity_id) for row, _ in candidates_for_guard.values() if row.entity_id is not None}
+            {int(r.entity_id) for r in candidates_for_guard.values() if r.entity_id is not None}
         )
         for aid, stage, merged_into, has_pii in db.execute(
             select(Asset.id, Asset.lifecycle_stage, Asset.merged_into_asset_id, Asset.contains_personal_data).where(
@@ -289,32 +628,13 @@ def _apply(db: Session, run: Run, company_id: int, rule_keys: list[str], found: 
                 ).all()
             }
 
-    # #632: never auto-close open coverage_policy_gap cases OR stamp cleared_at on dismissed/accepted ones
-    # while that policy's feed is withholding conclusions (unless the asset itself was retired or merged).
     withheld_policies: dict[int, str] = {}
-    policy_gap_asset_ids: set[int] = set()
-    for fp, row in latest.items():
-        if fp in wanted or row.rule_key != "coverage_policy_gap":
-            continue
-        if row.status in OPEN_STATUSES or (
-            row.status in ("dismissed", "accepted") and not (row.evidence_json or {}).get("cleared_at")
-        ):
-            if row.entity_type == "asset" and row.entity_id is not None:
-                policy_gap_asset_ids.add(int(row.entity_id))
     active_policy_gap_assets: set[int] = set()
     if policy_gap_asset_ids:
         from app import constants
         from app.models import Asset
 
-        cached = getattr(run, "_withheld_policy_states", None)
-        if isinstance(cached, dict) and company_id in cached:
-            withheld_policies = cached[company_id]
-        else:
-            from app.platform import extensions
-
-            withheld_fn = extensions.load().capability("coverage.withheld_policy_states")
-            if callable(withheld_fn):
-                withheld_policies = withheld_fn(db, company_id, now) or {}
+        withheld_policies = _withheld_policies_for(run, company_id)
         if withheld_policies:
             active_policy_gap_assets = {
                 int(aid)
@@ -328,71 +648,85 @@ def _apply(db: Session, run: Run, company_id: int, rule_keys: list[str], found: 
                 ).all()
             }
 
+    # Batch prefetch active status + last_seen for unmatched coverage_drift & unseen asset rows (no N+1).
+    drift_or_unseen_ids = sorted({
+        int(row.entity_id)
+        for fp, row in latest.items()
+        if fp not in wanted
+        and row.rule_key in ("coverage_drift", "unseen")
+        and row.entity_type in ("asset", "certificate")
+        and row.entity_id is not None
+        and (row.status in OPEN_STATUSES or (row.status in ("dismissed", "accepted") and not (row.evidence_json or {}).get("cleared_at")))
+    })
+    asset_info: dict[int, tuple[bool, datetime | None]] = {}
+    if drift_or_unseen_ids:
+        from app import constants
+        from app.models import Asset
+
+        for aid, stage, merged_into, last_seen in db.execute(
+            select(Asset.id, Asset.lifecycle_stage, Asset.merged_into_asset_id, Asset.last_seen)
+            .where(Asset.company_id == company_id, Asset.id.in_(drift_or_unseen_ids))
+        ).all():
+            asset_info[int(aid)] = (stage not in constants.INACTIVE_STAGES and merged_into is None, last_seen)
+
     for fp, row in latest.items():
         if fp in wanted:
             continue
-        if row.rule_key == "coverage_policy_gap" and (
-            row.status in OPEN_STATUSES
-            or (row.status in ("dismissed", "accepted") and not (row.evidence_json or {}).get("cleared_at"))
-        ):
-            pid = (row.evidence_json or {}).get("policy_id")
-            aid = int(row.entity_id) if row.entity_type == "asset" and row.entity_id is not None else None
-            if isinstance(pid, int) and pid in withheld_policies and (aid is None or aid in active_policy_gap_assets):
-                if row.status in OPEN_STATUSES:
-                    blocked = withheld_policies[pid]
-                    ev = dict(row.evidence_json or {})
-                    if ev.get("auto_close_blocked") != blocked:
-                        ev["auto_close_blocked"] = blocked
-                        row.evidence_json = ev
-                        row.updated_at = now
-                continue
-        if row.rule_key == "software_zero":
-            from app.collaboration.services import evidence_reviews
-            if not evidence_reviews.activity_confirmed(run, row):
-                continue
-        if fp in candidates_for_guard:
-            from app import constants
-            from app.connectors.services import device_security
+        needs_transition = row.status in OPEN_STATUSES or (
+            row.status in ("dismissed", "accepted") and not (row.evidence_json or {}).get("cleared_at")
+        )
+        if not needs_transition:
+            continue
 
-            _r, sec_sigs = candidates_for_guard[fp]
-            aid = int(row.entity_id)  # type: ignore[arg-type]
-            asset_state = guard_assets.get(aid)
-            asset_in_scope = (
-                asset_state is not None
-                and asset_state[0] not in constants.INACTIVE_STAGES
-                and asset_state[1] is None
-                and (row.rule_key != "compound_pii_risk" or asset_state[2])
-            )
-            by_source = unverified_sec.get(aid, {}) if asset_in_scope else {}
-            sources_needed: set[str] = set()
-            if "critical_vulns" in sec_sigs or row.rule_key == "critical_vulns":
-                sources_needed.add("tenable")
-            if "eos_software" in sec_sigs or row.rule_key == "eos_software":
-                sources_needed.add("defender")
-            blocked_state: str | None = None
-            for src, state in by_source.items():
-                if sources_needed and src not in sources_needed:
-                    continue
-                if blocked_state is None or device_security.UNVERIFIED_RANK[state] > device_security.UNVERIFIED_RANK[blocked_state]:
-                    blocked_state = state
-            if asset_in_scope and blocked_state is None and ("eos_software" in sec_sigs or row.rule_key == "eos_software"):
-                if aid in stale_posture_assets:
-                    blocked_state = device_security.STATE_STALE_OBSERVATION
-            if blocked_state is not None:
-                if row.status in OPEN_STATUSES:
-                    ev = dict(row.evidence_json or {})
-                    if ev.get("auto_close_blocked") != blocked_state:
-                        ev["auto_close_blocked"] = blocked_state
-                        row.evidence_json = ev
-                        row.updated_at = now
-                continue
+        completeness, note, blocked_code = _completeness_for_unmatched_row(
+            run,
+            company_id,
+            row,
+            unverified_sec=unverified_sec,
+            stale_posture_assets=stale_posture_assets,
+            guard_assets=guard_assets,
+            withheld_policies=withheld_policies,
+            active_policy_gap_assets=active_policy_gap_assets,
+            asset_info=asset_info,
+        )
+        if completeness != "complete":
+            if row.status in OPEN_STATUSES:
+                outcome = "kept_open_stale" if completeness == "stale_feed" else "kept_open_incomplete"
+                ev = dict(row.evidence_json or {})
+                changed = (
+                    row.evidence_completeness != completeness
+                    or row.recheck_outcome != outcome
+                    or ev.get("auto_close_blocked") != (blocked_code or completeness)
+                    or ev.get("feed_completeness_note") != note
+                )
+                row.last_rechecked_at = now
+                row.evidence_completeness = completeness
+                row.recheck_outcome = outcome
+                if changed:
+                    ev["auto_close_blocked"] = blocked_code or completeness
+                    ev["feed_completeness_note"] = note
+                    row.evidence_json = ev
+                    row.updated_at = now
+                result.kept_open_incomplete += 1
+            continue
+
         if row.status in OPEN_STATUSES:
+            if row.auto_close_policy == "manual_confirm_only":
+                row.last_rechecked_at = now
+                row.recheck_outcome = "cleared"
+                row.evidence_completeness = "complete"
+                row.updated_at = now
+                continue
             ev = dict(row.evidence_json or {})
-            if "auto_close_blocked" in ev:
-                ev.pop("auto_close_blocked", None)
-                row.evidence_json = ev
+            ev.pop("auto_close_blocked", None)
+            ev.pop("feed_completeness_note", None)
+            row.evidence_json = ev
             row.status, row.resolved_by, row.resolved_at, row.updated_at = "auto_resolved", EVALUATOR, now, now
+            row.last_rechecked_at = now
+            row.recheck_outcome = "cleared"
+            row.evidence_completeness = "complete"
             from app.collaboration.services import operational_cases
+
             if operational_cases.operational(row):
                 row.investigating = False
                 operational_cases.record(db, row, EVALUATOR, now, "auto_resolve",
@@ -400,9 +734,158 @@ def _apply(db: Session, run: Run, company_id: int, rule_keys: list[str], found: 
             result.auto_resolved += 1
         elif row.status in ("dismissed", "accepted") and not (row.evidence_json or {}).get("cleared_at"):
             row.evidence_json = {**(row.evidence_json or {}), "cleared_at": today.isoformat()}
+            row.last_rechecked_at = now
+            row.recheck_outcome = "cleared"
+            row.evidence_completeness = "complete"
             row.updated_at = now
     db.flush()
     return result
+
+
+# ------------------------------------------------------------------ on-demand per-rule recheck
+def recheck_row(db: Session, row: Suggestion, *, today: date | None = None,
+                now: datetime | None = None) -> RecheckResult:
+    """Evaluate the single rule behind ``row`` and return a three-valued ``RecheckResult`` without mutating ``row``."""
+    from app.platform.services import access
+
+    today, now = today or today_utc(), now or utcnow()
+    if row.tier != "deterministic":
+        return RecheckResult(
+            "not_supported",
+            "complete",
+            "AI proposals require human review rather than an automated recheck.",
+        )
+    every = tier1.rules(write=True)
+    rule = every.get(row.rule_key)
+    if rule is None:
+        return RecheckResult(
+            "not_supported",
+            "incomplete_feed",
+            "This rule is not active on this installation, so the finding could not be rechecked.",
+        )
+    with access.unlimited(db):
+        run = Run(db, today, now)
+        candidates = rule.evaluate(run, row.company_id)
+        valid_candidates, _ = _valid(db, row.company_id, candidates)
+        if row.rule_key == "observed_connection":
+            from app.collaboration.services import relationship_decisions
+
+            pairs = {
+                c.fingerprint: (c.entity_id, c.proposed_changes["observed_link"]["target_asset_id"])
+                for c in valid_candidates
+                if c.rule_key == "observed_connection" and isinstance(c.proposed_changes, dict)
+            }
+            current = relationship_decisions.decisions_for_pairs(db, row.company_id, pairs.values())
+            blocked = {pair for pair, d in current.items() if d.state == "excluded"}
+            valid_candidates = [c for c in valid_candidates if pairs.get(c.fingerprint) not in blocked]
+        matched = _dedupe(valid_candidates).get(row.fingerprint)
+        if matched is not None:
+            return RecheckResult(
+                "still_open",
+                "complete",
+                "Recheck complete: the finding is still present.",
+                candidate=matched,
+            )
+        completeness, note, _blocked_code = _completeness_for_unmatched_row(run, row.company_id, row)
+        if completeness != "complete":
+            outcome = "kept_open_stale" if completeness == "stale_feed" else "kept_open_incomplete"
+            return RecheckResult(outcome, completeness, note)
+        return RecheckResult(
+            "cleared",
+            "complete",
+            "Recheck verified: the finding has cleared.",
+        )
+
+
+def recheck_suggestion(db: Session, suggestion_id: int, actor, *, company_ids=None,
+                       today: date | None = None, now: datetime | None = None) -> tuple[Suggestion, RecheckResult]:
+    """Run an on-demand recheck for one stored finding. Enforces visibility, RBAC, and module write access.
+
+    Updates ``last_rechecked_at``, ``recheck_outcome``, and ``evidence_completeness``. Auto-resolves open
+    findings ONLY when ``result.outcome == "cleared"`` and ``auto_close_policy == "safe_when_complete"``;
+    keeps findings open with a clear explanation when the relevant feed is incomplete or stale.
+    Records a ``CaseEvent`` and an ``AuditEvent``. Flushes.
+    """
+    from app.collaboration.services import operational_cases, suggestion_actions
+    from app.platform.services import access
+
+    today, now = today or today_utc(), now or utcnow()
+    who = suggestion_actions._actor(actor)
+    row = suggestion_actions._load_for_action(db, suggestion_id, actor, company_ids)
+    if row.status not in OPEN_STATUSES:
+        raise suggestion_actions.SuggestionConflict("Only open or snoozed findings can be rechecked.")
+
+    res = recheck_row(db, row, today=today, now=now)
+    row.last_rechecked_at = now
+    row.recheck_outcome = res.outcome
+    row.evidence_completeness = res.completeness
+    row.updated_at = now
+
+    if res.outcome == "cleared":
+        ev = dict(row.evidence_json or {})
+        ev.pop("auto_close_blocked", None)
+        ev.pop("feed_completeness_note", None)
+        row.evidence_json = ev
+        if row.auto_close_policy == "safe_when_complete":
+            before = row.status
+            row.status = "auto_resolved"
+            row.snoozed_until = None
+            row.resolved_by = who
+            row.resolved_at = now
+            row.investigating = False
+            if operational_cases.operational(row):
+                operational_cases.record(db, row, who, now, "recheck", res.message)
+            audit.record(
+                db, who, "recheck", "suggestion", row.id,
+                f"Rechecked and resolved: {row.title}"[:500],
+                changes={"status": [before, "auto_resolved"], "recheck_outcome": [None, "cleared"]},
+            )
+        else:
+            if operational_cases.operational(row):
+                operational_cases.record(db, row, who, now, "recheck", res.message)
+            audit.record(
+                db, who, "recheck", "suggestion", row.id,
+                f"Rechecked (manual confirmation required): {row.title}"[:500],
+                changes={"recheck_outcome": [None, "cleared"]},
+            )
+    elif res.outcome == "still_open":
+        if res.candidate is not None:
+            with access.unlimited(db):
+                run = Run(db, today, now)
+                ev = _evidence(run, res.candidate)
+            ev.pop("auto_close_blocked", None)
+            ev.pop("feed_completeness_note", None)
+            _refresh(row, res.candidate, ev, now)
+        if operational_cases.operational(row):
+            operational_cases.record(db, row, who, now, "recheck", res.message)
+        audit.record(
+            db, who, "recheck", "suggestion", row.id,
+            f"Rechecked (still open): {row.title}"[:500],
+            changes={"recheck_outcome": [None, "still_open"]},
+        )
+    elif res.outcome in ("kept_open_incomplete", "kept_open_stale"):
+        ev = dict(row.evidence_json or {})
+        ev["auto_close_blocked"] = res.completeness
+        ev["feed_completeness_note"] = res.message
+        row.evidence_json = ev
+        if operational_cases.operational(row):
+            operational_cases.record(db, row, who, now, "recheck", res.message)
+        audit.record(
+            db, who, "recheck", "suggestion", row.id,
+            f"Rechecked (kept open — {res.completeness}): {row.title}"[:500],
+            changes={"recheck_outcome": [None, res.outcome], "evidence_completeness": [None, res.completeness]},
+        )
+    else:
+        if operational_cases.operational(row):
+            operational_cases.record(db, row, who, now, "recheck", res.message)
+        audit.record(
+            db, who, "recheck", "suggestion", row.id,
+            f"Rechecked ({res.outcome}): {row.title}"[:500],
+            changes={"recheck_outcome": [None, res.outcome]},
+        )
+
+    db.flush()
+    return row, res
 
 
 # ------------------------------------------------------------------ reading
@@ -434,6 +917,7 @@ def as_dict(row: Suggestion) -> dict:
         "rule_label": tier1.rule_label(row.rule_key), "severity": row.severity, "status": row.status,
         "title": row.title, "rationale": row.rationale, "entity_type": row.entity_type, "entity_id": row.entity_id,
         "entity_label": evidence.get("entity_label"), "subject_key": row.subject_key,
+        "case_owner_id": row.case_owner_id,
         "confidence": row.confidence, "internal_url": evidence.get("internal_url"),
         "explorer_url": evidence.get("explorer_url"), "external_links": evidence.get("external_links", []),
         "signal_keys": evidence.get("signal_keys", []), "evidence": evidence,
@@ -441,6 +925,11 @@ def as_dict(row: Suggestion) -> dict:
         "snoozed_until": row.snoozed_until.isoformat() if row.snoozed_until else None,
         "resolved_by": row.resolved_by, "resolved_at": row.resolved_at.isoformat() if row.resolved_at else None,
         "dismiss_reason": row.dismiss_reason,
+        "last_rechecked_at": row.last_rechecked_at.isoformat() if row.last_rechecked_at else None,
+        "recheck_outcome": row.recheck_outcome,
+        "auto_close_policy": row.auto_close_policy,
+        "evidence_completeness": row.evidence_completeness,
+        "feed_completeness_note": evidence.get("feed_completeness_note") or "",
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }
@@ -450,12 +939,7 @@ def list_suggestions(db: Session, company_id: int | Iterable[int], *, status: st
                      tier: str | None = None, severity: str | None = None, entity_type: str | None = None,
                      rule_key: str | None = None, limit: int = DEFAULT_LIMIT, offset: int = 0,
                      today: date | None = None) -> dict:
-    """The suggestions of one company (or several), most severe first, newest first within a severity.
-
-    ``company_id`` is required: the caller decides the tenant (the MCP tool passes the reader's companies).
-    ``status`` None means any status; "pending" also counts a snooze that has ended (the next evaluation re-opens
-    it). ``limit`` is 1 to 50. Returns ``{items, total_count, truncated, limit, offset}``; a bad argument raises
-    SuggestionQueryError, never a database error."""
+    """The suggestions of one company (or several), most severe first, newest first within a severity."""
     companies = _company_ids(company_id)
     status = _choice("status", status, STATUSES)
     tier = _choice("tier", tier, TIERS)
@@ -490,4 +974,5 @@ def list_suggestions(db: Session, company_id: int | Iterable[int], *, status: st
             "offset": offset}
 
 
-__all__ = ["EvaluationResult", "SuggestionQueryError", "as_dict", "evaluate", "list_suggestions"]
+__all__ = ["EvaluationResult", "RecheckResult", "SuggestionQueryError", "as_dict", "evaluate",
+           "evaluate_locked", "list_suggestions", "recheck_row", "recheck_suggestion"]

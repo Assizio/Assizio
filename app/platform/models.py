@@ -1,4 +1,4 @@
-"""Platform models: people and sign-in, companies, roles, settings, audit, email log, backups, telemetry, jobs, problem reports, API tokens.
+"""Platform models: people and sign-in, companies, roles, settings, audit, email log, backups, jobs, API tokens.
 
 Part of the ORM models; ``app.models`` re-exports every name here (issue #415).
 """
@@ -218,6 +218,97 @@ class CompanyTenant(Base):
     company: Mapped[Company] = relationship(back_populates="tenants")
 
 
+class SetupStageState(Base):
+    """Persisted status for one of the 7 skippable guided Setup Mode stages per company (Wave 21, Item 26)."""
+
+    __tablename__ = "setup_stage_states"
+    __table_args__ = (
+        UniqueConstraint("company_id", "stage_key", name="uq_setup_stage_states_company_stage"),
+        CheckConstraint(
+            "stage_key IN ('connect', 'discover', 'compare', 'reconcile', 'assign', 'govern', 'go_live')",
+            name="ck_setup_stage_states_stage_key",
+        ),
+        CheckConstraint(
+            "status IN ('pending', 'in_progress', 'completed', 'skipped')",
+            name="ck_setup_stage_states_status",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    stage_key: Mapped[str] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(20), default="pending", server_default="pending")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=utcnow, server_default=text("TIMEZONE('utc', NOW())")
+    )
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), default=None, index=True)
+    updated_by_email: Mapped[str] = mapped_column(String(254), default="", server_default="")
+    note: Mapped[str] = mapped_column(String(300), default="", server_default="")
+
+
+class FindingTriageDecision(Base):
+    """Audited per-group finding disposition decision recorded during Setup Mode triage (Wave 21, Item 27)."""
+
+    __tablename__ = "finding_triage_decisions"
+    __table_args__ = (
+        CheckConstraint(
+            "disposition IN ('investigate_now', 'assign_team', 'defer_until', 'accept_risk')",
+            name="ck_finding_triage_decisions_disposition",
+        ),
+        CheckConstraint(
+            "severity IN ('all', 'critical', 'high', 'medium', 'low', 'info')",
+            name="ck_finding_triage_decisions_severity",
+        ),
+        CheckConstraint("affected_count >= 0", name="ck_finding_triage_decisions_affected_count"),
+        CheckConstraint(
+            "(disposition != 'defer_until') OR (defer_until IS NOT NULL)",
+            name="ck_finding_triage_decisions_defer",
+        ),
+        CheckConstraint(
+            "(disposition != 'accept_risk') OR (LENGTH(BTRIM(justification)) >= 10)",
+            name="ck_finding_triage_decisions_accept",
+        ),
+        Index("ix_finding_triage_decisions_company_rule", "company_id", "rule_key", "decided_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    rule_key: Mapped[str] = mapped_column(String(60))
+    severity: Mapped[str] = mapped_column(String(20), default="all", server_default="all")
+    disposition: Mapped[str] = mapped_column(String(30))
+    assigned_team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id", ondelete="SET NULL"), default=None, index=True)
+    assigned_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), default=None, index=True)
+    defer_until: Mapped[date | None] = mapped_column(Date, default=None)
+    justification: Mapped[str] = mapped_column(String(500), default="", server_default="")
+    affected_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    decided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), default=None, index=True)
+    decided_by_email: Mapped[str] = mapped_column(String(254), default="", server_default="")
+    decided_at: Mapped[datetime] = mapped_column(
+        DateTime, default=utcnow, server_default=text("TIMEZONE('utc', NOW())")
+    )
+
+
+class FirstDiscoverySnapshot(Base):
+    """Point-in-time three-valued First-Discovery metrics snapshot for onboarding-vs-now diffs (Wave 21, Item 28)."""
+
+    __tablename__ = "first_discovery_snapshots"
+    __table_args__ = (
+        CheckConstraint("kind IN ('onboarding', 'milestone', 'go_live')", name="ck_first_discovery_snapshots_kind"),
+        Index("ix_first_discovery_snapshots_company_captured", "company_id", "captured_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    label: Mapped[str] = mapped_column(String(120), default="Onboarding baseline", server_default="Onboarding baseline")
+    kind: Mapped[str] = mapped_column(String(24), default="onboarding", server_default="onboarding")
+    captured_at: Mapped[datetime] = mapped_column(
+        DateTime, default=utcnow, server_default=text("TIMEZONE('utc', NOW())")
+    )
+    captured_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), default=None, index=True)
+    captured_by_email: Mapped[str] = mapped_column(String(254), default="", server_default="")
+    metrics_json: Mapped[dict] = mapped_column(JSONB)
+
+
 class CustomRole(Base):
     """A role an organisation builds itself (2.47.0, migration 0035, issue #83; app/platform/services/permissions.py)."""
 
@@ -359,79 +450,11 @@ class BackupRun(Base):
     message: Mapped[str] = mapped_column(String(300), default="")  # scrubbed; never a storage detail
 
 
-class TelemetryEvent(Base):
-    """One use of a feature (2.51.0, #269; migration 0039). Only identifiers and numbers: never contents, names,
-    email addresses, search text, filter values, record ids, paths or addresses. ``person`` is a keyed hash
-    (services/telemetry.person_ref) whose key is a server setting and never stored in the database."""
-
-    __tablename__ = "telemetry_events"
-    __table_args__ = (CheckConstraint("outcome IN ('ok', 'denied', 'error')", name="ck_telemetry_events_outcome"),)
-
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-    at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
-    feature: Mapped[str] = mapped_column(String(60))
-    action: Mapped[str] = mapped_column(String(80))
-    role: Mapped[str] = mapped_column(String(20))
-    outcome: Mapped[str] = mapped_column(String(10))  # ok / denied / error
-    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
-    version: Mapped[str] = mapped_column(String(20))
-    person: Mapped[str | None] = mapped_column(String(32), default=None)
-
-
-class TelemetryError(Base):
-    """An unhandled error (2.51.0, #269): the feature, the version, the exception's type and its stack as file, line
-    and function names only. Never the exception's message or any request data."""
-
-    __tablename__ = "telemetry_errors"
-
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-    at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
-    feature: Mapped[str] = mapped_column(String(60))
-    action: Mapped[str] = mapped_column(String(80))
-    version: Mapped[str] = mapped_column(String(20))
-    error_type: Mapped[str] = mapped_column(String(100))
-    stack: Mapped[list | None] = mapped_column(JSONB, default=None)
-
-
-class TelemetryDaily(Base):
-    """Daily totals of telemetry events, kept two years after the events themselves go at 90 days (2.51.0, #269)."""
-
-    __tablename__ = "telemetry_daily"
-    __table_args__ = (UniqueConstraint("day", "feature", "action", "role", "outcome", "version",
-                                       name="uq_telemetry_daily_key"),)
-
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-    day: Mapped[date] = mapped_column(Date, index=True)
-    feature: Mapped[str] = mapped_column(String(60))
-    action: Mapped[str] = mapped_column(String(80))
-    role: Mapped[str] = mapped_column(String(20))
-    outcome: Mapped[str] = mapped_column(String(10))
-    version: Mapped[str] = mapped_column(String(20))
-    count: Mapped[int] = mapped_column(Integer, default=0)
-    total_ms: Mapped[int] = mapped_column(BigInteger, default=0)
-    max_ms: Mapped[int] = mapped_column(Integer, default=0)
-    people: Mapped[int] = mapped_column(Integer, default=0)
-
-
-class TelemetryWarning(Base):
-    """An early-warning rule that fired (2.51.0, #269): at most one notice per rule per week reaches the intake."""
-
-    __tablename__ = "telemetry_warnings"
-    __table_args__ = (UniqueConstraint("rule", "week", name="uq_telemetry_warnings_once_a_week"),)
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    rule: Mapped[str] = mapped_column(String(80))
-    week: Mapped[str] = mapped_column(String(10))  # ISO year and week, such as 2026-W49
-    raised_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
-    numbers: Mapped[dict | None] = mapped_column(JSONB, default=None)
-    sent_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
-
-
 class JobRun(Base):
     """The result of one scheduled job run from ``python -m app.cli`` (2.50.0, #110; migration 0037).
 
     ``message`` is the job's own short summary, passed through the log scrubber (no addresses, names or secrets).
-    A failed run is also emailed to the support accounts (app/platform/services/job_runs.py). Rows older than 400 days go.
+    A failed run is also emailed to ``SUPPORT_EMAIL`` if configured (app/platform/services/job_runs.py). Rows older than 400 days go.
     """
 
     __tablename__ = "job_runs"
@@ -526,102 +549,6 @@ class PasswordReset(Base):
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
 
 
-class SupportOperator(Base):
-    """A support account: how we sign in to a register to answer its reports (2.36.0, migration 0026;
-    app/platform/services/support_access.py, docs/PROBLEM-REPORTS-SPEC.md).
-
-    Not a register user and never in ``users``: no register page writes this table. Rows are made, disabled and listed
-    only by ``python -m app.cli support-operator``, run on the server. ``mfa_secret`` is the authenticator secret
-    encrypted with the install's encryption key; ``mfa_last_step`` stops a code working twice; ``mfa_counter`` is part
-    of the session stamp, so a new secret or a disabled account ends every support session.
-    """
-
-    __tablename__ = "support_operators"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    email: Mapped[str] = mapped_column(String(254), unique=True)
-    display_name: Mapped[str] = mapped_column(String(200))
-    password_hash: Mapped[str] = mapped_column(String(300))
-    mfa_secret: Mapped[str] = mapped_column(Text)
-    mfa_last_step: Mapped[int | None] = mapped_column(BigInteger, default=None)
-    mfa_counter: Mapped[int] = mapped_column(Integer, default=1)
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
-    failed_logins: Mapped[int] = mapped_column(Integer, default=0)
-    locked_until: Mapped[datetime | None] = mapped_column(DateTime, default=None)
-    last_sign_in_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
-
-
-class ProblemReport(Base):
-    """A problem report or a feature request (2.36.0, migration 0026; app/platform/services/problem_reports.py).
-
-    ``uid`` is the report's one identifier at the intake: random, made when the report is saved, sent with every
-    attempt, so a retried report is accepted once. ``page_path`` is a path only (services/problem_reports.clean_page).
-    The reporter is kept as a link and as copied name and address. ``delivery_*`` track sending to the intake: pending
-    until accepted, ``not_set`` when the install has no intake.
-    """
-
-    __tablename__ = "problem_reports"
-    __table_args__ = (
-        CheckConstraint("kind IN ('problem', 'feature')", name="ck_problem_reports_kind"),
-        CheckConstraint("status IN ('open', 'answered', 'closed')", name="ck_problem_reports_status"),
-        CheckConstraint("delivery_state IN ('pending', 'sent', 'not_set')", name="ck_problem_reports_delivery_state"),
-        Index("ix_problem_reports_kind_created", "kind", "created_at"),
-        Index("ix_problem_reports_reporter_kind_created", "created_by_id", "kind", "created_at"),
-        Index("ix_problem_reports_delivery", "delivery_state", "delivery_next_at"),
-    )
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    uid: Mapped[str] = mapped_column(String(32), unique=True)
-    kind: Mapped[str] = mapped_column(String(10))
-    title: Mapped[str] = mapped_column(String(120), default="")
-    body: Mapped[str] = mapped_column(Text)
-    page_path: Mapped[str] = mapped_column(String(200), default="/")
-    app_version: Mapped[str] = mapped_column(String(20))
-    status: Mapped[str] = mapped_column(String(10), default="open")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
-    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), default=None)
-    reporter_email: Mapped[str] = mapped_column(String(254))
-    reporter_name: Mapped[str] = mapped_column(String(200))
-    delivery_state: Mapped[str] = mapped_column(String(12), default="pending")
-    delivery_attempts: Mapped[int] = mapped_column(Integer, default=0)
-    delivery_next_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
-    delivery_last_code: Mapped[int | None] = mapped_column(Integer, default=None)  # HTTP status, 0 = no answer
-    delivered_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
-
-    replies: Mapped[list["ProblemReply"]] = relationship(
-        back_populates="report", cascade="all, delete-orphan", order_by="ProblemReply.id")
-
-
-class ProblemReply(Base):
-    """A reply from support to a report (2.36.0, migration 0026). ``author_label`` is copied, so it reads right after
-    the support account is disabled."""
-
-    __tablename__ = "problem_report_replies"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    report_id: Mapped[int] = mapped_column(ForeignKey("problem_reports.id", ondelete="CASCADE"), index=True)
-    body: Mapped[str] = mapped_column(Text)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
-    operator_id: Mapped[int | None] = mapped_column(ForeignKey("support_operators.id", ondelete="SET NULL"),
-                                                    default=None)
-    author_label: Mapped[str] = mapped_column(String(200))
-
-    report: Mapped[ProblemReport] = relationship(back_populates="replies")
-
-
-class FeatureSupporter(Base):
-    """A person who wants a feature request (2.36.0, migration 0026). The person who asked is the first."""
-
-    __tablename__ = "feature_request_supporters"
-    __table_args__ = (UniqueConstraint("report_id", "user_id", name="uq_feature_request_supporters_report_user"),)
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    report_id: Mapped[int] = mapped_column(ForeignKey("problem_reports.id", ondelete="CASCADE"), index=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    added_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
-
 # API tokens for /api/v1, plus the helpers that issue and check them.
 #
 # Design
@@ -649,15 +576,13 @@ SCOPES: dict[str, str] = {
     "assets:create": "Add assets",
     "assets:update": "Change assets",
     "assets:retire": "Retire assets, or bring retired ones back",
-    "requests:create": "Add software requests",
 }
 # 3.1.0 (issue 326): one line per permission on the API tokens page, saying what it allows.
 SCOPE_HELP: dict[str, str] = {
-    "read": "Assets, contracts, people and requests, as the person who made the token sees them.",
+    "read": "Assets, contracts, software and people, as the person who made the token sees them.",
     "assets:create": "Create new assets.",
     "assets:update": "Edit assets that exist. Cannot retire them.",
     "assets:retire": "Kept apart from changing, so a feed that updates assets cannot retire them.",
-    "requests:create": "Raise a software request on someone’s behalf.",
 }
 DEFAULT_SCOPES: tuple[str, ...] = ("read",)
 

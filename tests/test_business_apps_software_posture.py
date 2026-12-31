@@ -19,10 +19,10 @@ from sqlalchemy.exc import IntegrityError
 
 from app.connectors.base import ConnectorError, DiscoveredDevice, SoftwarePosture
 from app.connectors.reconcile import execute_sync
-from app.connectors.services import software_posture as sp
+from app.connectors.services import software_catalogue, software_posture as sp
 from app.models import (
     AuditEvent, BusinessApplication, BusinessApplicationAsset, BusinessApplicationContract, ClassificationLevel,
-    Company, DeviceSoftwarePosture, Integration, SoftwareRequest, Supplier, User, today_utc,
+    Company, DeviceSoftwarePosture, Integration, SoftwareDecision, Supplier, User, today_utc,
 )
 from app.platform.services import nav
 from app.register.services import business_apps as rules
@@ -228,9 +228,18 @@ def test_the_inventory_panel_shows_business_apps(admin_client):
 
 
 def test_unapproved_titles_come_from_denied_requests(db):
-    db.add_all([SoftwareRequest(application_name=" Torrent  Client ", decision="denied"),
-                SoftwareRequest(application_name="Zoom", decision="denied"),
-                SoftwareRequest(application_name="zoom", decision="approved")])
+    first = _first_company(db)
+    db.add_all([
+        SoftwareDecision(company_id=first.id, product=software_catalogue.product_key("", "Torrent Client"),
+                         title=" Torrent  Client ", publisher="", decision="denied", needs_review=False,
+                         pre_install=True),
+        SoftwareDecision(company_id=first.id, product=software_catalogue.product_key("Old Vendor", "Zoom"),
+                         title="Zoom", publisher="Old Vendor", decision="denied", needs_review=False,
+                         pre_install=True),
+        SoftwareDecision(company_id=first.id, product=software_catalogue.product_key("Zoom Video", "zoom"),
+                         title="zoom", publisher="Zoom Video", decision="approved", needs_review=False,
+                         pre_install=True),
+    ])
     db.commit()
     assert sp.unapproved_titles(db) == frozenset({"torrent client"})
 

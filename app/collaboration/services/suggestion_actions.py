@@ -24,8 +24,7 @@ application:
 
 ``dismiss_suggestion`` and ``snooze_suggestion`` close or hide an open suggestion; the evaluator
 (app/collaboration/services/suggestion_inbox.py) and the enrichment run (ee/intelligence/ai/services/enrichment.py) leave a
-dismissed one alone, so it is not filed again. The eight legacy checks keep their dismissals on the Suggestions page
-(``SuggestionError`` here points there), so the two pages never disagree.
+dismissed one alone, so it is not filed again unless severity rises, underlying facts change, or the finding clears and returns.
 """
 from __future__ import annotations
 
@@ -107,12 +106,6 @@ def _load(db: Session, suggestion_id: object, company_ids) -> Suggestion:
     return row
 
 
-def _is_legacy(row: Suggestion) -> bool:
-    from app.collaboration.services import suggestions
-
-    return row.tier == "deterministic" and row.rule_key in suggestions.CHECKS
-
-
 def _may_change(db: Session, actor: User | str, row: Suggestion) -> None:
     """A person may act on a suggestion they may see and whose area they may edit; a system actor always may."""
     if isinstance(actor, str):
@@ -128,8 +121,10 @@ def _may_change(db: Session, actor: User | str, row: Suggestion) -> None:
     if module and not entitlements.active_can_write(module):
         raise SuggestionForbidden("You may not change this suggestion.")
     signals = set((row.evidence_json or {}).get("signal_keys") or [])
-    if row.entity_type is None or module == entitlements.IDENTITY:
+    if module == entitlements.IDENTITY:
         allowed = suggestions.can_dismiss(db, actor, suggestions.IDENTITY_KIND)
+    elif row.entity_type is None:
+        allowed = permissions.can(db, actor, "assets", "edit")
     else:
         area = entity_hydrators.ENTITY_AREAS.get(row.entity_type)
         allowed = bool(area and permissions.can(db, actor, area, "edit"))
@@ -308,8 +303,6 @@ def accept_suggestion(db: Session, suggestion_id: int, actor: User | str, overri
             and db.scalar(select(Suggestion.rule_key).where(Suggestion.id == suggestion_id)) == OBSERVED_RULE):
         db.execute(select(Company.id).where(Company.id == actor.company_id).with_for_update()).scalar_one()
     row = _load_for_action(db, suggestion_id, actor, company_ids)
-    if _is_legacy(row):
-        raise SuggestionConflict("This check has no proposed changes to accept.")
     if row.status not in OPEN:
         raise SuggestionConflict("This suggestion has already been dealt with.")
     if not row.proposed_changes_json:
@@ -494,14 +487,13 @@ def dismiss_suggestion(db: Session, suggestion_id: int, actor: User | str, reaso
     row = _load_for_action(db, suggestion_id, actor, company_ids)
     if revision is not None and str(row.case_revision) != str(revision):
         raise SuggestionConflict("This case has changed. Review it again.")
-    if _is_legacy(row):
-        raise SuggestionConflict("Dismiss this one on the Suggestions page, where its check lives.")
     if row.status not in OPEN:
         raise SuggestionConflict("This suggestion has already been dealt with.")
     before = _close(row, "dismissed", who, now, reason=reason)
     from app.collaboration.services import operational_cases
 
     if operational_cases.operational(row):
+        row.investigating = False
         operational_cases.record(db, row, who, now, "dismiss", row.dismiss_reason or "Dismissed by reviewer.")
     audit.record(db, who, "dismiss", "suggestion", row.id, f"Dismissed: {row.title}"[:500],
                  changes={"status": [before, "dismissed"], **({"reason": [None, row.dismiss_reason]}
@@ -520,8 +512,6 @@ def snooze_suggestion(db: Session, suggestion_id: int, actor: User | str, days: 
     row = _load_for_action(db, suggestion_id, actor, company_ids)
     if revision is not None and str(row.case_revision) != str(revision):
         raise SuggestionConflict("This case has changed. Review it again.")
-    if _is_legacy(row):
-        raise SuggestionConflict("Snooze this one on the Suggestions page, where its check lives.")
     if row.status not in OPEN:
         raise SuggestionConflict("This suggestion has already been dealt with.")
     until = today + timedelta(days=days)

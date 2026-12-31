@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from lxml.html import document_fromstring
 from sqlalchemy import text
 
-from app.models import Asset, AuditEvent, SoftwareRequest, User
+from app.models import Asset, AuditEvent, User
 from app.models import SCOPE_HELP, SCOPES, ApiToken, clean_scopes, issue_token
 from tests.html_query import one, text as html_text
 
@@ -251,30 +251,6 @@ def test_the_retire_route(client, db):
     assert _api(client, "POST", "/api/v1/assets/999999/retire", token).status_code == 404
     assert _api(client, "POST", f"/api/v1/assets/{created['id']}/retire",
                 _token(db, "assets:update", name="U")).status_code == 403
-
-
-# --------------------------------------------------------------------------- software requests
-def test_create_a_software_request(client, db):
-    token = _token(db, "requests:create", name="Freshservice")
-    r = _api(client, "POST", "/api/v1/requests", token, {"application_name": "Notion", "fs_ticket": "SR-1234",
-                                                         "requester_email": "a@example.test", "decision": "withdrawn",
-                                                         "decision_date": "2026-11-29"})
-    assert r.status_code == 201, r.text
-    req = db.get(SoftwareRequest, r.json()["id"])
-    assert req.application_name == "Notion" and req.asset_id is None
-    assert req.created_by == "api token Freshservice (admin@example.test)"
-    assert db.query(AuditEvent).filter_by(entity_type="software_request", entity_id=req.id).one().actor == req.created_by
-
-
-def test_software_request_refusals(client, db):
-    token = _token(db, "requests:create")
-    r = _api(client, "POST", "/api/v1/requests", token, {"application_name": "X", "asset_id": 1})
-    assert r.status_code == 400 and r.json()["detail"] == "Unknown field: asset_id"
-    r = _api(client, "POST", "/api/v1/requests", token, {"application_name": ""})
-    assert r.status_code == 400 and r.json()["errors"]
-    assert db.query(SoftwareRequest).count() == 0
-    assert _api(client, "POST", "/api/v1/requests", _token(db, "assets:create", name="A"),
-                {"application_name": "X", "decision": "withdrawn", "decision_date": "2026-11-29"}).status_code == 403
 
 
 def test_the_body_never_echoes_secrets(client, db):

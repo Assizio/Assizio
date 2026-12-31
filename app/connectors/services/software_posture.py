@@ -30,7 +30,7 @@ from app.models import (
     DeviceSoftwarePosture,
     DeviceSoftwarePostureHistory,
     Integration,
-    SoftwareRequest,
+    SoftwareDecision,
     SourceRecord,
     utcnow,
 )
@@ -65,11 +65,16 @@ def _title(value: str | None) -> str:
     return " ".join((value or "").split()).lower()
 
 
-def unapproved_titles(db: Session) -> frozenset[str]:
-    """Titles the register refused: a denied software request, and no approved one for the same title."""
-    rows = db.query(SoftwareRequest.application_name, SoftwareRequest.decision).filter(
-        SoftwareRequest.decision.isnot(None)).all()
-    approved = {_title(name) for name, decision in rows if decision in constants.APPROVED_DECISIONS}
+def unapproved_titles(db: Session, company_id: int | None = None) -> frozenset[str]:
+    """Titles the register refused: a denied SoftwareDecision, and no approved one for the same title."""
+    q = db.query(SoftwareDecision.title, SoftwareDecision.decision).filter(
+        SoftwareDecision.title.is_not(None),
+        SoftwareDecision.needs_review.is_(False),
+    )
+    if company_id is not None:
+        q = q.filter(SoftwareDecision.company_id == company_id)
+    rows = q.all()
+    approved = {_title(name) for name, decision in rows if decision == "approved"}
     return frozenset(_title(name) for name, decision in rows if decision == "denied" and _title(name)) - approved
 
 
@@ -155,18 +160,46 @@ def store(db: Session, source: str, postures: dict[str, SoftwarePosture], listed
         db.flush()
         return 0
     asset_ids = list(per_asset)
-    db.execute(delete(DeviceSoftwarePosture).where(DeviceSoftwarePosture.source_system == source,
-                                                   DeviceSoftwarePosture.asset_id.in_(asset_ids)))
-    rows = [{"asset_id": asset_id, "source_system": source, "last_synced_at": now, "sync_status": "active", **v}
-            for asset_id, v in per_asset.items()]
+    if integration_id is not None:
+        db.execute(delete(DeviceSoftwarePosture).where(
+            DeviceSoftwarePosture.integration_id == integration_id,
+            DeviceSoftwarePosture.asset_id.in_(asset_ids),
+        ))
+        # Retire any pre-0008 legacy NULL row for these assets so multi-instance sums never double-count.
+        db.execute(delete(DeviceSoftwarePosture).where(
+            DeviceSoftwarePosture.source_system == source,
+            DeviceSoftwarePosture.integration_id.is_(None),
+            DeviceSoftwarePosture.asset_id.in_(asset_ids),
+        ))
+    else:
+        db.execute(delete(DeviceSoftwarePosture).where(
+            DeviceSoftwarePosture.source_system == source,
+            DeviceSoftwarePosture.integration_id.is_(None),
+            DeviceSoftwarePosture.asset_id.in_(asset_ids),
+        ))
+    rows = [{
+        "asset_id": asset_id,
+        "integration_id": integration_id,
+        "source_system": source,
+        "last_synced_at": now,
+        "sync_status": "active",
+        **v,
+    } for asset_id, v in per_asset.items()]
     db.execute(insert(DeviceSoftwarePosture), rows)
     db.execute(insert(DeviceSoftwarePostureHistory),
-               [{k: row[k] for k in ("company_id", "asset_id", "source_system", "last_synced_at", *COUNT_FIELDS)}
+               [{k: row[k] for k in ("company_id", "asset_id", "integration_id", "source_system",
+                                     "last_synced_at", *COUNT_FIELDS)}
                 for row in rows])
     if mark_missing:
-        db.execute(delete(DeviceSoftwarePostureHistory).where(
+        hist_conds = [
             DeviceSoftwarePostureHistory.source_system == source,
-            DeviceSoftwarePostureHistory.last_synced_at < now - timedelta(days=HISTORY_DAYS)))
+            DeviceSoftwarePostureHistory.last_synced_at < now - timedelta(days=HISTORY_DAYS),
+        ]
+        if integration_id is not None:
+            hist_conds.append(DeviceSoftwarePostureHistory.integration_id == integration_id)
+        else:
+            hist_conds.append(DeviceSoftwarePostureHistory.integration_id.is_(None))
+        db.execute(delete(DeviceSoftwarePostureHistory).where(*hist_conds))
     db.flush()
     return len(rows)
 
@@ -178,10 +211,15 @@ def _mark_stale(db: Session, source: str, integration_id: int | None, listed_ass
         records = records.filter(SourceRecord.integration_id == integration_id)
     missing = sorted({asset_id for (asset_id,) in records.distinct().all()} - listed_assets)
     for start in range(0, len(missing), 5000):
-        db.execute(update(DeviceSoftwarePosture)
-                   .where(DeviceSoftwarePosture.source_system == source,
-                          DeviceSoftwarePosture.asset_id.in_(missing[start:start + 5000]))
-                   .values(sync_status="stale"))
+        conds = [DeviceSoftwarePosture.asset_id.in_(missing[start:start + 5000])]
+        if integration_id is not None:
+            conds.append(DeviceSoftwarePosture.integration_id == integration_id)
+        else:
+            conds.extend([
+                DeviceSoftwarePosture.source_system == source,
+                DeviceSoftwarePosture.integration_id.is_(None),
+            ])
+        db.execute(update(DeviceSoftwarePosture).where(*conds).values(sync_status="stale"))
 
 
 # ------------------------------------------------------------------ read
@@ -214,40 +252,125 @@ class Card:
 
 
 def for_asset(db: Session, asset: Asset) -> list[Summary]:
-    """The latest rollup per tool for one asset, in its own company, from tools whose manifest still provides it."""
+    """The latest rollup per tool for one asset, in its own company, from tools whose manifest still provides it.
+    Aggregates safely across multiple connector instances of the same tool kind (Wave 11)."""
     kinds = set(providers())
     rows = (db.query(DeviceSoftwarePosture)
             .filter(DeviceSoftwarePosture.asset_id == asset.id, DeviceSoftwarePosture.company_id == asset.company_id)
-            .order_by(DeviceSoftwarePosture.source_system).all())
-    return [Summary(r.source_system, label(r.source_system), r.last_synced_at,
-                    {name: getattr(r, name) for name in COUNT_FIELDS}, clean_top(r.top_risky_software),
-                    _https(r.external_url), r.sync_status == "stale")
-            for r in rows if r.source_system in kinds]
+            .order_by(DeviceSoftwarePosture.source_system, DeviceSoftwarePosture.id).all())
+    by_source: dict[str, list[DeviceSoftwarePosture]] = {}
+    for r in rows:
+        if r.source_system in kinds:
+            by_source.setdefault(r.source_system, []).append(r)
+    out: list[Summary] = []
+    for source, group in by_source.items():
+        if len(group) == 1:
+            r = group[0]
+            out.append(Summary(
+                source, label(source), r.last_synced_at,
+                {name: getattr(r, name) for name in COUNT_FIELDS},
+                clean_top(r.top_risky_software), _https(r.external_url), r.sync_status == "stale",
+            ))
+            continue
+        merged_counts: dict[str, int | None] = {name: None for name in COUNT_FIELDS}
+        latest_sync = group[0].last_synced_at
+        active_link: str | None = None
+        fallback_link: str | None = None
+        any_stale = False
+        per_instance_risky: list[list[dict]] = []
+        for r in group:
+            if r.last_synced_at > latest_sync:
+                latest_sync = r.last_synced_at
+            is_stale = r.sync_status == "stale"
+            if is_stale:
+                any_stale = True
+            href = _https(r.external_url)
+            if href:
+                if not is_stale and active_link is None:
+                    active_link = href
+                elif fallback_link is None:
+                    fallback_link = href
+            for name in COUNT_FIELDS:
+                val = getattr(r, name)
+                if val is not None:
+                    merged_counts[name] = min(MAX_COUNT, (merged_counts[name] or 0) + val)
+            per_instance_risky.append(clean_top(r.top_risky_software))
+        # Interleave and deduplicate top_risky across instances so one instance cannot starve another.
+        deduped_risky: list[dict] = []
+        seen_keys: set[tuple[str, str, str]] = set()
+        max_len = max((len(items) for items in per_instance_risky), default=0)
+        for idx in range(max_len):
+            for items in per_instance_risky:
+                if idx >= len(items):
+                    continue
+                entry = items[idx]
+                key = (_title(entry.get("name")), (entry.get("version") or "").lower(), (entry.get("reason") or "").lower())
+                if key in seen_keys:
+                    continue
+                seen_keys.add(key)
+                deduped_risky.append(entry)
+                if len(deduped_risky) == MAX_TOP_RISKY:
+                    break
+            if len(deduped_risky) == MAX_TOP_RISKY:
+                break
+        out.append(Summary(
+            source, label(source), latest_sync, merged_counts, deduped_risky, active_link or fallback_link, any_stale,
+        ))
+    return out
 
 
 def device_links(db: Session, asset: Asset, summaries: list[Summary] | None = None) -> list[tuple[str, str]]:
-    """One link per tool that sees this asset and provides software or security detail, from the rollup's own link
-    or the connector's device_link hook with its connection's settings."""
+    """Links per tool (or per connection when several connections of one tool see this asset) for software or
+    security detail, from the rollup's own link or the connector's device_link hook."""
     order = link_sources()
-    links: dict[str, str] = {}
+    per_kind: dict[str, list[tuple[str, str]]] = {kind: [] for kind in order}
+    seen_urls: dict[str, set[str]] = {kind: set() for kind in order}
+
+    # First collect posture rows (preferring active over stale) along with their connection names.
+    posture_rows = (
+        db.query(DeviceSoftwarePosture.source_system, DeviceSoftwarePosture.external_url,
+                 DeviceSoftwarePosture.sync_status, Integration.name)
+        .outerjoin(Integration, Integration.id == DeviceSoftwarePosture.integration_id)
+        .filter(DeviceSoftwarePosture.asset_id == asset.id, DeviceSoftwarePosture.company_id == asset.company_id)
+        .order_by(DeviceSoftwarePosture.sync_status, DeviceSoftwarePosture.id)
+        .all()
+    )
+    for kind, raw_url, _sync_status, conn_name in posture_rows:
+        if kind not in per_kind:
+            continue
+        href = _https(raw_url)
+        if href and href not in seen_urls[kind]:
+            seen_urls[kind].add(href)
+            per_kind[kind].append((conn_name or label(kind), href))
+
     for summary in summaries if summaries is not None else for_asset(db, asset):
-        if summary.link:
-            links.setdefault(summary.source, summary.link)
-    records = (db.query(SourceRecord.source, SourceRecord.external_id, Integration.settings)
+        if summary.source in per_kind and summary.link and summary.link not in seen_urls[summary.source]:
+            seen_urls[summary.source].add(summary.link)
+            per_kind[summary.source].append((label(summary.source), summary.link))
+
+    records = (db.query(SourceRecord.source, SourceRecord.external_id, Integration.settings, Integration.name)
                .join(Integration, Integration.id == SourceRecord.integration_id)
                .filter(SourceRecord.asset_id == asset.id, SourceRecord.source.in_(order),
                        Integration.company_id == asset.company_id)
                .order_by(SourceRecord.id).all())
-    for kind, external_id, settings in records:
-        if kind in links:
-            continue
+    for kind, external_id, settings, conn_name in records:
         try:
             href = registry.get_connector_class(kind).device_link(settings or {}, external_id)
         except ValueError:
             continue
-        if _https(href):
-            links[kind] = href
-    return [(label(kind), links[kind]) for kind in order if kind in links]
+        if _https(href) and href not in seen_urls[kind]:
+            seen_urls[kind].add(href)
+            per_kind[kind].append((conn_name or label(kind), href))
+
+    out: list[tuple[str, str]] = []
+    for kind in order:
+        items = per_kind[kind]
+        if len(items) == 1:
+            out.append((label(kind), items[0][1]))
+        else:
+            for conn_name, href in items:
+                out.append((conn_name, href))
+    return out
 
 
 def _from_security(security: dict, have: set[str]) -> list[Summary]:

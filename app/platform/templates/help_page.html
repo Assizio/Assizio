@@ -6,14 +6,13 @@
    "On this page" on the right, which tracks the scroll. Narrow screens get both lists as disclosures above the
    article. The page list is the one the route passes, so the Staff level sees only its two pages. #}
 {%- set art_for = {"getting-started": "register", "categories": "register", "ownership": "orgs", "lifecycle": "phone",
-                   "suppliers": "planet", "requests": "crystal", "connectors": "orgs", "iso27001": "crystal",
+                   "suppliers": "planet", "connectors": "orgs", "iso27001": "crystal",
                    "signing-in": "planet", "email": "reports", "portal": "phone"} %}
 {%- set next_for = {"getting-started": ["categories", "ownership", "connectors"],
                     "categories": ["ownership", "lifecycle", "suppliers"],
                     "ownership": ["lifecycle", "portal", "iso27001"],
                     "lifecycle": ["ownership", "connectors", "iso27001"],
-                    "suppliers": ["requests", "categories", "iso27001"],
-                    "requests": ["suppliers", "categories", "iso27001"],
+                    "suppliers": ["categories", "iso27001", "connectors"],
                     "connectors": ["lifecycle", "email", "iso27001"],
                     "iso27001": ["ownership", "lifecycle", "suppliers"],
                     "signing-in": ["portal", "email", "getting-started"],

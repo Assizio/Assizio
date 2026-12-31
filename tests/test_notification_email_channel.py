@@ -125,25 +125,6 @@ def test_a_check_out_chosen_as_email_is_emailed(db, outbox, make_asset, run_jobs
     assert [m[0] for m in outbox.sent] == ["vi@example.test"]
 
 
-def test_a_problem_report_reply_chosen_as_email_is_emailed(db, outbox, run_jobs):  # noqa: F811
-    from app.models import SupportOperator
-    from app.platform.services import problem_reports as pr
-
-    sam = _user(db, "sam@example.test", "staff")
-    _choose(db, sam, "problem_reply", "email")
-    op = SupportOperator(email="support-op@example.test", display_name="Support op", password_hash="x", mfa_secret="x")
-    db.add(op)
-    db.commit()
-    report, errors = pr.create(db, sam, "problem", "", "It broke", "/assets")
-    assert errors == []
-    db.commit()
-    assert pr.reply(db, report, op, "We are looking into it") == []
-    db.commit()
-    assert outbox.sent == [] and run_jobs() == 1
-    assert [m[0] for m in outbox.sent] == ["sam@example.test"]
-    assert all(r.read_at is not None for r in _rows(db, sam, "problem_reply"))
-
-
 def test_connector_failures_and_weekly_suggestions_chosen_as_email_are_emailed(db, outbox, run_jobs):  # noqa: F811
     from app.collaboration.services import notify_sources
 

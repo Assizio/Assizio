@@ -9,14 +9,13 @@ tests/test_domain_layout.py fails when one is missing.
 ROUTER_MODULES = [
     "assets",
     "asset_merge",  # /assets/{id}/merge: merge a duplicate asset into the one that stays (3.13.0, #537)
+    "reconciliation",  # /reconciliation: duplicate/conflict review queue, Do-Not-Merge rules & decisions (Wave 13, #638)
     "disposal",  # /disposals batches, disposal evidence, Receive and the bulk stage change (3.13.0, #204)
     "saved_filters",  # saved filters per person on the asset list (2.22.0)
-    "labels",  # /a/{tag} short links and the QR label designer (#95)
-    "stocktake",  # /stock-takes (#95)
-    "stockrooms",  # /stock: In stock per stockroom and minimum levels (3.13.0, #203)
+    "short_links",  # /a/{tag} short links and Staff device confirmation
+    "historical_counts",  # read-only historical stock-take archive and missing-mark clearing
     "repairs",  # /repairs and the repair actions on an asset, behind the repairs module (3.13.0, #205)
     "moves",  # /moves and the Move action on an asset (3.13.0, #206)
-    "warranty_admin",  # admin /admin/warranty: warranty dates from the maker (2.46.0)
     "contracts",
     "business_apps",  # /business-apps: the business application register (3.10.0, #520 Slice 1C)
     "software",

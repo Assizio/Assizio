@@ -273,10 +273,11 @@ def test_dry_run_unknown_column(editor_client: TestClient):
     assert "bogus" in response.text
 
 
-def test_dry_run_too_many_rows(editor_client: TestClient):
-    tags = "\n".join(f"HW-{i:06d}" for i in range(1, csvio.MAX_IMPORT_ROWS + 2))
+def test_dry_run_too_many_rows(editor_client: TestClient, monkeypatch):
+    monkeypatch.setattr(csvio, "MAX_BACKGROUND_ROWS", 20)
+    tags = "\n".join(f"HW-{i:06d}" for i in range(1, 22))
     response = _dry_run(editor_client, f"asset_tag\n{tags}\n")
-    assert "more than 5000 rows" in response.text
+    assert "more than 20 rows" in response.text
     apply = _apply(editor_client, "a" * 40)
     assert "This import has expired or does not belong to you" in apply.text
 

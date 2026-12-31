@@ -68,20 +68,20 @@ def _hrefs(role: str, **kw) -> set[str]:
 
 
 # ------------------------------------------------------------------ navigation (3.0.0 shell, DESIGN.md section 7)
-# 3.10.0 (#520): the four pillars, then Requests while the Software requests module is on (it is on by default).
+# 3.10.0 (#520) / Wave 15: the navigation pillars (Requests retired into the Software catalogue).
 from app.platform import extensions as _extensions
 
 _HAS_EE = bool(_extensions.load().extensions)
 RAIL = (
-    ["Home", "Inventory", "Graph", "Governance", "Intelligence", "Requests"]
+    ["Home", "Inventory", "Graph", "Governance", "Intelligence"]
     if _HAS_EE
-    else ["Home", "Inventory", "Governance", "Intelligence", "Requests"]
+    else ["Home", "Inventory", "Governance", "Intelligence"]
 )
 RAIL_FOOT = ["Settings", "Help"]
 SETTINGS = (
     {
         "People and access": ["People and sign-in", "API tokens", "Service accounts", "AI assistants"],
-        "Data sources": ["Relationship evidence", "Connectors", "Mailbox settings"],
+        "Data sources": ["Relationship evidence", "Field priorities", "Connectors", "Mailbox settings"],
         "Register set-up": ["Categories and fields", "Classification", "Tags and limits", "Locations", "Ownership and check-out", "Service desk", "Setup mode", "Modules and modes"],
         "Alerts": ["Email and notifications", "Alerts"],
         "Appearance": ["Branding", "Home dashboard"],
@@ -104,7 +104,7 @@ def test_admins_get_the_rail_of_areas_with_settings_and_help_at_its_foot(admin_c
     main, foot = rail.split('rail__list--foot', 1)
     assert re.findall(r'<span class="rail__label">([^<]+)</span>', main) == RAIL
     assert re.findall(r'<span class="rail__label">([^<]+)</span>', foot) == RAIL_FOOT
-    assert 'href="/requests" title="Software requests"' in rail  # the short label keeps the full name as a title
+    assert 'href="/requests"' not in rail
     assert '<details class="menu account-menu">' in foot and 'action="/logout"' in foot
 
 
@@ -123,13 +123,6 @@ def test_settings_swaps_the_rail_for_its_own_list_in_six_groups(app, admin_clien
     assert '<a class="panel-item" href="/admin/categories" aria-current="page" data-settings-item>' in shell
     assert shell.count('aria-current="page"') == 1
     assert '<div class="app is-settings">' in page
-    app.state.settings = replace(app.state.settings, support_access=True)
-    hosted_shell = _shell(admin_client.get("/admin/fields").text)
-    hosted_found = {}
-    for cat, body in re.findall(r'<section class="settings-nav__cat" data-settings-cat>\s*<h3>([^<]+)</h3>(.*?)</section>',
-                                hosted_shell, re.S):
-        hosted_found[cat] = re.findall(r'data-settings-item>([^<]+)', body)
-    assert hosted_found["System"] == ["Audit log", "Problem reports", "Backups and usage"]
 
 
 def test_the_current_area_is_marked_and_its_pages_fill_the_panel(admin_client):
@@ -168,7 +161,7 @@ def test_the_path_names_the_area_and_page_with_a_menu_of_each(admin_client):
     if _HAS_EE:
         assert 'href="/explore"' in steps[1]  # the area's menu lists every area
     else:
-        assert 'href="/requests"' in steps[1]
+        assert 'href="/export/register"' in steps[1]
     assert 'aria-current="location"' in steps[-1]
 
 
@@ -212,15 +205,11 @@ def test_staff_keep_their_short_list(app, staff_client):
     page = staff_client.get("/help").text
     rail = _rail(page)
     assert re.findall(r'<span class="rail__label">([^<]+)</span>', rail) == ["My items", "Account", "Help"]  # Help sits at the rail's foot
-    # Default self-hosted Core hides hosted problem-report links when HOSTED_MODE and SUPPORT_ACCESS are off.
+    # Help panel lists Help and guidance, What's new and Roadmap for Staff.
     assert re.findall(r'<a class="panel-item" href="([^"]+)"', _panel(page)) == [
         "/help", "/whats-new", "/roadmap"]
     assert 'class="search-form"' in page  # 2.37.0: Staff get the plain search form too, the action is /search
     assert 'action="/logout"' in page and "Sign out" in page
-    app.state.settings = replace(app.state.settings, support_access=True)
-    hosted_page = staff_client.get("/help").text
-    assert re.findall(r'<a class="panel-item" href="([^"]+)"', _panel(hosted_page)) == [
-        "/help", "/whats-new", "/roadmap", "/report", "/my-reports", "/feature-requests"]
 
 
 def test_phones_get_a_bottom_bar_of_four_areas_and_more(admin_client):
@@ -443,9 +432,9 @@ def test_the_illustration_glow_stays_aurora_violet_whatever_the_brand():
 # ------------------------------------------------------------------ #416: Settings grouping
 GROUPING = (
     {
-        "People and sign-in": ["/admin/sign-in", "/admin/users", "/admin/users/end-users", "/admin/people-import", "/admin/roles", "/admin/companies"],
+        "People and sign-in": ["/admin/sign-in", "/admin/users", "/admin/users/end-users", "/admin/people-import", "/admin/roles"],
         "Email and notifications": ["/admin/email", "/admin/notifications"],
-        "Alerts": ["/admin/email-alerts", "/admin/coverage-alerts", "/admin/suggestions"],
+        "Alerts": ["/admin/email-alerts", "/admin/suggestions"],
         "Ownership and check-out": ["/admin/owner-confirmation", "/admin/checkout"],
         "Service desk": ["/admin/service-desk"],
     }

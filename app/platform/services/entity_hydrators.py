@@ -123,7 +123,7 @@ def _hydrate_assets(db: Session, ids: list[int], scope: SearchScope, today: date
     out: dict[int, NodeInfo] = {}
     for aid, name, tag, category, subtype, hostname, crit, pii, company, eol, sources, soft in rows:
         links = [_ext(f"Open {s.title()}", LINKS.get(s), s) for s in sorted(set((sources or "").split(","))) if s]
-        for source, url in sorted(soft or []):
+        for source, url in sorted({(s, u) for s, u in (soft or [])}):
             links.append(_ext(f"Software in {source.title()}", url, source))
         metrics = {}
         if category == entity_registry.CERTIFICATE_CATEGORY and eol is not None:

@@ -68,6 +68,194 @@ def usage_report(request: Request, db: Session = Depends(get_db), user: User = D
                   count=len({(r["product"], r["asset_id"]) for r in rows}))
 
 
+@router.get("/software/decisions/new")
+def new_pre_install_decision_form(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(user_dep("editor", unlimited=True)),
+):
+    from datetime import timedelta
+    from sqlalchemy import select
+    from app.models import BusinessApplication, Supplier, today_utc
+    from app.templating import render
+
+    scope = software_query.reader(db, user, request.query_params)
+    if not (
+        scope.unrestricted
+        and permissions.can(db, user, "suppliers", "edit")
+        and permissions.can(db, user, "assets", "edit")
+    ):
+        raise HTTPException(403, "Company-wide permission to decide software is required.")
+    apps = db.scalars(
+        select(BusinessApplication)
+        .join(User, User.id == BusinessApplication.owner_id)
+        .where(
+            BusinessApplication.company_id == scope.company,
+            User.company_id == scope.company,
+            User.is_active.is_(True),
+        )
+        .order_by(BusinessApplication.name_key)
+    ).all()
+    suppliers = db.scalars(select(Supplier).order_by(Supplier.name)).all()
+    default_review = (today_utc() + timedelta(days=365)).isoformat()
+    return render(
+        request,
+        "software_decision_new.html",
+        nav="area_software",
+        scope=scope,
+        apps=apps,
+        suppliers=suppliers,
+        errors=[],
+        values={
+            "title": "",
+            "publisher": "",
+            "decision": "approved",
+            "next_review": default_review,
+            "personal_data": "",
+            "ai_use": "",
+            "conditions": "",
+            "service_desk_ref": "",
+            "service_desk_url": "",
+            "business_app_id": "",
+            "supplier_id": "",
+            "notes": "",
+        },
+    )
+
+
+def _optional_int(raw: str | None) -> int | None:
+    text = (raw or "").strip()
+    if not text:
+        return None
+    if text.isascii() and text.isdecimal():
+        val = int(text)
+        return val if 0 < val <= 2_147_483_647 else -1
+    return -1
+
+
+@router.post("/software/decisions/new")
+def create_pre_install_decision(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(user_dep("editor", unlimited=True)),
+    _csrf: object = Depends(require_csrf),
+    form: dict = Depends(form_fields),
+):
+    from dataclasses import replace
+    from datetime import date
+    from sqlalchemy import select
+    from app.connectors.services import software_catalogue as catalogue
+    from app.models import BusinessApplication, Supplier
+    from app.platform.services.form_errors import FieldError
+    from app.templating import render
+
+    scope = software_query.reader(db, user, request.query_params)
+    if not (
+        scope.unrestricted
+        and permissions.can(db, user, "suppliers", "edit")
+        and permissions.can(db, user, "assets", "edit")
+    ):
+        raise HTTPException(403, "Company-wide permission to decide software is required.")
+
+    errors = []
+    title = (form.get("title") or "").strip()
+    publisher = (form.get("publisher") or "").strip()
+    if not title:
+        errors.append(FieldError("Enter the software title.", "title"))
+    elif len(title) > 300:
+        errors.append(FieldError("Keep the title to 300 characters.", "title"))
+    if not publisher:
+        errors.append(FieldError("Enter the publisher or vendor name.", "publisher"))
+    elif len(publisher) > 300:
+        errors.append(FieldError("Keep the publisher name to 300 characters.", "publisher"))
+    choice = form.get("decision", "")
+    if choice not in ("approved", "denied"):
+        errors.append(FieldError("Choose approved or not approved.", "decision"))
+    review = None
+    if form.get("next_review", "").strip():
+        try:
+            review = date.fromisoformat(form["next_review"].strip())
+        except ValueError:
+            errors.append(FieldError("Enter the next review as a date.", "next_review"))
+    personal, ai = form.get("personal_data", ""), form.get("ai_use", "")
+    if personal not in ("", *catalogue.PERSONAL_DATA):
+        errors.append(FieldError("Choose not assessed, yes or no.", "personal_data"))
+    if ai not in ("", *catalogue.AI_USE):
+        errors.append(FieldError("Choose not assessed, none, AI feature or AI service.", "ai_use"))
+    if len(form.get("notes", "")) > 2000:
+        errors.append(FieldError("Keep notes to 2,000 characters.", "notes"))
+    if len(form.get("conditions", "")) > 2000:
+        errors.append(FieldError("Keep conditions to 2,000 characters.", "conditions"))
+    if len(form.get("service_desk_ref", "")) > 120:
+        errors.append(FieldError("Keep service desk reference to 120 characters.", "service_desk_ref"))
+    app_id = _optional_int(form.get("business_app_id"))
+    if app_id == -1:
+        errors.append(FieldError("Choose a valid business application.", "business_app_id"))
+    sup_id = _optional_int(form.get("supplier_id"))
+    if sup_id == -1:
+        errors.append(FieldError("Choose a valid supplier.", "supplier_id"))
+
+    created = None
+    if not errors:
+        try:
+            created = catalogue.create_pre_install_decision(
+                db,
+                replace(scope, review=True),
+                title=title,
+                publisher=publisher,
+                decision=choice,
+                next_review=review,
+                personal_data=personal or None,
+                ai_use=ai or None,
+                notes=form.get("notes"),
+                conditions=form.get("conditions"),
+                reviewer_id=user.id,
+                business_app_id=app_id,
+                supplier_id=sup_id,
+                service_desk_ref=form.get("service_desk_ref"),
+                service_desk_url=form.get("service_desk_url"),
+                actor=user.email,
+            )
+            db.commit()
+        except PermissionError:
+            db.rollback()
+            raise HTTPException(403, "Company-wide permission to decide software is required.")
+        except catalogue.DecisionValidationError as exc:
+            db.rollback()
+            errors.append(FieldError(str(exc), exc.field))
+        except ValueError as exc:
+            db.rollback()
+            errors.append(FieldError(str(exc), "decision"))
+
+    if errors or created is None:
+        apps = db.scalars(
+            select(BusinessApplication)
+            .join(User, User.id == BusinessApplication.owner_id)
+            .where(
+                BusinessApplication.company_id == scope.company,
+                User.company_id == scope.company,
+                User.is_active.is_(True),
+            )
+            .order_by(BusinessApplication.name_key)
+        ).all()
+        suppliers = db.scalars(select(Supplier).order_by(Supplier.name)).all()
+        return render(
+            request,
+            "software_decision_new.html",
+            status_code=422,
+            nav="area_software",
+            scope=scope,
+            apps=apps,
+            suppliers=suppliers,
+            errors=errors,
+            values=form,
+        )
+
+    request.session["flash"] = f"Pre-install software decision saved for {created.title}."
+    query = urlencode({"company_id": scope.company})
+    return RedirectResponse(f"/software/{created.product}?{query}#decision", status_code=303)
+
+
 @router.get("/software/{product}")
 def product_page(product: str, request: Request, db: Session = Depends(get_db),
                  user: User = Depends(user_dep("viewer"))):
@@ -83,7 +271,11 @@ def decision(product: str, request: Request, db: Session = Depends(get_db),
     from app.connectors.services import software_catalogue as catalogue
     from app.platform.services.form_errors import FieldError
     scope = software_query.reader(db, user, request.query_params)
-    if not (scope.unrestricted and permissions.can(db, user, "suppliers", "edit")):
+    if not (
+        scope.unrestricted
+        and permissions.can(db, user, "suppliers", "edit")
+        and permissions.can(db, user, "assets", "edit")
+    ):
         raise HTTPException(403, "Company-wide permission to decide software is required.")
     selection = software_views.product_context(request.query_params)
     errors = []
@@ -103,15 +295,42 @@ def decision(product: str, request: Request, db: Session = Depends(get_db),
         errors.append(FieldError("Choose not assessed, none, AI feature or AI service.", "ai_use"))
     if len(form.get("notes", "")) > 2000:
         errors.append(FieldError("Keep notes to 2,000 characters.", "notes"))
+    if len(form.get("conditions", "")) > 2000:
+        errors.append(FieldError("Keep conditions to 2,000 characters.", "conditions"))
+    if len(form.get("service_desk_ref", "")) > 120:
+        errors.append(FieldError("Keep service desk reference to 120 characters.", "service_desk_ref"))
+    app_id = _optional_int(form.get("business_app_id"))
+    if app_id == -1:
+        errors.append(FieldError("Choose a valid business application.", "business_app_id"))
+    sup_id = _optional_int(form.get("supplier_id"))
+    if sup_id == -1:
+        errors.append(FieldError("Choose a valid supplier.", "supplier_id"))
     if not errors:
         try:
-            catalogue.decide(db, replace(scope, review=True), product, choice, next_review=review,
-                             personal_data=personal or None, ai_use=ai or None, notes=form.get("notes"),
-                             actor=user.email)
+            catalogue.decide(
+                db,
+                replace(scope, review=True),
+                product,
+                choice,
+                next_review=review,
+                personal_data=personal or None,
+                ai_use=ai or None,
+                notes=form.get("notes"),
+                conditions=form.get("conditions"),
+                reviewer_id=user.id,
+                business_app_id=app_id,
+                supplier_id=sup_id,
+                service_desk_ref=form.get("service_desk_ref"),
+                service_desk_url=form.get("service_desk_url"),
+                actor=user.email,
+            )
             db.commit()
         except PermissionError:
             db.rollback()
             raise HTTPException(403, "Company-wide permission to decide software is required.")
+        except catalogue.DecisionValidationError as exc:
+            db.rollback()
+            errors.append(FieldError(str(exc), exc.field))
         except ValueError as exc:
             db.rollback()
             errors.append(FieldError(str(exc), "decision"))

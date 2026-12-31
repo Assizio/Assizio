@@ -472,20 +472,17 @@ def _fill(db, person, who, admin):
     db.flush()
     comment = models.Comment(asset_id=asset.id, author_id=p, body=f"Mail {e}")
     page_comment = models.Comment(person_id=p, author_id=admin.id, body=f"{n} is on leave")
-    request = models.SoftwareRequest(application_name=f"App {p}", decision="approved", requester_email=e,
-                                     application_owner=n, owner_id=p, created_by=e)
-    db.add_all([comment, page_comment, request])
-    db.flush()
-    report = models.ProblemReport(uid=secrets.token_hex(16), kind="problem", body=f"I am {n}, reach me on {e}",
-                                  app_version="3.6.1", created_by_id=p, reporter_email=e, reporter_name=n)
-    db.add(report)
+    decision = models.SoftwareDecision(
+        company_id=person.company_id, product=f"app-{p}", title=f"App {p}", decision="approved",
+        decided_by=e, reviewer_id=p, notes=f"Contact {e}", conditions=f"Review with {e}",
+    )
+    db.add_all([comment, page_comment, decision])
     db.flush()
     product = models.LicenceProduct(tenant_id=TENANT, sku_id=f"sku-{p}")
     app_row = models.DirectoryApp(tenant_id=TENANT, object_id=f"app-{p}", kind="app", owner_object_ids=[oid])
     site = models.SharePointSite(tenant_id=TENANT, site_id=f"site-{p}", owner_object_ids=[oid])
-    alert = models.CoverageAlert(name=f"Alert {p}", name_key=f"alert {p}", created_by=e, updated_by=e, recipients=[e])
     alerts = models.AlertList(name=f"List {p}", name_key=f"list {p}", kinds={}, created_by=e, updated_by=e, recipients=[e])
-    db.add_all([product, app_row, site, alert, alerts, models.StockTake(started_by=e, finished_by=e, status="finished")])
+    db.add_all([product, app_row, site, alerts, models.StockTake(started_by=e, finished_by=e, status="finished")])
     db.flush()
     stock = db.query(models.StockTake).filter_by(started_by=e).one()
     db.add_all([
@@ -493,7 +490,6 @@ def _fill(db, person, who, admin):
         models.SavedFilter(user_id=p, name="Mine", name_key="mine", query=f"owner={e}"),
         models.ListView(user_id=p, company_id=person.company_id, list_key="assets", name="Saved assets",
                         name_key="saved assets", query="columns=name,asset_tag"),
-        models.LabelPreference(user_id=p, preset="a4", fields=[]),
         models.AccessLimit(tag_id=tag.id, user_id=p),
         models.StockTakeItem(stock_take_id=stock.id, asset_id=asset.id, asset_tag=asset.asset_tag, seen_by=e),
         models.AssetConfirmation(asset_id=asset.id, kind="owner", user_id=p, actor=e),
@@ -501,13 +497,15 @@ def _fill(db, person, who, admin):
                                actor=e, changed_at=now, detail={}),
         models.AssetCheckout(asset_id=other.id, user_id=p, recipient_email=e, recipient_name=n, checked_out_at=now,
                              checked_out_by=admin.email, notes=f"given to {e}"),
-        models.SoftwareReview(request_id=request.id, stage="infrastructure", reviewer=n),
+        models.SoftwareDecisionHistory(
+            company_id=person.company_id, decision_id=decision.id, stage="infrastructure", decision="approved",
+            reviewer_id=p, reviewer_name=n, notes=f"Checked by {e}",
+        ),
         models.CommentMention(comment_id=comment.id, user_id=p),
         models.RecordFollow(user_id=p, asset_id=asset.id),
         models.Notification(user_id=p, kind="mention", event="mentioned", asset_id=asset.id),
         models.NotificationPreference(user_id=p, kind="mention", channel="off"),
         models.ServiceRequest(sender_id=p, sender_email=e, recipients=[e, "desk@example.test"]),
-        models.SuggestionDismissal(check_key="leaver", subject_key=f"account:{TENANT}:{oid}", dismissed_by=e),
         models.DirectoryAccount(tenant_id=TENANT, entra_object_id=oid, user_id=p, display_name=n, email=e),
         models.DirectoryAccount(tenant_id=TENANT, entra_object_id=alt, user_id=p, display_name=f"{n} (admin)", email=alt_email),
         models.PersonDirectoryLink(person_id=p, tenant_id=TENANT, entra_object_id=alt, created_by=admin.email),
@@ -528,7 +526,6 @@ def _fill(db, person, who, admin):
                           summary=f"Handed to {e}", changes={"owner": {"new": e}}),
         models.EmailLog(template_key="invite", recipient=e, subject=f"Welcome {n}", transport="smtp", status="sent",
                         actor=admin.email),
-        models.ProblemReply(report_id=report.id, body=f"Replying to {e}", author_label="Support"),
         models.ApiToken(name="feed", token_sha256=models.hash_token(secrets.token_hex(8)), created_by=p),
         models.UserInvitation(user_id=p, token_sha256=models.hash_token(secrets.token_hex(8)),
                               expires_at=now + timedelta(days=3), created_by=admin.email),
@@ -536,24 +533,18 @@ def _fill(db, person, who, admin):
         models.PasswordReset(user_id=p, token_sha256=models.hash_token(secrets.token_hex(8)), expires_at=now),
         models.Job(kind="import", actor=e),
         models.AppSetting(key=f"note-{p}", value={"by": "x"}, updated_by=e),
-        models.CoverageAlertPerson(alert_id=alert.id, user_id=p),
         models.AlertListPerson(alert_list_id=alerts.id, user_id=p),
-        models.AlertSend(kind="coverage", source_id=alert.id, run_key=f"r{p}", address=e),
-        models.CoverageAlertExclusion(asset_id=asset.id, tool="defender", created_by=e),
+        models.AlertSend(kind="list", source_id=alerts.id, run_key=f"r{p}", address=e),
         models.Dashboard(owner_id=p, tiles=[], updated_by=e),
         models.Report(name=f"Report {p}", record_type="assets", owner_id=p),
     ])
     db.flush()
     if HAS_INTELLIGENCE:
-        from ee.intelligence.ai.models import AssistantGrant, QuickAnswerDraft, QuickAnswerLookup
+        from ee.intelligence.ai.models import AssistantGrant
 
-        draft = QuickAnswerDraft(report_id=report.id, requested_by=admin.email, text=f"Hi {n}, thanks")
-        db.add(draft)
-        db.flush()
-        db.add_all([
-            QuickAnswerLookup(draft_id=draft.id, tool="search", arguments={"q": e}),
+        db.add(
             AssistantGrant(user_id=p, client_id="c", client_name="Helper", resource="r", via="password", stamp="s"),
-        ])
+        )
         db.flush()
 
 
@@ -640,14 +631,15 @@ def test_erasure_every_record_in_the_map_is_pseudonymised_and_nothing_of_the_per
     assert _traces(db, [SUBJECT[1]], LEFT_ALONE | NAME_MAY_STAY) == set()
     # Records that are history stay: the same number of rows, except what existed only for the person.
     after = {t: len(rows) for t, rows in _all_rows(db).items()}
-    kept = ("audit_events", "email_log", "problem_reports", "asset_confirmations", "asset_checkouts", "stock_takes",
-            "stock_take_items", "source_records", "comments", "software_requests", "assets", "contracts", "suppliers")
+    kept = ("audit_events", "email_log", "asset_confirmations", "asset_checkouts", "stock_takes",
+            "stock_take_items", "source_records", "comments", "software_decisions", "software_decision_history",
+            "assets", "contracts", "suppliers")
     for table in kept:
         # the audit log only grows (the erasure entry, and the hand-over of their reports and dashboard)
         assert (after[table] >= before[table] + 1) if table == "audit_events" else (after[table] == before[table]), table
     for table in ("sign_in_accounts", "api_tokens", "saved_filters", "list_views", "team_members", "directory_accounts", "licence_holders",
                   "user_recovery_codes", "password_resets", "user_invitations", "notifications", "record_follows",
-                  "access_limits", "label_preferences", "coverage_alert_people", "alert_list_people",
+                  "access_limits", "alert_list_people",
                   "alert_sends", "directory_role_assignments", "person_directory_links", "directory_app_assignments",
                   "sharepoint_site_members", "notification_preferences",
                   *(("assistant_grants",) if HAS_INTELLIGENCE else ())):
@@ -682,12 +674,13 @@ def test_erasure_one_reference_runs_through_every_record_so_the_history_still_re
     assert db.query(models.AssetConfirmation).filter_by(actor=token).count() == 1
     assert db.query(models.SoftwareMapping).filter_by(actor=token).one().target == "example"
     assert db.query(models.StockTake).filter_by(started_by=token).count() == 1
-    report = db.query(models.ProblemReport).filter_by(created_by_id=subject.id).one()
-    assert (report.reporter_email, report.reporter_name) == (token, f"Erased person {ref}")
-    assert token in report.body and f"Erased person {ref}" in report.body
     assert db.query(models.SourceRecord).filter_by(external_id=f"dev-{subject.id}").one().payload["assigned_user_email"] == token
     checkout = db.query(models.AssetCheckout).filter_by(user_id=subject.id).one()
     assert (checkout.recipient_email, checkout.recipient_name) == (token, f"Erased person {ref}")
+    decision = db.query(models.SoftwareDecision).filter_by(product=f"app-{subject.id}").one()
+    assert decision.decided_by == token and token in (decision.notes or "") and token in (decision.conditions or "")
+    history = db.query(models.SoftwareDecisionHistory).filter_by(decision_id=decision.id).one()
+    assert history.reviewer_name == f"Erased person {ref}" and token in (history.notes or "")
     # the asset they owned still points at them, and the person page still opens
     assert db.query(models.Asset).filter_by(owner_id=subject.id).count() == 1
     assert db.query(models.Report).filter_by(owner_id=subject.id).count() == 0  # handed to the administrator
@@ -889,12 +882,12 @@ def test_erasure_every_column_that_names_a_person_is_in_the_map_or_excused():
     excused = {
         # configuration or system-written values, not records about a person
         ("integrations", "created_by"), ("collectors", "created_by"), ("job_runs", "message"),
-        ("telemetry_events", "person"), ("assistant_clients", "name"),
+        ("assistant_clients", "name"),
         ("service_desk_addresses", "address"), ("email_log", "transport"), ("directory_apps", "owner_tenant_id"),
-        ("collector_uploads", "run_key"), ("support_operators", "email"), ("support_operators", "display_name"),
-        ("users", "email"), ("quick_answer_drafts", "requested_by"), ("alert_sends", "address"),
+        ("collector_uploads", "run_key"),
+        ("users", "email"), ("alert_sends", "address"),
         ("asset_checkouts", "recipient_name"),
-        ("problem_report_replies", "author_label"), ("assistant_clients", "redirect_uris"), ("asset_links", "made_by"),
+        ("assistant_clients", "redirect_uris"), ("asset_links", "made_by"),
     }
     missing = []
     for table in Base.metadata.sorted_tables:
@@ -910,13 +903,23 @@ def test_erasure_a_namesake_is_never_changed(admin_client, db, erasure_world):
     twin = User(email="tara.two@erase.test", display_name=SUBJECT[1], role="viewer")
     db.add(twin)
     db.flush()
-    db.add(models.SoftwareRequest(application_name="Twin app", decision="approved", application_owner=SUBJECT[1],
-                                  decided_by=SUBJECT[1], owner_id=twin.id))
+    decision = models.SoftwareDecision(
+        company_id=twin.company_id, product="twin-app", title="Twin app", decision="approved",
+        decided_by=SUBJECT[1], reviewer_id=twin.id,
+    )
+    db.add(decision)
+    db.flush()
+    db.add(models.SoftwareDecisionHistory(
+        company_id=twin.company_id, decision_id=decision.id, stage="decision", decision="approved",
+        reviewer_id=twin.id, reviewer_name=SUBJECT[1],
+    ))
     db.commit()
     _erase(admin_client, subject)
     db.expire_all()
-    request = db.query(models.SoftwareRequest).filter_by(application_name="Twin app").one()
-    assert (request.application_owner, request.decided_by) == (SUBJECT[1], SUBJECT[1])
+    saved = db.query(models.SoftwareDecision).filter_by(product="twin-app").one()
+    saved_history = db.query(models.SoftwareDecisionHistory).filter_by(decision_id=saved.id).one()
+    assert saved.decided_by == SUBJECT[1]
+    assert saved_history.reviewer_name == SUBJECT[1]
     assert db.get(User, twin.id).display_name == SUBJECT[1]
 
 
@@ -961,8 +964,7 @@ def test_erasure_covers_the_person_who_asked_for_an_exchange_import(admin_client
 # ------------------------------------------------------------------ after a register goes back to Core (#1005, Task 2.6)
 IDENTITY_KINDS = ("directory_accounts", "directory_links", "directory_roles", "directory_app_assignments", "mailboxes",
                   "directory_app_owners", "sharepoint_site_members", "sharepoint_site_owners", "exchange_worker_jobs")
-AI_KINDS = ("assistant_previews", "assistant_calls", "assistant_codes", "assistant_grants", "quick_answer_drafts",
-            "quick_answer_lookups")
+AI_KINDS = ("assistant_previews", "assistant_calls", "assistant_codes", "assistant_grants")
 
 
 @pytest.fixture()

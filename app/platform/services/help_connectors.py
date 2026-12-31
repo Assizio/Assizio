@@ -19,7 +19,7 @@ _MS_MARKS = ("Microsoft, Azure, Configuration Manager, Defender, Entra, Intune a
 
 # The Microsoft 365 imports have no connector kind of their own: each names its module here ("" is Assizio Core).
 _IMPORT_MODULES: dict[str, str] = {
-    "people-import": "", "licences": "", "warranty": "",
+    "people-import": "", "licences": "",
     "directory": entitlements.IDENTITY, "sharepoint": entitlements.IDENTITY, "mailboxes": entitlements.IDENTITY,
 }
 # Who to ask, on a register we host and on one the organisation runs itself (#1006).
@@ -206,7 +206,7 @@ CONNECTOR_PAGES: dict[str, dict] = {
         ),
         "fails": [
             "A sync that finds no hosts and no machines at all fails, because vCenter shows only what the account may see.",
-            "A machine that vCenter stops reporting appears under Governance, Missing from vCenter (the page is headed "
+            "A machine that vCenter stops reporting appears under Inventory, Missing from vCenter (the page is headed "
             "No longer in vCenter) once the grace period has passed. Nothing changes until you retire it.",
             "A sync makes two requests for each powered-on machine and one for each powered-off machine, so a large estate "
             "takes a while. Schedule it overnight with the other connectors.",
@@ -252,7 +252,7 @@ CONNECTOR_PAGES: dict[str, dict] = {
             "tab of Hierarchy Settings can also exclude the register's account.",
             "When the site replaces its self-signed certificate, the test and the sync fail with a certificate error until "
             "the new certificate is pasted.",
-            "A machine that Configuration Manager stops reporting appears under Governance, Missing from Configuration "
+            "A machine that Configuration Manager stops reporting appears under Inventory, Missing from Configuration "
             "Manager (the page is headed No longer in Configuration Manager) once the grace period has passed. "
             "Nothing changes until you retire it.",
             "A sync that returns no devices fails.",
@@ -303,7 +303,7 @@ CONNECTOR_PAGES: dict[str, dict] = {
             "shows the code only, not the rest of Microsoft's message.",
             "AuthorizationFailed means the app registration is missing the Reader role. See the role steps above.",
             "An Azure sync that returns no machines at all fails, rather than marking every machine as missing.",
-            "A machine that Azure stops reporting appears under Governance, Missing from Azure (the page is headed No "
+            "A machine that Azure stops reporting appears under Inventory, Missing from Azure (the page is headed No "
             "longer in Azure) once the grace period (7 days by default) has passed. Nothing changes until you retire it.",
         ],
         "notes": [
@@ -490,31 +490,6 @@ CONNECTOR_PAGES: dict[str, dict] = {
             "Without it the import reads the accounts through Microsoft Graph, and the send on behalf delegates are not read.",
         ],
         "microsoft": True,
-    },
-    "warranty": {
-        "title": "Warranty lookups (Lenovo)",
-        "index": "Warranty dates for Lenovo devices, looked up with Lenovo by serial number only.",
-        "intro": "Warranty lookups ask Lenovo for the warranty dates of Lenovo devices. Dell and HP are not offered yet.",
-        "reads": (
-            "The warranty start and end dates of each Lenovo device, by its serial number. Only the serial number of a device "
-            "whose manufacturer names Lenovo is sent to Lenovo. The latest end date and the earliest start date among the "
-            "warranties and contracts that Lenovo lists for the device are used. A date someone typed is kept unless the "
-            "Replace dates people typed setting is on. The warranty alerts use these dates."
-        ),
-        "needs": [
-            "A client ID that Lenovo issues to customers through their account manager. Enter it under Settings, Connectors, "
-            "Warranty lookups. It is stored encrypted and never shown again.",
-            "Switch Look up Lenovo devices on, and save.",
-        ],
-        "test": (
-            "Choose Test connection. It checks the client ID without sending the serial number of any device."
-        ),
-        "fails": [
-            "Each night, and when an admin chooses Look up now, a device is looked up when it has a serial number and was "
-            "never checked, or was last checked 30 days ago.",
-            "Dell and HP are not offered, because their warranty documentation is behind a partner sign-in.",
-        ],
-        "microsoft": False,
     },
 }
 

@@ -13,8 +13,8 @@
 (function (root) {
   "use strict";
 
-  var KINDS = ["assets", "people", "contracts", "suppliers", "requests"];
-  var RECORD = /^\/(assets|people|contracts|suppliers|requests)\/([0-9]{1,10})$/;
+  var KINDS = ["assets", "people", "contracts", "suppliers"];
+  var RECORD = /^\/(assets|people|contracts|suppliers)\/([0-9]{1,10})$/;
   // Elements a summary copy loses before it is inserted (design call 7).
   var DROP_TAGS = ["script", "style", "link", "meta", "base", "iframe", "object", "embed", "frame", "frameset",
                    "template", "noscript", "form"];

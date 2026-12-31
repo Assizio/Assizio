@@ -3,8 +3,8 @@
 {% block title %}{{ title }} &middot; Suggestions &middot; {{ branding.product_name }}{% endblock %}
 {% block crumb_tail %}<li class="path__step path__step--last"><span aria-current="page">{{ title }}</span></li>{% endblock %}
 {% block content %}
-{# DDR-015: a case's Update case, Record ticket update or Dismiss, as a page of its own. The fields and the
-   destination are those of the inline forms this replaces (POST /suggestions/inbox/{id}/case or /dismiss). #}
+{# DDR-039: Update case (with Authorised Owner Picker), Record ticket update, or Dismiss as standalone no-JS pages
+   (and loaded inline/in sheet by case-sheet.js). #}
 {% call page_head(title, purpose=c.title) %}
     <a class="btn secondary" href="{{ cancel }}">Cancel</a>
   {% endcall %}
@@ -15,6 +15,9 @@
 <section class="card sugg-page">
   <p class="sugg-page__meta"><span class="badge {{ c.severity_badge }}">{{ c.severity_label }}</span> {{ c.rule_label }}{% if c.entity_label %} &middot; {% if c.internal_url %}<a href="{{ c.internal_url }}">{{ c.entity_label }}</a>{% else %}{{ c.entity_label }}{% endif %}{% endif %}</p>
   {% if c.rationale %}<p>{{ c.rationale }}</p>{% endif %}
+  {% if c.is_open and c.evidence_completeness != 'complete' and c.feed_completeness_note %}
+  <p class="sugg-feed-warn" role="note">{{ c.feed_completeness_note }}</p>
+  {% endif %}
   {% if form_name == "update" %}
   <form method="post" action="/suggestions/inbox/{{ c.id }}/case" class="form-grid">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -22,10 +25,17 @@
     <input type="hidden" name="revision" value="{{ c.revision }}">
     <div class="field"><label for="case-action">Action</label><select id="case-action" name="action">
       {% if c.case_state in ('resolved', 'dismissed') %}<option value="reopen">Reopen</option>
-      {% else %}<option value="assign">Assign to me</option>
+      {% else %}<option value="assign">Assign / change owner</option>
+      <option value="assign_me">Assign to me</option>
       <option value="investigate">Start investigating</option>
       <option value="resolve">Verify the finding and resolve</option>{% endif %}
     </select></div>
+    {% if c.case_state not in ('resolved', 'dismissed') %}
+    <div class="field"><label for="case-owner">Owner (authorised users only)</label><select id="case-owner" name="owner_id">
+      <option value="__unassign__"{% if not c.owner_id %} selected{% endif %}>Unassigned</option>
+      {% for uid, ulabel in c.owner_choices %}<option value="{{ uid }}"{% if c.owner_id == uid %} selected{% endif %}>{{ ulabel }}</option>{% endfor %}
+    </select><p class="help">Only active non-staff users authorised to access and act on this subject are listed.</p></div>
+    {% endif %}
     <div class="field"><label for="case-reason">Reason</label><input id="case-reason" name="reason" required maxlength="300"></div>
     <p><button class="btn" type="submit">Save decision</button></p>
   </form>
@@ -48,7 +58,7 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     {{ kept_fields }}
     <div class="field"><label for="d-reason">Why are you dismissing it? (optional)</label><input type="text" id="d-reason" name="reason" maxlength="300">
-      <p class="help">It will not be suggested again unless the risk gets worse.</p></div>
+      <p class="help">It will not be suggested again unless the risk gets worse or the facts change.</p></div>
     <p><button class="btn danger" type="submit">Dismiss this suggestion</button></p>
   </form>
   {% endif %}

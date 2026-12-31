@@ -23,33 +23,31 @@ TASKS = {
             "/assets", "/assets/area/hardware", "/software", "/assets/area/cloud", "/assets/area/identities",
             "/assets/area/data", "/assets/area/other", "/licences", "/directory", "/mailboxes", "/sharepoint",
             "/business-apps", "/services", "/people", "/teams", "/suppliers", "/contracts", "/discovered",
-            "/locations", "/disposals", "/repairs", "/moves", "/stock-takes", "/stock",
+            "/locations", "/disposals", "/repairs", "/moves",
         },
-        "report": {"/reports/leavers", "/renewals", "/reports/checkouts"},
+        "report": {"/reports/leavers", "/renewals", "/reports/checkouts",
+                   "/integrations/vcenter/missing", "/integrations/configmgr/missing", "/integrations/azure/missing"},
         "ingestion": {"/connections/sync"},  # #276 delegated action only. No source configuration.
     },
     "graph": {"report": {"/explore"}},
     "governance": {
-        "report": {"/reports/coverage-gaps", "/reports/service-gaps", "/reports/coverage", "/reports/software",
-                   "/integrations/vcenter/missing", "/integrations/configmgr/missing", "/integrations/azure/missing"},
-        "policy": {"/reports/coverage-policies", "/reports/confirmations", "/suggestions", "/software/evidence/review"},
+        "report": {"/reports/coverage-gaps", "/reports/service-gaps", "/reports/coverage", "/reports/software"},
+        "policy": {"/reconciliation", "/reports/coverage-policies", "/reports/confirmations", "/suggestions", "/software/evidence/review"},
     },
-    "intelligence": {"report": {"/reports/query", "/reports/builder", "/reports/trends", "/export/register", "/audit"}},
-    "requests": {"record-list": {"/requests"}},
+    "intelligence": {"report": {"/reports/query", "/reports/builder", "/reports/trends", "/export/register", "/reports/first-discovery", "/audit"}},
     "help": {
         "report": {"/help", "/whats-new", "/roadmap"},  # informational pages only
-        "record-list": {"/report", "/my-reports", "/feature-requests"},
     },
     "account": {"configuration": {"/account"}},
     "People and access": {
         "configuration": {"/admin/sign-in", "/admin/ai"},
-        "record-list": {"/admin/users", "/admin/users/end-users", "/admin/companies", "/admin/tokens",
+        "record-list": {"/admin/users", "/admin/users/end-users", "/admin/tokens",
                         "/admin/service-accounts"},
         "policy": {"/admin/roles"},
         "ingestion": {"/admin/people-import"},
     },
     "Data sources": {
-        "configuration": {"/admin/relationship-evidence", "/integrations", "/admin/warranty", "/freshservice",
+        "configuration": {"/admin/relationship-evidence", "/integrations", "/freshservice", "/admin/field-priorities",
                           "/admin/observed-connections", "/admin/software-sources", "/mailboxes/settings"},
     },
     "Register set-up": {
@@ -59,12 +57,11 @@ TASKS = {
     },
     "Alerts": {
         "configuration": {"/admin/email", "/admin/notifications"},
-        "policy": {"/admin/email-alerts", "/admin/coverage-alerts", "/admin/suggestions"},
+        "policy": {"/admin/email-alerts", "/admin/suggestions"},
     },
     "Appearance": {"configuration": {"/admin/branding", "/admin/dashboard"}},
     "System": {
-        "report": {"/audit", "/admin/backups", "/admin/telemetry"},
-        "record-list": {"/admin/problem-reports"},
+        "report": {"/audit", "/admin/backups"},
     },
 }
 
@@ -73,21 +70,20 @@ TASKS = {
 TABS = {
     "/admin/sign-in": {
         "sign_in": "/admin/sign-in", "users": "/admin/users", "end_users": "/admin/users/end-users",
-        "people_import": "/admin/people-import", "roles": "/admin/roles", "companies": "/admin/companies",
+        "people_import": "/admin/people-import", "roles": "/admin/roles",
     },
     "/integrations": {
-        "integrations": "/integrations", "warranty": "/admin/warranty", "freshservice": "/freshservice",
+        "integrations": "/integrations", "freshservice": "/freshservice",
         "observed_connections": "/admin/observed-connections", "software_sources": "/admin/software-sources",
     },
     "/admin/email": {"email": "/admin/email", "admin_notifications": "/admin/notifications"},
     "/admin/email-alerts": {
-        "email_alerts": "/admin/email-alerts", "coverage_alerts": "/admin/coverage-alerts",
+        "email_alerts": "/admin/email-alerts",
         "admin_suggestions": "/admin/suggestions",
     },
     "/admin/categories": {"categories": "/admin/categories", "fields": "/admin/fields"},
     "/admin/owner-confirmation": {"owner_confirmation": "/admin/owner-confirmation", "checkout_admin": "/admin/checkout"},
     "/admin/modules": {"modules": "/admin/modules", "editions": "/editions"},
-    "/admin/backups": {"backups": "/admin/backups", "telemetry_notice": "/admin/telemetry"},
 }
 
 

@@ -5,23 +5,27 @@ import functools
 
 import anyio.to_thread
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import RedirectResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from starlette.datastructures import UploadFile
 from sqlalchemy import false
-from sqlalchemy.orm import Query, Session, selectinload
+from sqlalchemy.orm import Session, selectinload
 
-from app.models import Asset, Company, Contract, ContractAsset, Location, Supplier, User, today_utc, utcnow
-from app.connectors.reconcile import _TagAllocator
-from app.register.routes.assets import _asset_to_form
-from app.deps import get_db, user_dep
+from app.models import (
+    Asset,
+    Company,
+    Contract,
+    ContractAsset,
+    ReconciliationQueueItem,
+    User,
+    today_utc,
+    utcnow,
+)
+from app.deps import form_fields, get_db, user_dep
 from app.security import require_csrf
 from app.register.services import asset_filters, contract_filters
-from app.register.services import assets as asset_service
-from app.platform.services import audit
-from app.platform.services import companies
-from app.platform.services import permissions
+from app.register.services import csv_import_service
+from app.platform.services import companies, permissions
 from app.register.services import custom_fields
-from app.register.services import register_conflicts
 from app.platform.services import csvio
 from app.register.services import filter_values, list_filters, register_lists
 from app.reporting.services import coverage_dates, reports
@@ -446,8 +450,72 @@ def export_register(
 
 
 # ---------------------------------------------------------------------------
-# Two-step asset import (dry run, then apply)
+# Unified CSV/spreadsheet asset import (mapping, dry-run preview, sync/worker apply)
 # ---------------------------------------------------------------------------
+
+def _can_auto_create_lookups(db: Session, user: User) -> bool:
+    return permissions.can(db, user, "assets", "edit") or permissions.can(db, user, "suppliers", "edit")
+
+
+def _render_import(
+    request: Request,
+    db: Session,
+    user: User,
+    *,
+    error: str | None = None,
+    job=None,
+    unknown_headers: list[str] | None = None,
+    summary: dict | None = None,
+    token: str | None = None,
+) -> Response:
+    return render(
+        request,
+        "import_wizard.html",
+        nav="assets",
+        columns=import_columns(db),
+        can_auto_create_lookups=_can_auto_create_lookups(db, user),
+        sync_threshold=csv_import_service.SYNC_APPLY_THRESHOLD,
+        error=error,
+        job=job,
+        unknown_headers=unknown_headers or [],
+        summary=summary,
+        token=token,
+    )
+
+
+def _plan_row(
+    db: Session,
+    settings: Settings,
+    row_number: int,
+    row: dict[str, str],
+    *,
+    targets=None,
+    user: User | None = None,
+) -> tuple[dict, str, list[str]]:
+    """Backwards-compatible single-row planner delegating to ``csv_import_service._plan_row_form``."""
+    tag = (row.get("asset_tag") or "").strip()
+    existing = None
+    if tag:
+        existing = (
+            targets.get(tag)
+            if targets is not None
+            else db.query(Asset).filter(Asset.asset_tag == tag).first()
+        )
+        if existing is None:
+            return {}, "update", [f"Row {row_number}: Unknown asset tag '{tag}'."]
+    mode = "update" if existing else "create"
+    form_values, errors = csv_import_service._plan_row_form(
+        db,
+        row_number,
+        row,
+        existing,
+        user=user,
+        auto_create_lookups=False,
+        pending_suppliers={},
+        pending_locations={},
+    )
+    return form_values, mode, errors
+
 
 @router.get("/import/assets")
 def import_page(
@@ -455,8 +523,8 @@ def import_page(
     db: Session = Depends(get_db),
     user: User = Depends(user_dep("editor", unlimited=True)),
 ) -> Response:
-    """The CSV import form: upload for a dry run, then apply with the confirm checkbox."""
-    return render(request, "import.html", nav="assets", columns=import_columns(db))
+    """The CSV import wizard: upload, map columns if needed, preview, then apply."""
+    return _render_import(request, db, user)
 
 
 @router.post("/import/assets")
@@ -466,360 +534,254 @@ async def import_assets(
     user: User = Depends(user_dep("editor", unlimited=True)),
     _csrf: object = Depends(require_csrf),
 ) -> Response:
-    """POST a file for the dry run, or the stored token with confirm to apply it.
-
-    Stays async for the body: the form and, for an upload, the first MAX_UPLOAD_BYTES+1
-    bytes are read on the loop; planning, applying and all database work then run in a
-    worker thread (anyio.to_thread), never on the event loop.
-    """
+    """POST a file for column-mapping / dry-run preview, or a preview token + confirm to apply."""
     form = await request.form()
     file = form.get("file")
     if isinstance(file, UploadFile) and file.filename:
-        data = await file.read(csvio.MAX_UPLOAD_BYTES + 1)  # never pull more than the limit into memory
-        return await anyio.to_thread.run_sync(functools.partial(_dry_run, request, db, user, data))
+        data = await file.read(csvio.MAX_BACKGROUND_UPLOAD_BYTES + 1)
+        auto_create = str(form.get("auto_create_lookups") or "") == "1"
+        return await anyio.to_thread.run_sync(
+            functools.partial(_dry_run, request, db, user, data, file.filename, auto_create)
+        )
     token = str(form.get("token") or "").strip()
     if token and form.get("confirm"):
-        return await anyio.to_thread.run_sync(functools.partial(_apply, request, db, user, token))
-    return render(
-        request,
-        "import.html",
-        nav="assets",
-        columns=import_columns(db),
-        error="Choose a CSV file to import.",
-    )
-
-
-def _lookup(db: Session, key: str, query: Query, field: str) -> dict[str, int]:
-    """Lower-cased value to id map for import matching, cached on the session for the request."""
-    cache = db.info.setdefault("import_lookups", {})
-    if key not in cache:
-        cache[key] = {str(getattr(row, field)).lower(): row.id for row in query.all()}
-    return cache[key]
-
-
-def _changes_person(users: dict[str, int], email: str, current: int | None) -> bool:
-    """Whether a person cell says anything but the stored person (a blank cell clears, an unknown address is a change)."""
-    if not email:
-        return current is not None
-    return users.get(email.lower()) is None or users[email.lower()] != current
-
-
-def _plan_row(db: Session, settings: Settings, row_number: int, row: dict[str, str], *, targets=None,
-              user: User | None = None) -> tuple[dict, str, list[str]]:
-    """Build the form values for one import row.
-
-    Returns (form, mode, errors) where mode is 'update' when asset_tag matches an
-    existing asset and 'create' when it is blank. Emails and location/supplier names
-    are mapped to ids; unknown values are row errors. source and last_seen are ignored.
-    """
-    errors: list[str] = []
-    tag = (row.get("asset_tag") or "").strip()
-    existing = None
-    if tag:
-        existing = (targets.get(tag) if targets is not None else
-                    db.query(Asset).filter(Asset.asset_tag == tag).first())
-        if existing is None:
-            return {}, "update", [f"Row {row_number}: Unknown asset tag '{tag}'."]
-    mode = "update" if existing else "create"
-    form_values = _asset_to_form(existing, db) if existing else {"currency": "GBP", "lifecycle_stage": "in_use"}
-
-    # Without People access the person columns may only repeat what is stored, as the asset form keeps them (after
-    # 3.19.1). Refused before anything about the address is looked up or said.
-    may_people = user is None or permissions.can(db, user, "people")
-    users = _lookup(db, "user_email", db.query(User).order_by(User.id), "email")
-    locations = _lookup(db, "location_name", db.query(Location).order_by(Location.id), "name")
-    suppliers = _lookup(db, "supplier_name", db.query(Supplier).order_by(Supplier.id), "name")
-
-    for key, value in row.items():
-        value = (value or "").strip()
-        if key in ("asset_tag", "source", "last_seen"):
-            continue  # the tag is handled above; source and last_seen are never imported
-        if key == "company":
-            # #273: matched by name; a blank cell leaves the company as it is (a new asset gets the importer's own).
-            if value:
-                company_id = _lookup(db, "company_name", db.query(Company).order_by(Company.id), "name_key").get(
-                    value.lower())
-                if company_id is None:
-                    errors.append(f"Row {row_number}: Company '{value}' is not a known company.")
-                elif user is not None and company_id != user.company_id and not companies.may_switch(user):
-                    errors.append(f"Row {row_number}: Only an Owner can choose another company.")  # #851
-                else:
-                    form_values["company_id"] = str(company_id)
-            continue
-        if key in ("owner_email", "custodian_email"):
-            field = "owner_id" if key == "owner_email" else "custodian_id"
-            label = "Owner email" if key == "owner_email" else "Custodian email"
-            if not may_people and _changes_person(users, value, getattr(existing, field, None)):
-                errors.append(f"Row {row_number}: {label}: {asset_service.PEOPLE_REFUSED}")
-            elif not value:
-                form_values[field] = ""
-            else:
-                user_id = users.get(value.lower())
-                current = getattr(existing, field, None) if existing else None
-                if user_id is None:
-                    errors.append(f"Row {row_number}: {label} '{value}' is not a known user.")
-                else:
-                    matched_user = db.get(User, user_id) if user_id != current else None
-                    if (user is not None and matched_user is not None
-                            and not companies.person_in_reach(db, user, matched_user)):  # #851
-                        errors.append(f"Row {row_number}: {label} '{value}' is not a known user.")
-                    elif user_id != current and (matched_user is None or not matched_user.is_active):
-                        # Same rule as discovered-asset triage. An unchanged row naming a former
-                        # owner still imports, so an export can always be re-imported.
-                        errors.append(f"Row {row_number}: {label} '{value}' belongs to a deactivated user.")
-                    else:
-                        form_values[field] = str(user_id)
-        elif key in ("location", "supplier"):
-            field = "location_id" if key == "location" else "supplier_id"
-            names = locations if key == "location" else suppliers
-            if not value:
-                form_values[field] = ""
-            else:
-                entity_id = names.get(value.lower())
-                if entity_id is None:
-                    errors.append(f"Row {row_number}: {key.capitalize()} '{value}' is not a known {key}.")
-                else:
-                    form_values[field] = str(entity_id)
-        elif key.startswith(custom_fields.CSV_PREFIX):
-            # Custom field (1.5.0): people are given by email address, a tick box cell of
-            # yes/true/1/on means ticked (app/register/services/custom_fields.py applies that reading),
-            # and a blank cell clears the value. apply_asset_form validates and stores it.
-            field_def = custom_fields.get(db, key[len(custom_fields.CSV_PREFIX):])
-            if field_def is None:
-                continue  # parse_upload only ever hands back columns of defined fields
-            current = custom_fields.values_of(existing).get(field_def.key) if existing else None
-            if field_def.type == "person" and not may_people and _changes_person(users, value, current):
-                errors.append(f"Row {row_number}: {field_def.label}: {asset_service.PEOPLE_REFUSED}")
-                continue
-            converted, message = custom_fields.from_csv_value(db, field_def, value)
-            if message:
-                errors.append(f"Row {row_number}: {message}")
-            elif (field_def.type == "person" and converted and user is not None and int(converted) != current
-                    and not companies.person_in_reach(db, user, db.get(User, int(converted)))):  # #851, as for owner
-                errors.append(f"Row {row_number}: {field_def.label}: '{value}' is not a known user.")
-            else:
-                form_values[field_def.form_key] = converted
-        else:
-            form_values[key] = value
-    return form_values, mode, errors
-
-
-def _plan_rows(db: Session, settings: Settings, rows: list[dict[str, str]],
-               user: User) -> tuple[list[tuple], list[str]]:
-    """Plan every row without committing: each plan is (row, mode, form, target, before). Only assets of the
-    person's own company are matched by tag, and a new one joins it (#851).
-
-    New rows are planned on throwaway Asset objects; existing rows are planned on the
-    real asset (the caller must roll back afterwards so nothing is saved).
-    """
-    plans: list[tuple] = []
-    errors: list[str] = []
-    first_row_for_tag: dict[str, int] = {}
-    wanted = sorted({tag for row in rows if (tag := (row.get("asset_tag") or "").strip())})
-    targets = {}
-    for start in range(0, len(wanted), 500):
-        batch = db.query(Asset).filter(Asset.asset_tag.in_(wanted[start:start + 500]),
-                                       Asset.company_id == user.company_id).order_by(Asset.asset_tag)
-        targets.update((a.asset_tag, a) for a in batch.with_for_update())
-    for row_number, row in enumerate(rows, start=2):
-        tag = (row.get("asset_tag") or "").strip()
-        if tag:
-            if tag in first_row_for_tag:
-                errors.append(f"Row {row_number}: asset tag '{tag}' already appears on row {first_row_for_tag[tag]}.")
-                continue
-            first_row_for_tag[tag] = row_number
-        form_values, mode, row_errors = _plan_row(db, settings, row_number, row, targets=targets, user=user)
-        if row_errors:
-            errors.extend(row_errors)
-            continue
-        if mode == "update":
-            target = targets[tag]
-            assert target is not None
-            before = asset_service.asset_snapshot(target)
-        else:
-            target = Asset(company_id=user.company_id)
-            before = None
-        protected = asset_service.person_values(db, target)
-        apply_errors = asset_service.apply_asset_form(target, form_values, db, settings)
-        # The asset form's two rules on people (after 3.19.1): only People access changes an assignment (a change of
-        # category can clear one), and owner, custodian and assigned user belong to the asset's company.
-        if not permissions.can(db, user, "people") and asset_service.person_values(db, target) != protected:
-            apply_errors.append(asset_service.PEOPLE_REFUSED)
-        company_id = form_values.get("company_id")
-        apply_errors.extend(register_conflicts.check_people(db, target,
-                                                            db.get(Company, int(company_id)) if company_id else None))
-        if apply_errors:
-            errors.extend(f"Row {row_number}: {message}" for message in apply_errors)
-            continue
-        plans.append((row_number, mode, form_values, target, before))
-    return plans, errors
-
-
-def _summary(rows: list[dict], plans: list[tuple], errors: list[str]) -> dict:
-    """Counts and the first 200 row errors for the dry run summary block."""
-    return {
-        "rows": len(rows),
-        "to_create": sum(1 for plan in plans if plan[1] == "create"),
-        "to_update": sum(1 for plan in plans if plan[1] == "update"),
-        "error_rows": len(rows) - len(plans),
-        "row_errors": errors[:200],
-    }
-
-
-def _dry_run(request: Request, db: Session, user: User, data: bytes) -> Response:
-    """Parse and plan an upload without saving; show the counts and, when clean, the confirm form.
-
-    Runs in a worker thread (see import_assets): `data` is the upload already read,
-    capped at MAX_UPLOAD_BYTES+1 bytes by the caller.
-    """
-    columns = [key for key, _ in import_columns(db)]
-    if len(data) > csvio.MAX_UPLOAD_BYTES:
-        return render(
-            request, "import.html", nav="assets", columns=import_columns(db), error="The file is larger than 5 MB."
+        force_bg = str(form.get("background") or "") == "1"
+        return await anyio.to_thread.run_sync(
+            functools.partial(_apply, request, db, user, token, force_bg)
         )
-    try:
-        rows = csvio.parse_upload(data, columns)
-    except csvio.CsvImportError as exc:
-        return render(request, "import.html", nav="assets", columns=import_columns(db), error=str(exc))
+    return _render_import(request, db, user, error="Choose a CSV file to import.")
 
-    plans, errors = _plan_rows(db, request.app.state.settings, rows, user)
-    db.rollback()  # planning must never leave changes behind
-    db.expire_all()
 
-    token = csvio.store_pending(request.session, data) if not errors else None
+@router.post("/import/assets/map")
+def import_assets_map(
+    request: Request,
+    form: dict[str, str] = Depends(form_fields),
+    db: Session = Depends(get_db),
+    user: User = Depends(user_dep("editor", unlimited=True)),
+    _csrf: object = Depends(require_csrf),
+) -> Response:
+    """Save/apply a column mapping (or toggle opt-in lookup auto-creation) and compute the dry-run preview."""
+    submitted = {str(k): str(v) for k, v in form.items()}
+    return _map_and_preview(request, db, user, submitted)
+
+
+@router.get("/import/assets/jobs/{token}")
+def import_job_status_page(
+    token: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(user_dep("editor", unlimited=True)),
+) -> Response:
+    """Progress and duplicate-review page for a CSV import job (works with or without JS)."""
+    job = csv_import_service.get_owned_job(db, token, user)
+    if job is None:
+        raise HTTPException(404, "Import job not found.")
+    queue_q = db.query(ReconciliationQueueItem).filter(
+        ReconciliationQueueItem.import_job_id == job.id,
+    )
+    if not companies.may_switch(user):
+        queue_q = queue_q.filter(ReconciliationQueueItem.company_id == user.company_id)
+    queued_items = queue_q.order_by(ReconciliationQueueItem.id.asc()).limit(200).all()
     return render(
         request,
-        "import.html",
+        "import_job_status.html",
         nav="assets",
-        columns=import_columns(db),
-        summary=_summary(rows, plans, errors),
-        token=token,
+        job=job,
+        queued_items=queued_items,
     )
 
 
-def _apply(request: Request, db: Session, user: User, token: str) -> Response:
-    """Apply a claimed dry-run upload in one transaction, or re-render with the row errors.
+@router.get("/import/assets/jobs/{token}/status")
+def import_job_status_json(
+    token: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(user_dep("editor", unlimited=True)),
+) -> JSONResponse:
+    """Live JSON status endpoint polled by ``import-progress.js``."""
+    job = csv_import_service.get_owned_job(db, token, user)
+    if job is None:
+        raise HTTPException(404, "Import job not found.")
+    return JSONResponse(
+        {
+            "status": job.status,
+            "total_rows": job.total_rows,
+            "processed_rows": job.processed_rows,
+            "created_count": job.created_count,
+            "updated_count": job.updated_count,
+            "unchanged_count": job.unchanged_count,
+            "ambiguous_count": job.ambiguous_count,
+            "error_count": job.error_count,
+            "error_message": job.error_message,
+        }
+    )
 
-    The pending file is claimed atomically first (csvio.claim_pending): two applies
-    with the same token race on os.replace, so exactly one proceeds and the other
-    finds the source gone and changes nothing.
-    """
+
+def _dry_run(
+    request: Request,
+    db: Session,
+    user: User,
+    data: bytes,
+    filename: str,
+    auto_create_lookups: bool,
+) -> Response:
     columns = [key for key, _ in import_columns(db)]
-    if not csvio.pending_owned(request.session, token):
-        return render(
+    if len(data) > csvio.MAX_BACKGROUND_UPLOAD_BYTES:
+        return _render_import(request, db, user, error="The file is larger than 50 MB.")
+    try:
+        job, unknown_headers = csv_import_service.create_or_update_job_from_upload(
+            db,
+            request.app.state.settings,
+            user,
+            data,
+            filename,
+            columns,
+            auto_create_lookups=auto_create_lookups,
+        )
+    except csvio.CsvImportError as exc:
+        db.rollback()
+        return _render_import(request, db, user, error=str(exc))
+
+    csv_import_service.remember_session_token(request.session, job.token)
+    if job.status == "mapping":
+        return _render_import(request, db, user, job=job, unknown_headers=unknown_headers)
+
+    summary = job.summary_json or {}
+    token = job.token if not summary.get("error_rows") else None
+    return _render_import(request, db, user, job=job, summary=summary, token=token)
+
+
+def _map_and_preview(
+    request: Request,
+    db: Session,
+    user: User,
+    submitted: dict[str, str],
+) -> Response:
+    job_token = (submitted.get("job_token") or "").strip()
+    if not csv_import_service.owns_session_token(request.session, job_token):
+        return _render_import(
             request,
-            "import.html",
-            nav="assets",
-            columns=import_columns(db),
+            db,
+            user,
             error="This import has expired or does not belong to you. Upload the file again.",
         )
-    claimed = csvio.claim_pending(token)
-    if claimed is None:
-        return render(
+    job = csv_import_service.get_owned_job(db, job_token, user)
+    if job is None or job.status not in ("mapping", "preview") or job.expires_at <= utcnow():
+        csv_import_service.discard_session_token(request.session, job_token)
+        return _render_import(
             request,
-            "import.html",
-            nav="assets",
-            columns=import_columns(db),
-            error="This import has already been applied or has expired.",
-        )
-    try:
-        data = claimed.read_bytes()
-    except OSError:
-        csvio.delete_claim(claimed)
-        csvio.discard_pending(request.session, token)
-        return render(
-            request,
-            "import.html",
-            nav="assets",
-            columns=import_columns(db),
-            error="This import has already been applied or has expired.",
-        )
-    try:
-        rows = csvio.parse_upload(data, columns)
-    except csvio.CsvImportError as exc:
-        csvio.restore_claim(claimed)
-        return render(request, "import.html", nav="assets", columns=import_columns(db), error=str(exc))
-
-    plans, errors = _plan_rows(db, request.app.state.settings, rows, user)
-    if errors:
-        db.rollback()  # nothing saved
-        db.expire_all()
-        # The page that follows shows the errors and no apply button, so the stored upload could
-        # never be applied again; delete it rather than leave it behind (2.12.0 review fix).
-        csvio.delete_claim(claimed)
-        csvio.discard_pending(request.session, token)
-        return render(
-            request, "import.html", nav="assets", columns=import_columns(db), summary=_summary(rows, plans, errors)
-        )
-
-    created_tags: list[str] = []
-    updated_tags: list[str] = []
-    unchanged = 0
-    # One rescan per category for the whole import (reconcile._TagAllocator): the
-    # first allocation per prefix scans the table and takes the write lock, the rest
-    # only bump the counter, like a connector sync.
-    allocator = _TagAllocator(db)
-    try:
-        for _row, mode, _form_values, target, before in plans:
-            company_id = int(_form_values["company_id"]) if _form_values.get("company_id") else None
-            if mode == "create":
-                if company_id is not None:
-                    target.company_id = company_id
-                target.asset_tag = allocator.allocate(target.category)
-                target.source = "import"
-                db.add(target)
-                db.flush()
-                created_tags.append(target.asset_tag)
-                # Per-asset audit trail, as a hand-created asset has, on top of the
-                # summary event below: the entity_id lets you find this asset's events.
-                audit.record(
-                    db,
-                    user.email,
-                    "create",
-                    "asset",
-                    target.id,
-                    f"Created {target.asset_tag} (import)",
-                    changes=audit.diff({}, asset_service.asset_snapshot(target)),
-                )
-            else:
-                changes = audit.diff(before, asset_service.asset_snapshot(target))
-                moved = company_id is not None and company_id != target.company_id
-                if company_id is not None and company_id != target.company_id:
-                    companies.move_asset(db, target, company_id, user.email)  # audits the move itself
-                if not changes and moved:
-                    updated_tags.append(target.asset_tag)
-                    continue
-                if not changes:
-                    # A row identical to the asset is not an update (2.12.0 review fix): re-importing
-                    # an export no longer writes an empty "update" for every asset.
-                    unchanged += 1
-                    continue
-                audit.record(
-                    db,
-                    user.email,
-                    "update",
-                    "asset",
-                    target.id,
-                    f"Updated {target.asset_tag} (import)",
-                    changes=changes,
-                )
-                updated_tags.append(target.asset_tag)
-
-        audit.record(
             db,
-            user.email,
-            "import",
-            "asset",
-            None,
-            f"Imported {len(created_tags)} new and {len(updated_tags)} updated assets",
-            changes={"created": created_tags, "updated": updated_tags},
+            user,
+            error="This import has expired or does not belong to you. Upload the file again.",
         )
+
+    if submitted.get("edit_mapping") == "1":
+        if not job.payload_gzip:
+            return _render_import(
+                request,
+                db,
+                user,
+                error="This import's file payload is no longer available. Upload the file again.",
+            )
+        job.status = "mapping"
+        job.updated_at = utcnow()
         db.commit()
-    except Exception:
-        csvio.restore_claim(claimed)  # the import did not happen; let the user retry
-        raise
-    csvio.delete_claim(claimed)
-    csvio.discard_pending(request.session, token)
-    request.session["flash"] = (f"Import applied: {len(created_tags)} created, {len(updated_tags)} updated"
-                                + (f", {unchanged} unchanged." if unchanged else "."))
+        return _render_import(request, db, user, job=job)
+
+    columns = [key for key, _ in import_columns(db)]
+    keep_mapping = submitted.get("keep_mapping") == "1"
+    if keep_mapping:
+        col_map = dict(job.column_map or {})
+        remember = False
+    else:
+        col_map, map_errors = csv_import_service.validate_submitted_mapping(
+            list(job.raw_headers or []), submitted, columns
+        )
+        if map_errors:
+            return _render_import(request, db, user, job=job, error=" ".join(map_errors))
+        remember = submitted.get("remember_mapping") == "1"
+
+    auto_create = submitted.get("auto_create_lookups") == "1"
+    try:
+        preview = csv_import_service.update_mapping_and_preview(
+            db,
+            request.app.state.settings,
+            job,
+            user,
+            column_map=col_map,
+            auto_create_lookups=auto_create,
+            remember_mapping=remember,
+        )
+    except csvio.CsvImportError as exc:
+        db.rollback()
+        return _render_import(request, db, user, error=str(exc))
+
+    token = job.token if not preview.has_errors else None
+    return _render_import(request, db, user, job=job, summary=preview.summary, token=token)
+
+
+def _apply(
+    request: Request,
+    db: Session,
+    user: User,
+    token: str,
+    force_background: bool = False,
+) -> Response:
+    if not csv_import_service.owns_session_token(request.session, token):
+        return _render_import(
+            request,
+            db,
+            user,
+            error="This import has expired or does not belong to you. Upload the file again.",
+        )
+
+    job = csv_import_service.get_owned_job(db, token, user)
+    if job is None or job.status != "preview" or job.expires_at <= utcnow():
+        csv_import_service.discard_session_token(request.session, token)
+        return _render_import(
+            request,
+            db,
+            user,
+            error="This import has expired or does not belong to you. Upload the file again.",
+        )
+
+    run_in_bg = force_background or job.total_rows > csv_import_service.SYNC_APPLY_THRESHOLD
+    claimed = csv_import_service.claim_preview_job(
+        db,
+        token,
+        user,
+        target_status="queued" if run_in_bg else "running",
+        enqueue_worker=run_in_bg,
+    )
+    if claimed is None:
+        csv_import_service.discard_session_token(request.session, token)
+        return _render_import(
+            request,
+            db,
+            user,
+            error="This import has expired or does not belong to you. Upload the file again.",
+        )
+    csv_import_service.discard_session_token(request.session, token)
+
+    if run_in_bg:
+        return RedirectResponse(f"/import/assets/jobs/{claimed.token}", status_code=303)
+
+    ok, message, stats = csv_import_service.execute_import_job(
+        db, request.app.state.settings, claimed.id, atomic_single_tx=True
+    )
+    if not ok:
+        refreshed = db.get(type(claimed), claimed.id)
+        summary = (refreshed.summary_json if refreshed else None) or (stats if "row_errors" in stats else None)
+        return _render_import(
+            request,
+            db,
+            user,
+            error=None if summary and summary.get("row_errors") else message,
+            summary=summary,
+        )
+
+    if stats.get("queued"):
+        request.session["flash"] = message
+        return RedirectResponse(f"/import/assets/jobs/{claimed.token}", status_code=303)
+
+    request.session["flash"] = message
     return RedirectResponse("/assets", status_code=303)

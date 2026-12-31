@@ -46,7 +46,7 @@ def _values(v: fv.Values) -> list[str]:
 def test_staff_cannot_open_any_list_or_its_value_lists(app, people):
     c = client_as(app, people["staff"])
     for path in ("/assets?fb=owner&fbop=is", "/assets?fb=department&fbop=is&fbq=Secret", "/contracts?fb=owner&fbop=is",
-                 "/contracts?fb=supplier&fbop=is", "/requests?fb=decision&fbop=is"):
+                 "/contracts?fb=supplier&fbop=is"):
         assert c.get(path).status_code == 403, path
 
 
@@ -214,7 +214,7 @@ def test_steps_choose_a_field_then_an_operator_then_values(db, people):
     assert b.step is None and b.adding
 
 
-def test_custom_fields_are_fields_and_contracts_and_requests_have_their_own(db, people):
+def test_custom_fields_are_fields_and_contracts_have_their_own(db, people):
     custom_fields.add(db, "Tier", "choice", [], False, "", ["Gold"], "admin@example.test", key="tier")
     db.commit()
     scope = scope_for(people["viewer"])
@@ -223,17 +223,13 @@ def test_custom_fields_are_fields_and_contracts_and_requests_have_their_own(db, 
     assert (tier.key, tier.group, tier.ops) == ("cf_tier", "Custom fields", (("is", "cf_tier"), ("is_not", "not_cf_tier")))
     assert [f.key for f in fb.fields_for("contracts", scope)] == ["kind", "status", "supplier", "due", "owner",
                                                                   "end_date", "start_date", "name", "reference"]
-    assert [f.key for f in fb.fields_for("requests", scope)] == ["decision", "application_type", "decision_date",
-                                                                 "application_name", "requester_email"]
 
 
 def test_every_builder_parameter_is_one_its_parser_reads(db, people):
     from app.register.services import contract_filters
-    from app.collaboration.services import request_filters
 
     scope = scope_for(people["viewer"])
-    for list_name, known in (("assets", af.is_filter_param), ("contracts", contract_filters.is_filter_param),
-                             ("requests", request_filters.is_filter_param)):
+    for list_name, known in (("assets", af.is_filter_param), ("contracts", contract_filters.is_filter_param)):
         for f in fb.fields_for(list_name, scope, {"custom_fields": []}):
             for _op, param in f.ops:
                 assert known(param), (list_name, param)

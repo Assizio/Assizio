@@ -1,7 +1,7 @@
 """The filter builder's fields, chips and steps (2.39.0, FINAL; docs/FILTER-BUILDER-SPEC.md, design calls 24 to 30).
 
 Display only: each list's route has already parsed and applied its filter (services/asset_filters,
-contract_filters, request_filters). build() takes that filter's canonical pairs, so a chip is shown only for a value
+contract_filters). build() takes that filter's canonical pairs, so a chip is shown only for a value
 the route applied, and turns them into:
 - the field list, grouped by topic, each field a link that opens its step (``fb=<field>``);
 - a chip per filter, reading as a sentence, with a link that opens it for editing and one that removes it;
@@ -97,13 +97,6 @@ CONTRACT_FIELDS: tuple[Field, ...] = (
     _text("name", "Name", "Names and numbers"),
     _text("reference", "Reference", "Names and numbers"),
 )
-REQUEST_FIELDS: tuple[Field, ...] = (
-    _choice("decision", "Decision", "The request"),
-    _choice("application_type", "Application type", "The request"),
-    _date("decision_date", "Decision date", "Dates"),
-    _text("application_name", "Application name", "Names"),
-    _text("requester_email", "Requester", "Names"),
-)
 
 
 def fields_for(list_name: str, scope: SearchScope, context: Mapping[str, Any] | None = None) -> tuple[Field, ...]:
@@ -119,8 +112,6 @@ def fields_for(list_name: str, scope: SearchScope, context: Mapping[str, Any] | 
             for f in cf_items)
     elif list_name == "contracts":
         base = CONTRACT_FIELDS
-    elif list_name == "requests":
-        base = REQUEST_FIELDS
     else:
         raise KeyError(list_name)
     return tuple(f for f in base if f.kind != "choice" or filter_values.allows_source(f.source, scope))

@@ -22,7 +22,7 @@ from fastapi.testclient import TestClient
 from app.models import (
     AssetCheckout, AssetMove, AssetRepair, AuditEvent, BusinessApplication, BusinessService, Comment, Contract,
     ContractAsset, DirectoryAccount, DirectoryApp, DisposalBatch, Integration, LicenceHolder, LicenceProduct,
-    Location, Mailbox, Notification, SharePointSite, SoftwareRequest, SourceRecord, StockTake, StockTakeItem,
+    Location, Mailbox, Notification, SharePointSite, SourceRecord, StockTake, StockTakeItem,
     Supplier, Team, TeamMember, User,
 )
 from app.platform.services import audit, companies, modules
@@ -39,7 +39,7 @@ TENANT = "22222222-2222-2222-2222-222222222222"
 MARKER = re.compile(r"zzb[a-z]+", re.IGNORECASE)
 
 
-SKIPPED = ("/static", "/support", "/oauth", "/.well-known", "/auth/", "/login", "/logout", "/healthz", "/mcp")
+SKIPPED = ("/static", "/oauth", "/.well-known", "/auth/", "/login", "/logout", "/healthz", "/mcp")
 
 
 def _person(db, email, role, company, name):
@@ -97,8 +97,6 @@ def world(db, make_asset):
     loan = _add(db, AssetCheckout(asset_id=asset.id, user_id=theirs.id, recipient_email=theirs.email,
                                   recipient_name=theirs.display_name, checked_out_at=datetime(2026, 12, 1),
                                   checked_out_by=theirs.email, notes="Zzbloan"))
-    request = _add(db, SoftwareRequest(application_name="Zzbrequest", decision="Pending", asset_id=asset.id,
-                                       requester_email=theirs.email, owner_id=theirs.id))
     licence = _add(db, LicenceProduct(tenant_id=TENANT, sku_id="s1", product_name="Zzblicence",
                                       sku_part_number="ZZBSKU"))
     _add(db, LicenceHolder(product_id=licence.id, entra_object_id="o1", user_id=theirs.id,
@@ -122,14 +120,14 @@ def world(db, make_asset):
     for kind, ident in (("asset", asset.id), ("contract", contract.id), ("person", theirs.id),
                         ("business_application", app_.id), ("business_service", service.id),
                         ("disposal_batch", batch.id), ("integration", connection.id),
-                        ("licence", licence.id), ("software_request", request.id)):
+                        ("licence", licence.id)):
         audit.record(db, "connector:intune", "update", kind, ident, f"Changed Zzbaudit{kind.replace('_', '')}")
     db.commit()
 
     ids = {
         "asset_id": asset.id, "contract_id": contract.id, "person_id": theirs.id, "user_id": theirs.id,
         "app_id": app_.id, "service_id": service.id, "batch_id": batch.id, "move_id": move.id,
-        "checkout_id": loan.id, "loan_id": loan.id, "request_id": request.id, "req_id": request.id,
+        "checkout_id": loan.id, "loan_id": loan.id,
         "licence_id": licence.id, "product_id": licence.id, "site_id": site.id, "mailbox_id": mailbox.id,
         "directory_app_id": directory_app.id, "integration_id": connection.id, "comment_id": comment.id,
         "stock_take_id": take.id, "tag": asset.asset_tag, "kind": "asset", "record_id": asset.id,
@@ -137,7 +135,7 @@ def world(db, make_asset):
     }
     return {"a": a, "b": b, "people": people, "theirs": theirs, "ids": ids, "asset": asset, "contract": contract,
             "app": app_, "service": service, "batch": batch, "connection": connection, "comment": comment,
-            "request": request, "take": take, "location": location, "own": own, "own_contract": own_contract,
+            "take": take, "location": location, "own": own, "own_contract": own_contract,
             "own_app": own_app, "own_service": own_service}
 
 
@@ -213,7 +211,6 @@ def _state(db, world) -> dict:
     for model in (AssetRepair, AssetMove, AssetCheckout):
         out[model.__name__] = [_row(r) for r in db.query(model).filter(model.asset_id == asset.id).order_by(model.id)]
     out["comments"] = [_row(r) for r in db.query(Comment).filter(Comment.asset_id == asset.id).order_by(Comment.id)]
-    out["request"] = _row(db.get(SoftwareRequest, world["request"].id))
     out["audit"] = db.query(AuditEvent.id).filter(AuditEvent.entity_type == "asset",
                                                   AuditEvent.entity_id == asset.id).count()
     out["notices"] = db.query(Notification.id).filter(Notification.user_id == world["theirs"].id).count()
@@ -230,7 +227,6 @@ def test_writes_naming_company_b_change_nothing_of_theirs(app, db, world, role):
     before = _state(db, world)
     b, theirs, asset = world["b"], world["theirs"], world["asset"]
     own, own_app, own_service = world["own"], world["own_app"], world["own_service"]
-    take = f"/stock-takes/{world['take'].id}"
     person = str(theirs.id)
     writes = [
         (f"/assets/{asset.id}/edit", {"name": "Taken", "category": "hardware"}),
@@ -255,10 +251,6 @@ def test_writes_naming_company_b_change_nothing_of_theirs(app, db, world, role):
         ("/services/new", {"name": "Planted", "status": "live", "company_id": str(b.id), "owner_id": person}),
         (f"/services/{own_service.id}/edit", {"name": "Alpha service", "status": "live", "company_id": str(b.id)}),
         (f"/services/{own_service.id}/supporters", {"kind": "asset", "supporter_id": str(asset.id)}),
-        (f"{take}/seen", {"code": asset.asset_tag}),
-        (f"{take}/move", {"ids": str(asset.id)}),
-        (f"{take}/finish", {"confirm": "1"}),
-        (f"{take}/missing", {"ids": str(asset.id)}),
         (f"/assets/{own.id}/edit", {"name": own.name, "category": "hardware", "owner_id": person}),
     ]
     for path, data in writes:

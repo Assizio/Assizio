@@ -651,7 +651,7 @@ def test_old_stored_values_do_not_reach_the_pdf_and_html_report_or_the_emails(db
     from datetime import datetime
 
     from app.platform.services import mail
-    from ee.intelligence.reporting.services.report_engine import run, viewer_for
+    from ee.intelligence.reporting.services.report_runner import run, viewer_for
     from app.reporting.services.report_export import logo_data_url, to_html
     from app.templating import build_templates
 

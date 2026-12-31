@@ -84,13 +84,6 @@ def test_controls_preserve_context_and_pause_unavailable_filters(app):
     assert '<form' not in paused and '/save' not in paused and '/visible' not in paused
 
 
-def test_support_operator_gets_list_controls_without_register_preferences(app, db):
-    from tests.test_problem_reports_pages import _support
-
-    reports = _support(app, db).get("/support/reports")
-    assert reports.status_code == 200
-    assert reports.text.count("/static/js/list-controls.js") == 1
-    assert "data-save-view" not in reports.text and "/list-views" not in reports.text
 
 
 def test_ordered_columns_follow_matching_assets(db, admin_client):

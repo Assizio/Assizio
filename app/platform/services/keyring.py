@@ -41,7 +41,6 @@ STORED_SETTING_KEYS = (
     "mail.smtp_password",
     "mail.graph_client_secret",
     "entra_directory.client_secret",
-    "warranty.lenovo.secret",
     "mailboxes.certificate_key",  # issue #271: the Exchange worker's private key (app/m365/services/exchange_cert.py)
 )
 
@@ -169,7 +168,7 @@ class Inventory:
 
 def inventory(db: Session) -> Inventory:
     """Every stored secret token in the database, with the row that holds it."""
-    from app.models import AppSetting, Integration, SignInAccount, SupportOperator
+    from app.models import AppSetting, Integration, SignInAccount
 
     out = Inventory()
     for setting in db.execute(select(AppSetting).where(AppSetting.key.in_(STORED_SETTING_KEYS))).scalars():
@@ -183,10 +182,6 @@ def inventory(db: Session) -> Inventory:
         if account.mfa_secret:
             out.locations.append((Location("users", "mfa_secret", str(account.person_id)), account,
                                   account.mfa_secret))
-    for operator in db.execute(select(SupportOperator)).scalars():
-        if operator.mfa_secret:
-            out.locations.append((Location("support_operators", "mfa_secret", str(operator.id)), operator,
-                                  operator.mfa_secret))
     return out
 
 
@@ -234,7 +229,6 @@ _SETTING_LABELS = {
                                  "enter it again under Settings, Email and notifications, Email"),
     "entra_directory.client_secret": ("the people import client secret",
                                       "enter it again under Settings, People and sign-in, People import"),
-    "warranty.lenovo.secret": ("the Lenovo warranty client ID", "enter it again under Settings, Connectors, Warranty lookups"),
     "mailboxes.certificate_key": ("the mailboxes certificate and its private key",
                                   "make a new certificate under Mailboxes, Settings and upload its .cer to the app "
                                   "registration again"),
@@ -259,15 +253,13 @@ def describe(db: Session, where: Location, row: object) -> Forgotten:
         return Forgotten(label, f"the authenticator app of {who}",
                          "they set up a new app at their next sign-in, or an admin resets it under Settings, "
                          "People and sign-in, Register users")
-    who = f"{getattr(row, 'email', '')} (id {where.row_key})"
-    return Forgotten(label, f"the authenticator secret of support account {who}",
-                     "the account is switched off; add it again with `support-operator add` (same email address)")
+    return Forgotten(label, f"the stored secret {label}", "enter it again")
 
 
 def _forget(db: Session, encryption_key: str, where: Location, row: object) -> None:
     """Clear one unreadable secret to the state the app already handles for a secret that was never entered or was
     removed by an admin. Audited as ``cli`` (never the secret). Flushes at the end of rotate."""
-    from app.models import AppSetting, Integration, SupportOperator, utcnow
+    from app.models import AppSetting, Integration, utcnow
     from app.platform.services import audit
 
     what = describe(db, where, row).what
@@ -296,13 +288,6 @@ def _forget(db: Session, encryption_key: str, where: Location, row: object) -> N
         user = db.get(User, int(where.row_key))
         if user is not None:
             local_mfa.remove(db, user, "cli", "no key could read the authenticator secret (rotate-encryption-key)")
-    else:
-        assert isinstance(row, SupportOperator)
-        row.mfa_secret = ""  # the column is NOT NULL; an empty secret never verifies a code
-        row.is_active = False
-        row.mfa_counter = (row.mfa_counter or 1) + 1  # ends any session
-        audit.record(db, "cli", "update", "support_operator", row.id,
-                     f"Cleared {what} and switched the account off: no key could read it (rotate-encryption-key)")
 
 
 def rotate(db: Session, encryption_key: str, forget_unreadable: bool = False) -> RotationResult:

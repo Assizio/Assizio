@@ -19,6 +19,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     Numeric,
     String,
     Text,
@@ -46,9 +47,6 @@ class Location(Base):
     name: Mapped[str] = mapped_column(String(200), unique=True)
     kind: Mapped[str | None] = mapped_column(String(80), default=None)  # Office, DC, Cloud region ...
     address: Mapped[str | None] = mapped_column(Text, default=None)
-    # 3.13.0 (#203 Stockroom and inventory management, migration 0068): a location that holds spares and unissued kit.
-    # In stock per stockroom and minimum levels (StockLevel) are counted from assets in stock here.
-    is_stockroom: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
 
 
 class Supplier(Base):
@@ -121,10 +119,37 @@ class Asset(Base):
         Index("ix_assets_company_id_id", "company_id", "id"),
         Index("ix_assets_serial", "serial_number"),
         Index("ix_assets_hostname", "hostname"),
+        # Functional match indexes for batched connector & CSV matching (Wave 12, Item 20, migration 0009).
+        Index(
+            "ix_assets_lower_tag",
+            "company_id",
+            text("lower(btrim(asset_tag, ' \t\r\n'))"),
+            postgresql_where=text("merged_into_asset_id IS NULL"),
+        ),
+        Index(
+            "ix_assets_lower_serial",
+            "company_id",
+            text("lower(btrim(serial_number, ' \t\r\n'))"),
+            postgresql_where=text("serial_number IS NOT NULL AND merged_into_asset_id IS NULL"),
+        ),
+        Index(
+            "ix_assets_lower_entra",
+            "company_id",
+            text("lower(btrim(entra_device_id, ' \t\r\n'))"),
+            postgresql_where=text("entra_device_id IS NOT NULL AND merged_into_asset_id IS NULL"),
+        ),
+        Index(
+            "ix_assets_short_host",
+            "company_id",
+            text("lower(split_part(btrim(hostname, ' \t\r\n'), '.', 1))"),
+            postgresql_where=text("hostname IS NOT NULL AND merged_into_asset_id IS NULL"),
+        ),
         # How an asset finds its team (app/register/services/teams.py, confirmations.py): 2.12.0, migration 0015.
         Index("ix_assets_owner_group_key", text("lower(btrim(owner_group))")),
         Index("ix_assets_attributes_gin", "attributes", postgresql_using="gin",
               postgresql_ops={"attributes": "jsonb_path_ops"}),
+        Index("ix_assets_custom_attrs_gin", text("(attributes -> 'custom')"), postgresql_using="gin",
+              postgresql_where=text("attributes ? 'custom'")),
         Index("ix_assets_tags_gin", "tags", postgresql_using="gin"),
         Index("ix_assets_mac_addresses_gin", "mac_addresses", postgresql_using="gin"),
         Index("ix_assets_ip_addresses_gin", "ip_addresses", postgresql_using="gin"),
@@ -688,6 +713,8 @@ class ListView(Base):
     name_key: Mapped[str] = mapped_column(String(100))
     query: Mapped[str] = mapped_column(Text)
     is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
 class SavedFilter(Base):
@@ -786,17 +813,6 @@ class AccessLimit(Base):
     tag: Mapped[Tag] = relationship()
 
 
-class LabelPreference(Base):
-    """A person's last label preset and fields (#95 call 12)."""
-
-    __tablename__ = "label_preferences"
-
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
-    preset: Mapped[str] = mapped_column(String(30))
-    fields: Mapped[list] = mapped_column(JSONB, default=list)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
-
-
 class StockTake(Base):
     """A stock-take (#95 calls 13 to 16): open, paused or finished; never deleted. ``location_name`` keeps the
     place's name as it was, for the evidence, if the location is later removed. ``company_id`` (#1008) is the company
@@ -861,27 +877,6 @@ class StockTakeResult(Base):
     seen_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     seen_by: Mapped[str] = mapped_column(String(254), default="")
     how: Mapped[str] = mapped_column(String(8), default="")
-
-
-class WarrantyLookup(Base):
-    """The last warranty lookup of one asset with its maker (2.46.0, app/register/services/warranty.py): when, what the maker
-    answered (found, not found, several records, error) and the dates and cover names it gave. One row per asset."""
-
-    __tablename__ = "warranty_lookups"
-    __table_args__ = (
-        CheckConstraint("status IN ('found', 'not_found', 'ambiguous', 'error')", name="ck_warranty_lookups_status"),
-    )
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id", ondelete="CASCADE"), unique=True)
-    maker: Mapped[str] = mapped_column(String(20))
-    status: Mapped[str] = mapped_column(String(12))
-    checked_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
-    warranty_start: Mapped[date | None] = mapped_column(Date, default=None)
-    warranty_end: Mapped[date | None] = mapped_column(Date, default=None)
-    cover: Mapped[list] = mapped_column(JSONB, default=list)   # [{"name", "type", "start", "end"}], at most 20
-    applied: Mapped[bool] = mapped_column(Boolean, default=False)  # the dates were written to the asset
-    note: Mapped[str] = mapped_column(String(300), default="")
 
 
 # --- 3.13.0 (#201 End-to-end lifecycle workflows, migration 0068) -----------------------------------------------------
@@ -1034,23 +1029,6 @@ class AssetMove(Base):
     asset: Mapped[Asset] = relationship()
 
 
-class StockLevel(Base):
-    """The minimum number of assets of one category (and, optionally, one model) to keep in stock in a stockroom
-    (#203). ``model`` "" means any model. Counted from assets In stock at the location."""
-
-    __tablename__ = "stock_levels"
-    __table_args__ = (UniqueConstraint("location_id", "category", "model", name="uq_stock_levels_location_item"),
-                      CheckConstraint("minimum >= 0", name="ck_stock_levels_minimum"))
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    location_id: Mapped[int] = mapped_column(ForeignKey("locations.id", ondelete="CASCADE"), index=True)
-    category: Mapped[str] = mapped_column(String(30))  # constants.CATEGORIES key
-    model: Mapped[str] = mapped_column(String(200), default="", server_default="")
-    minimum: Mapped[int] = mapped_column(Integer, default=1)
-
-    location: Mapped[Location] = relationship()
-
-
 # --- 3.13.0 (#186 Business service views, migration 0070) -------------------------------------------------------------
 
 
@@ -1107,3 +1085,156 @@ class BusinessService(Base):
 def _business_service_name_key(mapper, connection, target) -> None:  # noqa: ARG001 - SQLAlchemy's signature
     target.name = (target.name or "").strip()[:200]
     target.name_key = target.name.lower()
+
+
+# --- Wave 12 (v4.12.0, migration 0009): CSV import mappings, Postgres-backed jobs & reconciliation queue ---
+
+
+class CsvImportMapping(Base):
+    """Remembered header-to-field column mapping for CSV/spreadsheet asset imports (Wave 12, Item 11)."""
+
+    __tablename__ = "csv_import_mappings"
+    __table_args__ = (
+        UniqueConstraint("company_id", "header_signature", name="uq_csv_import_mappings_company_sig"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="RESTRICT"), index=True,
+                                            server_default=text("first_company_id()"))
+    header_signature: Mapped[str] = mapped_column(String(64))
+    header_names: Mapped[list] = mapped_column(JSONB, default=list)
+    column_map: Mapped[dict] = mapped_column(JSONB, default=dict)
+    updated_by: Mapped[str] = mapped_column(String(254), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class CsvImportJob(Base):
+    """Multi-container-safe CSV import job storing compressed CSV payload in PostgreSQL until applied
+    or expired (Wave 12, Item 11 / C5 — no shared /tmp required between app and worker containers)."""
+
+    __tablename__ = "csv_import_jobs"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('mapping', 'preview', 'queued', 'running', 'completed', 'failed', 'expired')",
+            name="ck_csv_import_jobs_status",
+        ),
+        Index("ix_csv_import_jobs_company_created", "company_id", "created_at"),
+        Index("ix_csv_import_jobs_status_expires", "status", "expires_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="RESTRICT"), index=True,
+                                            server_default=text("first_company_id()"))
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True, default=None)
+    actor_email: Mapped[str] = mapped_column(String(254), default="")
+    filename: Mapped[str] = mapped_column(String(255), default="")
+    status: Mapped[str] = mapped_column(String(24), default="preview", server_default="preview")
+    payload_gzip: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
+    raw_headers: Mapped[list] = mapped_column(JSONB, default=list)
+    column_map: Mapped[dict] = mapped_column(JSONB, default=dict)
+    auto_create_lookups: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    total_rows: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    processed_rows: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    created_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    updated_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    unchanged_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    ambiguous_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    error_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    summary_json: Mapped[dict | None] = mapped_column(JSONB, default=None)
+    error_message: Mapped[str | None] = mapped_column(Text, default=None)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+
+
+class ReconciliationQueueItem(Base):
+    """Core review queue for ambiguous or conflicting matches from CSV imports and connectors (Wave 12, Item 11)."""
+
+    __tablename__ = "reconciliation_queue_items"
+    __table_args__ = (
+        CheckConstraint("status IN ('open', 'resolved', 'dismissed')", name="ck_reconciliation_queue_items_status"),
+        Index("ix_reconciliation_queue_company_status_created", "company_id", "status", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="RESTRICT"), index=True,
+                                            server_default=text("first_company_id()"))
+    source_kind: Mapped[str] = mapped_column(String(30))
+    import_job_id: Mapped[int | None] = mapped_column(
+        ForeignKey("csv_import_jobs.id", ondelete="SET NULL"), index=True, default=None
+    )
+    integration_id: Mapped[int | None] = mapped_column(
+        ForeignKey("integrations.id", ondelete="SET NULL"), index=True, default=None
+    )
+    status: Mapped[str] = mapped_column(String(20), default="open", server_default="open")
+    reason: Mapped[str] = mapped_column(String(40))
+    incoming_label: Mapped[str] = mapped_column(String(300), default="")
+    incoming_payload: Mapped[dict] = mapped_column(JSONB, default=dict)
+    candidate_asset_ids: Mapped[list] = mapped_column(JSONB, default=list)
+    match_key: Mapped[str] = mapped_column(String(60), default="")
+    match_value: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+    resolved_by: Mapped[str | None] = mapped_column(String(254), default=None)
+
+
+class AssetDoNotMerge(Base):
+    """Permanent reviewer decision keeping two assets separate (Wave 13, Item 18 / #638).
+
+    Canonical pair ordering ``asset_low_id < asset_high_id`` ensures every pair is stored once.
+    Enforced by both connector reconciliation and manual ``asset_merge.merge()``.
+    """
+
+    __tablename__ = "asset_do_not_merge"
+    __table_args__ = (
+        CheckConstraint("asset_low_id < asset_high_id", name="ck_asset_do_not_merge_order"),
+        UniqueConstraint("company_id", "asset_low_id", "asset_high_id", name="uq_asset_do_not_merge_pair"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    asset_low_id: Mapped[int] = mapped_column(ForeignKey("assets.id", ondelete="CASCADE"), index=True)
+    asset_high_id: Mapped[int] = mapped_column(ForeignKey("assets.id", ondelete="CASCADE"), index=True)
+    reason: Mapped[str] = mapped_column(String(500))
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), default=None)
+    created_by_email: Mapped[str] = mapped_column(String(254))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class ReconciliationDecision(Base):
+    """Immutable structured audit history of every reconciliation decision (Wave 13, Item 18 / #638).
+
+    Kept independently of asset notes so editing an asset never erases why two records were merged,
+    kept separate, deferred, or had a relationship corrected.
+    """
+
+    __tablename__ = "reconciliation_decisions"
+    __table_args__ = (
+        CheckConstraint(
+            "decision IN ('merged', 'kept_separate', 'deferred', 'relationship_corrected')",
+            name="ck_reconciliation_decisions_decision",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    queue_item_id: Mapped[int | None] = mapped_column(
+        ForeignKey("reconciliation_queue_items.id", ondelete="SET NULL"), default=None, index=True
+    )
+    decision: Mapped[str] = mapped_column(String(32))
+    candidate_asset_ids: Mapped[list] = mapped_column(JSONB, default=list)
+    surviving_asset_id: Mapped[int | None] = mapped_column(
+        ForeignKey("assets.id", ondelete="SET NULL"), default=None, index=True
+    )
+    merged_asset_id: Mapped[int | None] = mapped_column(
+        ForeignKey("assets.id", ondelete="SET NULL"), default=None, index=True
+    )
+    matching_keys: Mapped[dict] = mapped_column(JSONB, default=dict)
+    conflicting_keys: Mapped[dict] = mapped_column(JSONB, default=dict)
+    rule_outcome: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    reason: Mapped[str] = mapped_column(String(500), default="", server_default="")
+    reviewer_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), default=None)
+    reviewer_email: Mapped[str] = mapped_column(String(254))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)

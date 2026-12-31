@@ -284,7 +284,7 @@ SUGGESTIONS_PANEL_ROWS = 5  # X4: the most urgent suggestions on Home
 
 
 def suggestions_panel(db: Session, user: User) -> dict | None:
-    """Visible counts and the five most urgent live suggestions for this reader."""
+    """Visible counts and the five most urgent stored findings for this reader."""
     if user.role == "staff":
         return None
     by_check, urgent = home_suggestions.preview(db, user, today_utc(), SUGGESTIONS_PANEL_ROWS)
@@ -292,8 +292,7 @@ def suggestions_panel(db: Session, user: User) -> dict | None:
         return None
     return {
         "total": sum(by_check.values()),
-        "checks": [{"key": key, "label": suggestions.CHECKS[key].label, "count": count}
-                   for key, count in by_check.items() if count],
+        "checks": home_suggestions.rule_labels(by_check),
         "urgent": urgent,
     }
 
@@ -311,31 +310,36 @@ def asset_attention(db, counts, today, *, setup_mode: bool = False):
 
 
 def attention_summary(db: Session, user: User, groups: list[dict], today, *, ai=False) -> dict:
-    """Keep overlapping live checks and inbox cases separate from the deadline counts."""
+    """Unified stored Governance Inbox findings plus deadline counts for Home (single streaming pass)."""
     panel = None
     messages = []
     installations = 0
     open_cases, unavailable, priority, urgent = 0, False, None, False
     try:
-        panel = suggestions_panel(db, user)
-    except Exception:
-        log.exception("Home could not load live suggestions")
-        db.rollback()
-        unavailable = True
-        messages.append("Live checks are unavailable.")
-
-    try:
         first_case, has_ai = None, False
+        by_rule: dict[str, int] = {}
+        urgent_rows = []
+        work_filter_active = bool(db.info.get("work_filter_active"))
         for row in inbox_view.fetch(db, user, today, utcnow(), ai=ai, open_only=True, stream=True):
-            if db.info.get("work_filter_active") and row.entity_type not in {"asset", "certificate"}:
+            if work_filter_active and row.entity_type not in {"asset", "certificate"}:
                 continue
             if row.tier == "ai_enrichment":
                 has_ai = True
-            elif row.rule_key not in suggestions.CHECKS:
+            else:
                 first_case = first_case or row
                 open_cases += 1
+                by_rule[row.rule_key] = by_rule.get(row.rule_key, 0) + 1
+                if len(urgent_rows) < SUGGESTIONS_PANEL_ROWS:
+                    urgent_rows.append(row)
                 if row.rule_key == "software_zero":
                     installations += 1
+        if user.role != "staff" and urgent_rows:
+            withheld = inbox_view.withheld_row_ids(db, user, urgent_rows)
+            panel = {
+                "total": sum(by_rule.values()),
+                "checks": home_suggestions.rule_labels(by_rule),
+                "urgent": [suggestions._stored_to_summary(r, withheld=r.id in withheld) for r in urgent_rows],
+            }
         urgent = first_case is not None and first_case.severity in ("critical", "high")
         if urgent:
             priority = {"label": "Review a " + first_case.severity + " risk", "reason": first_case.title,
@@ -350,9 +354,7 @@ def attention_summary(db: Session, user: User, groups: list[dict], today, *, ai=
                         "href": "/suggestions?view=ai",
                         "tone": "info", "badge": "AI", "urgent": False}
         if not (open_cases or priority) and not groups and not panel:
-            # A successful weekly digest can mask a failed evaluation. Never infer
-            # that the scheduled checks ran from an empty inbox or job status.
-            messages.append("No open suggestions visible. Last inbox check unconfirmed.")
+            messages.append("No open suggestions visible.")
     except Exception:
         log.exception("Home could not load the suggestions inbox")
         db.rollback()

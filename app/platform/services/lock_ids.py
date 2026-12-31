@@ -17,6 +17,12 @@ MIGRATION_LOCK_ID = 2_080_000_015
 RECONCILE_LOCK_ID = 2_080_000_002
 # Session-level lock class of a running sync (pg_advisory_lock(class, run id)); two-integer form.
 RUN_LOCK_CLASS = 2_140_000_001
+# Per-integration transaction lock class (Wave 12, Item 20): pg_advisory_xact_lock(class, integration_id).
+INTEGRATION_SYNC_LOCK_CLASS = 2_140_000_002
+# Deterministic sorted match-key lock class (Wave 12, Item 20): pg_advisory_xact_lock(class, key_hash) acquired in ascending order.
+MATCH_KEY_LOCK_CLASS = 2_140_000_003
+# Serialises case-insensitive Supplier / Location auto-creation during CSV imports (Wave 12, Item 11).
+LOOKUP_CREATE_LOCK_CLASS = 2_140_000_004
 # Serialises changes that could remove the last active admin (2.23.1).
 ADMIN_CHANGE_LOCK_ID = 2_231_000_001
 # One first admin, however many processes start at once.
@@ -27,14 +33,12 @@ COVERAGE_ALERTS_LOCK_ID = 2_080_000_001
 CONFIRMATIONS_LOCK_ID = 2_090_000_001
 PEOPLE_IMPORT_LOCK_ID = 2_130_000_001
 EMAIL_ALERTS_LOCK_ID = 2_170_000_001
-PROBLEM_REPORTS_LOCK_ID = 2_360_000_001
 LICENCE_IMPORT_LOCK_ID = 2_380_000_001
 DIRECTORY_IMPORT_LOCK_ID = 2_450_000_001
 SHAREPOINT_IMPORT_LOCK_ID = 2_460_000_001
-WARRANTY_LOOKUP_LOCK_ID = 2_460_000_002
 DAILY_FACTS_LOCK_KEY = 2_480_001
 MAILBOX_IMPORT_LOCK_ID = 2_530_000_001
-QUICK_ANSWERS_LOCK_ID = 2_540_000_001
+AI_HOUSEKEEPING_LOCK_ID = 2_540_000_001
 COLLECTOR_CHECK_LOCK_ID = 2_550_000_001
 AI_ENRICHMENT_LOCK_ID = 2_712_000_001  # 3.12.0 (#522 Slice 3C): the daily AI enrichment proposals
 
@@ -60,3 +64,6 @@ AUDIT_SEAL_LOCK_ID = 2_730_000_541
 
 # Loading the demo organisation (#1004, app/platform/services/demo_data.py): one load at a time, held until it is saved.
 DEMO_LOAD_LOCK_ID = 2_740_001_004
+
+# Unified Governance Inbox daily/manual evaluation (Wave 17, Item 15): one full sweep at a time.
+SUGGESTIONS_EVALUATE_LOCK_ID = 2_750_000_017

@@ -15,7 +15,7 @@ from datetime import timedelta
 import pytest
 
 from app.collaboration.services import comments, notifications, service_desk, suggestions
-from app.models import Job, Notification, NotificationPreference, ServiceRequest, ServiceRequestMail, User, utcnow
+from app.models import Job, Notification, NotificationPreference, ServiceRequest, ServiceRequestMail, User, today_utc, utcnow
 from app.platform.services import mail
 from tests.helpers_email_alerts_foundation import outbox  # noqa: F401
 from tests.test_confirmation_foundation import ACTOR  # noqa: F401
@@ -248,9 +248,13 @@ def test_a_comment_queues_its_mention_email_after_the_commit(db, outbox, run_job
     assert [m[0] for m in outbox.sent] == [pat.email]
 
 
-def test_the_weekly_suggestions_digest_queues_its_emails(db, outbox, run_jobs, monkeypatch):  # noqa: F811
+def test_the_weekly_suggestions_digest_queues_its_emails(db, outbox, run_jobs, make_asset):  # noqa: F811
+    from app.collaboration.services import suggestion_inbox
+
     pat = _person(db, "pat@example.test", "suggestions", "email")
-    monkeypatch.setattr(suggestions, "compute", lambda *args, **kwargs: [object()])  # everyone has a suggestion
+    make_asset(name="Digest laptop", owner_id=pat.id, warranty_end=today_utc() + timedelta(days=10))
+    suggestion_inbox.evaluate(db)
+    db.commit()
     assert suggestions.weekly(db) >= 1
     assert outbox.sent == []  # nothing was sent inside the transaction
     db.commit()

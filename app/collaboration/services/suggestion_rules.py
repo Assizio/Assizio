@@ -11,9 +11,10 @@ Rules:
   (app/reporting/services/coverage_gaps.py), never from a vendor name; criticality and personal data come from the
   entity registry's risk hydrators (app/register/services/explorer.py), loaded once per run and cached.
 - A rule reads in a fixed number of statements per company, however many entities it finds.
-- The eight legacy checks (app/collaboration/services/suggestions.py ``CHECKS``) run unchanged through ``_all``; their
-  dismissals stay in ``suggestion_dismissals`` (the suggestions page writes them) and reach the new record as
-  ``LegacyState``, so the inbox and the page agree.
+- The eight register & identity checks (``leaver``, ``warranty``, ``unseen``, ``end_of_support``, ``dormant_admin``,
+  ``leaver_access``, ``risky_app``, ``guest_privilege``) are first-class stored rules in the unified Governance Inbox
+  (Wave 17, Item 15): their dismissals, snoozes, owners, rechecks, and history live directly in ``suggestions`` and
+  ``case_events``.
 
 The five compound rules:
 - ``coverage_drift``: an active asset older than DRIFT_ABSENT_DAYS that an inventory source listed within
@@ -62,18 +63,6 @@ LEGACY_WORSE_WHEN_PAST = {"warranty": "medium", "end_of_support": "high"}
 
 
 # ------------------------------------------------------------------ records
-@dataclass(frozen=True)
-class LegacyState:
-    """A legacy check's dismissal that still suppresses it on the suggestions page."""
-
-    status: str  # "dismissed" or "snoozed"
-    dismissal_id: int
-    reason: str
-    by: str
-    at: datetime | None
-    until: date | None
-
-
 @dataclass
 class Candidate:
     rule_key: str
@@ -87,8 +76,6 @@ class Candidate:
     evidence: dict = field(default_factory=dict)
     proposed_changes: dict | None = None
     confidence: float = 1.0
-    legacy: bool = False
-    legacy_state: LegacyState | None = None
     # 3.13.0 (#185): a rule that files several suggestions about one entity (observed connections: one per target) adds
     # this to the fingerprint, so each keeps its own identity.
     fingerprint_key: str | None = None
@@ -156,10 +143,12 @@ class Rule:
     key: str
     label: str
     evaluate: Callable[[Run, int], list[Candidate]]
-    legacy: bool = False
     # 3.13.0 (#185): a dismissed suggestion of this rule is filed again after this many days (None: only when the risk
-    # gets worse or clears and returns, as for every other rule).
+    # gets worse, facts change, or clears and returns, as for every other rule).
     dismiss_days: int | None = None
+    # Wave 17 (Item 15): safe_when_complete auto-closes once complete evidence confirms clearance;
+    # manual_confirm_only requires a human decision.
+    auto_close_policy: str = "safe_when_complete"
 
 
 # ------------------------------------------------------------------ helpers
@@ -200,7 +189,7 @@ def _plural(n: int, word: str) -> str:
     return f"{n} {word}{'' if n == 1 else 's'}"
 
 
-# ------------------------------------------------------------------ the eight legacy checks
+# ------------------------------------------------------------------ the eight register & identity checks
 def _legacy_all(run: Run) -> list[Candidate]:
     from app.collaboration.services import suggestions as legacy
     from app.models import Asset, User
@@ -208,7 +197,6 @@ def _legacy_all(run: Run) -> list[Candidate]:
     db = run.db
     found = (list(run.legacy_base) if run.legacy_base is not None
              else legacy._all(db, run.today, run.now, legacy.thresholds(db), None))
-    legacy._dismissals(db, found)
     person_ids = {int(s.extra["subject"].split(":", 1)[1]) for s in found
                   if s.kind == legacy.IDENTITY_KIND and str(s.extra.get("subject", "")).startswith("person:")
                   and str(s.extra["subject"]).split(":", 1)[1].isdigit()}
@@ -233,19 +221,14 @@ def _legacy_all(run: Run) -> list[Candidate]:
                 entity_type, entity_id, company = "person", int(rest), people[int(rest)]
         else:
             continue  # no other record kind is left (#418)
-        state = None
-        if s.dismissal is not None and legacy.is_dismissed(s, run.today):
-            d = s.dismissal
-            state = LegacyState("snoozed" if d.until is not None else "dismissed", d.id, d.reason or "",
-                                d.dismissed_by or "", d.dismissed_at, d.until)
+        title = f"{check.label}: {s.name}" if s.name else check.label
         out.append(Candidate(
-            rule_key=s.check, company_id=int(company or default_company), severity=severity, title=check.label,
+            rule_key=s.check, company_id=int(company or default_company), severity=severity, title=title[:300],
             rationale=f"{s.why} {check.step}".strip(), entity_type=entity_type, entity_id=entity_id,
             subject_key=subject,
             evidence={"facts": s.fingerprint, "record_name": s.name, "due": s.due.isoformat() if s.due else None,
                       "step": check.step, "service_desk_template": check.template, "page_url": s.link,
-                      "signal_keys": []},
-            legacy=True, legacy_state=state))
+                      "signal_keys": []}))
     return out
 
 
@@ -288,6 +271,14 @@ def _coverage_drift(run: Run, company_id: int) -> list[Candidate]:
             or_(*(~sightings.seen_clause(k, absent) for k in security)))).all()
     if not rows:
         return []
+    from app.platform import extensions
+
+    exempt_fn = extensions.load().capability("coverage.exempt_asset_ids")
+    exempt_by_tool: dict[str, set[int]] = (
+        exempt_fn(db, company_id=company_id, tool_kinds=security, now=run.now)
+        if callable(exempt_fn)
+        else {}
+    )
     refs = [("asset", r[0]) for r in rows]
     run.hydrate(refs)
     gaps = run.signals(("coverage_gap",), refs)
@@ -295,7 +286,13 @@ def _coverage_drift(run: Run, company_id: int) -> list[Candidate]:
     for row in rows:
         asset_id = row[0]
         seen_by = [k for i, k in enumerate(inventory) if row[1 + i]]
-        missing = [k for i, k in enumerate(security) if not row[1 + len(inventory) + i]]
+        missing = [
+            k
+            for i, k in enumerate(security)
+            if not row[1 + len(inventory) + i] and int(asset_id) not in exempt_by_tool.get(k, ())
+        ]
+        if not missing:
+            continue
         ref = ("asset", asset_id)
         labels = [sightings.TOOL_LABELS.get(k, k) for k in missing]
         evidence = _signal_evidence(gaps.get(ref, ()))
@@ -497,7 +494,7 @@ def _critical_cert_expiry(run: Run, company_id: int) -> list[Candidate]:
 def _legacy_rules() -> list[Rule]:
     from app.collaboration.services.suggestions import CHECKS
 
-    return [Rule(key, check.label, _legacy_rule(key), legacy=True) for key, check in CHECKS.items()]
+    return [Rule(key, check.label, _legacy_rule(key)) for key, check in CHECKS.items()]
 
 
 COMPOUND_RULES: tuple[Rule, ...] = (
@@ -543,7 +540,9 @@ def source_module(key: str, tier: str = "deterministic") -> str:
     from app.collaboration.services import suggestion_actions, suggestions
     from app.platform.services import entitlements
 
-    if tier == "ai_enrichment" or key in (suggestion_actions.OBSERVED_RULE, "coverage_drift", "coverage_policy_gap") or key.startswith("service_"):
+    if tier == "ai_enrichment" or key in (
+        suggestion_actions.OBSERVED_RULE, "coverage_drift", "coverage_policy_gap", "darktrace_model_breach",
+    ) or key.startswith("service_"):
         return entitlements.INTELLIGENCE
     check = suggestions.CHECKS.get(key)
     if key == "leaver_exposure" or (check and check.kind == suggestions.IDENTITY_KIND):
@@ -568,5 +567,5 @@ def rule_label(key: str) -> str:
     return rule.label if rule is not None else key.replace("_", " ").capitalize()
 
 
-__all__ = ["Candidate", "COMPOUND_RULES", "LegacyState", "Rule", "Run", "SEVERITIES", "SEVERITY_RANK",
+__all__ = ["Candidate", "COMPOUND_RULES", "Rule", "Run", "SEVERITIES", "SEVERITY_RANK",
            "fingerprint", "rule_label", "rules"]

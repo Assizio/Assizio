@@ -1,0 +1,192 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, form_errors with context %}
+{% block title %}Import assets &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head("Import assets", "Add or update assets in bulk from a CSV file. Map columns once, preview every change and possible duplicate, then apply.") %}
+  <a class="btn secondary" href="/assets">Back to assets</a>
+{% endcall %}
+
+{{ form_errors([error] if error else [], lead=False) }}
+
+{% if job and job.status == "mapping" %}
+<div class="card">
+  <h2>Step 2: Map spreadsheet columns</h2>
+  {% if unknown_headers %}
+  <p class="help">Unknown column(s): {{ unknown_headers | join(", ") }}. Choose which Assizio field each column maps to, or leave it as Skip column.</p>
+  {% else %}
+  <p class="help">Choose which Assizio field each spreadsheet column maps to. Your mapping can be saved for future uploads with the same columns.</p>
+  {% endif %}
+  <form method="post" action="/import/assets/map">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="job_token" value="{{ job.token }}">
+    <div class="table-wrap">
+      <table class="list">
+        <thead>
+          <tr>
+            <th scope="col">Spreadsheet column</th>
+            <th scope="col">Maps to Assizio field</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for header in job.raw_headers %}
+          {% set chosen = (job.column_map or {}).get(header, "") %}
+          <tr>
+            <td><label for="map-{{ loop.index0 }}"><code>{{ header }}</code></label></td>
+            <td>
+              <select id="map-{{ loop.index0 }}" name="map_{{ loop.index0 }}">
+                <option value="">Skip column</option>
+                {% for key, label in columns %}
+                <option value="{{ key }}"{% if chosen == key %} selected{% endif %}>{{ key }}</option>
+                {% endfor %}
+              </select>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div>
+      <label for="remember-mapping">
+        <input type="checkbox" id="remember-mapping" name="remember_mapping" value="1" checked>
+        Remember this column mapping for future uploads
+      </label>
+    </div>
+    {% if can_auto_create_lookups %}
+    <div>
+      <label for="auto-create-lookups-map">
+        <input type="checkbox" id="auto-create-lookups-map" name="auto_create_lookups" value="1"{% if job.auto_create_lookups %} checked{% endif %}>
+        Automatically create missing suppliers and locations found in this file
+      </label>
+    </div>
+    {% endif %}
+    <p class="actions">
+      <button type="submit" class="btn">Preview import</button>
+    </p>
+  </form>
+</div>
+{% endif %}
+
+{% if summary %}
+<div class="card">
+  <h2>Dry run summary</h2>
+  <p>
+    {{ summary.rows }} rows read: {{ summary.to_create }} to create,
+    {{ summary.to_update }} to update{% if summary.to_queue %},
+    {{ summary.to_queue }} possible duplicate(s) to queue for review{% endif %},
+    {{ summary.error_rows }} rows with errors.
+  </p>
+
+  {% if summary.will_run_in_background %}
+  <p class="help">This file has more than {{ sync_threshold }} rows and will run in the background worker with live progress tracking.</p>
+  {% endif %}
+
+  {% if summary.new_suppliers or summary.new_locations %}
+  <div class="callout">
+    {% if job and job.auto_create_lookups %}
+    <p><strong>Will create on apply:</strong>
+      {% if summary.new_suppliers %}Suppliers: {{ summary.new_suppliers | join(", ") }}.{% endif %}
+      {% if summary.new_locations %}Locations: {{ summary.new_locations | join(", ") }}.{% endif %}
+    </p>
+    {% elif job and can_auto_create_lookups %}
+    <p><strong>Missing lookups found:</strong>
+      {% if summary.new_suppliers %}{{ summary.new_suppliers | length }} unknown supplier(s) ({{ summary.new_suppliers[:5] | join(", ") }}{% if summary.new_suppliers | length > 5 %}&hellip;{% endif %}).{% endif %}
+      {% if summary.new_locations %}{{ summary.new_locations | length }} unknown location(s) ({{ summary.new_locations[:5] | join(", ") }}{% if summary.new_locations | length > 5 %}&hellip;{% endif %}).{% endif %}
+    </p>
+    <form method="post" action="/import/assets/map">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="job_token" value="{{ job.token }}">
+      <input type="hidden" name="keep_mapping" value="1">
+      <input type="hidden" name="auto_create_lookups" value="1">
+      <p class="actions">
+        <button type="submit" class="btn secondary">Re-preview with auto-create missing suppliers &amp; locations</button>
+      </p>
+    </form>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  {{ form_errors(summary.row_errors, lead="Nothing was saved. Correct the file and upload it again:") }}
+
+  {% if summary.sample_rows %}
+  <h3>Preview (first {{ summary.sample_rows | length }} rows)</h3>
+  <div class="table-wrap">
+    <table class="list">
+      <thead>
+        <tr>
+          <th scope="col">Row</th>
+          <th scope="col">Action</th>
+          <th scope="col">Asset</th>
+          <th scope="col">Match</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in summary.sample_rows %}
+        <tr>
+          <td>{{ item.row_number }}</td>
+          <td>{{ item.action }}</td>
+          <td>{{ item.label }}</td>
+          <td>{{ item.match_target }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  {% if job and job.status == "preview" and job.payload_gzip %}
+  <form method="post" action="/import/assets/map">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="job_token" value="{{ job.token }}">
+    <input type="hidden" name="edit_mapping" value="1">
+    <p class="actions">
+      <button type="submit" class="btn secondary">Edit column mapping</button>
+    </p>
+  </form>
+  {% endif %}
+
+  {% if token %}
+  <form method="post" action="/import/assets">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="token" value="{{ token }}">
+    <div>
+      <label for="confirm">
+        <input type="checkbox" id="confirm" name="confirm" value="1" required>
+        I have checked the summary; apply the import
+      </label>
+    </div>
+    <p class="actions">
+      <button type="submit" class="btn">Apply import</button>
+    </p>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Upload a CSV file</h2>
+  <p class="help">
+    Assizio matches rows automatically by <code>asset_tag</code>, then <code>serial_number</code>, then <code>hostname</code> so re-importing the same spreadsheet or syncing connectors never duplicates assets.
+    Standard columns:
+    {% for key, _ in columns %}{{ key }}{% if not loop.last %}, {% endif %}{% endfor %}.
+    Any other column names can be mapped in Step 2.
+  </p>
+  <form method="post" action="/import/assets" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div>
+      <label for="file">CSV file</label>
+      <input type="file" id="file" name="file" accept=".csv">
+    </div>
+    {% if can_auto_create_lookups %}
+    <div>
+      <label for="auto-create-lookups">
+        <input type="checkbox" id="auto-create-lookups" name="auto_create_lookups" value="1">
+        Create missing suppliers and locations automatically
+      </label>
+    </div>
+    {% endif %}
+    <p class="actions">
+      <button type="submit" class="btn">Check file</button>
+    </p>
+  </form>
+</div>
+{% endblock %}

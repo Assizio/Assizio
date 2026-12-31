@@ -17,9 +17,10 @@ from datetime import timedelta
 
 import pytest
 
+import dataclasses
 from app import cli
 from app.logging_setup import JsonFormatter
-from app.models import JobRun, SupportOperator, utcnow
+from app.models import JobRun, utcnow
 from app.platform.services import job_runs, mail
 
 
@@ -94,13 +95,8 @@ def _runs(app) -> list[dict]:
 
 
 def _operators(app) -> None:
-    """Two support accounts: one active, one switched off. Nobody else is a support account."""
-    with app.state.session_factory() as db:
-        db.add(SupportOperator(email="ops-active@example.org", display_name="Ops", password_hash="x",
-                               mfa_secret="x", is_active=True))
-        db.add(SupportOperator(email="ops-off@example.org", display_name="Old", password_hash="x",
-                               mfa_secret="x", is_active=False))
-        db.commit()
+    """Configure SUPPORT_EMAIL so failed jobs email support."""
+    app.state.settings = dataclasses.replace(app.state.settings, support_email="ops-active@example.org")
 
 
 def _boom():
@@ -161,7 +157,7 @@ def test_without_mail_no_email_goes_and_the_error_line_is_the_alert(app, monkeyp
     assert row["notified"] is False
     messages = [v["message"] for v in _lines(json_lines) if v["level"] == "error"]
     assert ("job email-alerts failed and no support email could be sent "
-            "(no support account or email not set up)") in messages
+            "(SUPPORT_EMAIL unset or email not set up)") in messages
 
 
 def test_a_successful_run_sends_nothing(app, outbox):
@@ -199,23 +195,23 @@ def test_rows_older_than_400_days_go_when_the_next_run_is_recorded(app):
     assert [row["message"] for row in _runs(app)] == ["kept", "finished"]
 
 
-def test_quick_answers_success_writes_no_job_run_and_triggers_no_delete(app, outbox):
-    """#475(2): 1-minute quick-answers no-op/ok runs do not bloat job_runs or run per-minute DELETEs."""
+def test_ai_housekeeping_success_writes_no_job_run_and_triggers_no_delete(app, outbox):
+    """#475(2): quiet periodic no-op/ok runs do not bloat job_runs or run per-tick DELETEs."""
     with app.state.session_factory() as db:
         old_time = utcnow() - timedelta(days=job_runs.KEEP_DAYS + 1)
         db.add(JobRun(job="sync", started_at=old_time, finished_at=old_time, ok=True, exit_code=0,
                       duration_ms=1, message="old", notified=False))
         db.commit()
 
-    assert job_runs.run(app.state.session_factory, "quick-answers", lambda: 0, app.state.settings) == 0
-    assert [r["job"] for r in _runs(app)] == ["sync"]  # no quick-answers row, and old row was NOT deleted
+    assert job_runs.run(app.state.session_factory, "ai-housekeeping", lambda: 0, app.state.settings) == 0
+    assert [r["job"] for r in _runs(app)] == ["sync"]  # no ai-housekeeping row, and old row was NOT deleted
 
-    # A failing quick-answers run IS still recorded and alerts support, without running a DELETE query
+    # A failing run IS still recorded and alerts, without running a DELETE query
     _operators(app)
-    assert job_runs.run(app.state.session_factory, "quick-answers", lambda: 1, app.state.settings) == 1
+    assert job_runs.run(app.state.session_factory, "ai-housekeeping", lambda: 1, app.state.settings) == 1
     assert [(r["job"], r["ok"], r["notified"]) for r in _runs(app)] == [
         ("sync", True, False),
-        ("quick-answers", False, True),
+        ("ai-housekeeping", False, True),
     ]
 
     # Hourly housekeeping (jobs.prune) cleans up old job_runs rows
@@ -223,4 +219,4 @@ def test_quick_answers_success_writes_no_job_run_and_triggers_no_delete(app, out
 
     with app.state.session_factory() as db:
         jobs.prune(db)
-    assert [r["job"] for r in _runs(app)] == ["quick-answers"]
+    assert [r["job"] for r in _runs(app)] == ["ai-housekeeping"]

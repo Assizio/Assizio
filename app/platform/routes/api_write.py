@@ -3,13 +3,12 @@
 POST  /api/v1/assets                   scope assets:create   201 and the asset (as GET /api/v1/assets/{id})
 PATCH /api/v1/assets/{asset_id}        scope assets:update   200 and the asset; only the fields sent change
 POST  /api/v1/assets/{asset_id}/retire scope assets:retire   200 and the asset
-POST  /api/v1/requests                 scope requests:create 201 and {"id", "application_name"}
 
 Rules:
-- The body is one JSON object of the asset form's field names (or the software request form's), with string,
+- The body is one JSON object of the asset form's field names, with string,
   number, true/false, null or list-of-strings values. An unknown field, asset_tag, or any other value type is a
-  400 naming it. Values go through the same validation as the web forms (services.assets.apply_asset_form,
-  services.requests.validate_request_form); its messages come back as a 400 with "errors".
+  400 naming it. Values go through the same validation as the web form (services.assets.apply_asset_form);
+  its messages come back as a 400 with "errors".
 - Moving an asset into or out of an inactive stage (retired, disposed, lost or stolen) also needs assets:retire,
   whichever route does it. Creating an asset straight into an inactive stage needs it too.
 - Every change is audit-logged with the actor "api token <name> (<owner email>)".
@@ -24,13 +23,12 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app import constants
-from app.models import Asset, SoftwareRequest, User
+from app.models import Asset, User
 from app.register.services import assets as asset_service, register_conflicts
 from app.register.services import asset_api_fields, custom_fields, lifecycle
-from app.platform.services import audit, companies, modules
+from app.platform.services import audit, companies
 from app.collaboration.services import checkouts
 from app.connectors.services import sightings
-from app.collaboration.services import requests as request_service
 from app.register.services.categories import registry
 from app.register.services.search_scope import scope_for
 from app.platform.routes.api import asset_json
@@ -215,35 +213,3 @@ def retire_asset(asset_id: int, request: Request, db: Session = Depends(get_db),
                      changes=audit.diff(old, asset_service.asset_snapshot(asset)))
         db.commit()
     return JSONResponse(_detail(db, asset, user), headers={"ETag": register_conflicts.asset_etag(asset)})
-
-
-def request_fields() -> set[str]:
-    """The field names a token may send for a software request: the request form's, without the asset link."""
-    reviews = {request_service.review_field(stage, part) for stage in constants.REVIEW_STAGES
-               for part in ("outcome", "date", *request_service.REVIEW_TEXT_LIMITS)}
-    return (set(request_service.SNAPSHOT_FIELDS) - {"asset_id"}) | reviews
-
-
-@router.post("/requests", status_code=201)
-def create_request(request: Request, db: Session = Depends(get_db), user=Depends(api_writer("requests:create")),
-                   body: dict = Depends(json_object)):
-    if not modules.enabled(db, "software_requests"):  # 3.10.0 (#520): the module is turned off in Settings
-        raise HTTPException(403, modules.DISABLED_MESSAGE)
-    _check_names(body, request_fields())
-    form = {name: _as_form_value(name, value) for name, value in body.items()}
-    values, reviews, errors = request_service.validate_request_form(form, db, None, user)
-    if errors:
-        db.rollback()
-        return _refuse(errors)
-    values["asset_id"] = None  # the asset link is set only by create-asset, never by a submitted form
-    req = SoftwareRequest()
-    request_service.apply_request(req, values, reviews)
-    req.created_by = api_actor(request)
-    db.add(req)
-    db.flush()
-    audit.record(db, api_actor(request), "create", "software_request", req.id,
-                 f"Created software request {req.application_name}",
-                 changes=audit.diff({}, request_service.request_snapshot(req)))
-    db.commit()
-    return JSONResponse({"id": req.id, "application_name": req.application_name}, status_code=201,
-                        headers={"Location": f"/requests/{req.id}"})

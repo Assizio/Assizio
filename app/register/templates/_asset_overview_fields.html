@@ -2,7 +2,7 @@
    tinted heading row per group. The wide Source freshness table is drawn by the Overview's main column. #}
 {% set hidden = hidden_fields(asset.category) %}
 {% set details = (asset.attributes or {}).get('details') or {} %}
-{% from "_data_macros.html" import field_provenance, timestamp_cell with context %}
+{% from "_data_macros.html" import field_evidence_disclosure, field_provenance, timestamp_cell with context %}
 
 <section class="card rec-card rec-sheet" data-panel-summary aria-labelledby="rail-details">
   <div class="rec-card__head"><h2 id="rail-details">Details</h2>{% if can("assets", "edit") and not asset.merged_into_asset_id %}<a href="/assets/{{ asset.id }}/edit">Edit<span class="visually-hidden"> details</span></a>{% endif %}</div>
@@ -87,7 +87,10 @@
     <dd>{{ asset.custodian.display_name if asset.custodian_id else "Not set" }}</dd>
     {% if 'assigned_user_id' not in hidden %}
     <dt>{{ field_label(asset.category, 'assigned_user_id', 'Assigned user') }}</dt>
-    <dd>{{ asset.assigned_user.display_name if asset.assigned_user_id else "Not set" }}</dd>
+    <dd>
+      {{ asset.assigned_user.display_name if asset.assigned_user_id else "Not set" }}
+      {% if can("people") %}{{ field_evidence_disclosure(field_provenance_map, field_evidence_map, "assigned_user_id", asset, can("assets", "edit"), csrf_token) }}{% endif %}
+    </dd>
     {% endif %}
     <dt>Department</dt>
     <dd>{{ asset.department or "Not set" }}{{ field_provenance(field_provenance_map, "department") }}</dd>
@@ -158,7 +161,6 @@
       {%- elif asset.warranty_start %}From {{ asset.warranty_start | date }}{% else %}Not set{% endif %}
       {{ field_provenance(field_provenance_map, "warranty_end") }}
     </dd>
-    {% if warranty_lookup %}{% include "_warranty_lookup.html" %}{% endif %}
     {% endif %}
     {% if 'support_end' not in hidden %}
     {% set support_badge = expiry_badge(asset.support_end) %}
@@ -195,11 +197,11 @@
   <dl class="facts rec-facts">
     {% if 'serial_number' not in hidden %}
     <dt>{{ field_label(asset.category, 'serial_number', 'Serial number') }}</dt>
-    <dd>{{ asset.serial_number or "Not set" }}{{ field_provenance(field_provenance_map, "serial_number") }}</dd>
+    <dd>{{ asset.serial_number or "Not set" }}{{ field_evidence_disclosure(field_provenance_map, field_evidence_map, "serial_number", asset, can("assets", "edit"), csrf_token) }}</dd>
     {% endif %}
     {% if 'hostname' not in hidden %}
     <dt>{{ field_label(asset.category, 'hostname', 'Hostname') }}</dt>
-    <dd>{{ asset.hostname or "Not set" }}{{ field_provenance(field_provenance_map, "hostname") }}</dd>
+    <dd>{{ asset.hostname or "Not set" }}{{ field_evidence_disclosure(field_provenance_map, field_evidence_map, "hostname", asset, can("assets", "edit"), csrf_token) }}</dd>
     {% endif %}
     {% if 'entra_device_id' not in hidden %}
     <dt>{{ field_label(asset.category, 'entra_device_id', 'Entra device ID') }}</dt>
@@ -211,21 +213,22 @@
     {% endif %}
     {% if 'ip_addresses' not in hidden %}
     <dt>{{ field_label(asset.category, 'ip_addresses', 'IP addresses') }}</dt>
-    <dd>{% if asset.ip_addresses %}{{ asset.ip_addresses | join(", ") }}{% else %}Not set{% endif %}{{ field_provenance(field_provenance_map, "ip_addresses") }}</dd>
+    <dd>{% if asset.ip_addresses %}{{ asset.ip_addresses | join(", ") }}{% else %}Not set{% endif %}{{ field_evidence_disclosure(field_provenance_map, field_evidence_map, "ip_addresses", asset, can("assets", "edit"), csrf_token) }}</dd>
     {% endif %}
     {% if 'manufacturer' not in hidden %}
     <dt>{{ field_label(asset.category, 'manufacturer', 'Manufacturer') }}</dt>
-    <dd>{{ asset.manufacturer or "Not set" }}{{ field_provenance(field_provenance_map, "manufacturer") }}</dd>
+    <dd>{{ asset.manufacturer or "Not set" }}{{ field_evidence_disclosure(field_provenance_map, field_evidence_map, "manufacturer", asset, can("assets", "edit"), csrf_token) }}</dd>
     {% endif %}
     {% if 'model' not in hidden %}
     <dt>{{ field_label(asset.category, 'model', 'Model') }}</dt>
-    <dd>{{ asset.model or "Not set" }}{{ field_provenance(field_provenance_map, "model") }}</dd>
+    <dd>{{ asset.model or "Not set" }}{{ field_evidence_disclosure(field_provenance_map, field_evidence_map, "model", asset, can("assets", "edit"), csrf_token) }}</dd>
     {% endif %}
     {% if 'os_name' not in hidden or 'os_version' not in hidden %}
     <dt>{{ field_label(asset.category, 'os_name', 'Operating system') }}</dt>
     <dd>
-      {% if asset.os_name %}{{ asset.os_name }}{% if asset.os_version %} {{ asset.os_version }}{% endif %}{% else %}Not set{% endif %}
-      {{ field_provenance(field_provenance_map, "os_name") }}
+      {{ [asset.os_name, asset.os_version] | select | join(" ") or "Not set" }}
+      {% if 'os_name' not in hidden %}{{ field_evidence_disclosure(field_provenance_map, field_evidence_map, "os_name", asset, can("assets", "edit"), csrf_token) }}{% endif %}
+      {% if 'os_version' not in hidden %}{{ field_evidence_disclosure(field_provenance_map, field_evidence_map, "os_version", asset, can("assets", "edit"), csrf_token, label_prefix="OS version") }}{% endif %}
     </dd>
     {% endif %}
     <dt>Tags</dt>

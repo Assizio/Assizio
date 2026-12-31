@@ -328,16 +328,13 @@ def _category_context(request: Request, context: dict) -> None:
     context.setdefault("hidden_fields", reg.hidden)
 
 
-def _palette_help(role: str | None, telemetry_notice: bool = True) -> list[tuple[str, str]]:
+def _palette_help(role: str | None) -> list[tuple[str, str]]:
     """(slug, title) of the help pages the palette offers: every page, for any level above Staff."""
     if not role or role == "staff":
         return []
     from app.platform.routes.help import PAGES  # imported here: routes.help imports this module
 
-    return [
-        (slug, "Backups" if slug == "backups-telemetry" and not telemetry_notice else title)
-        for slug, (title, _summary) in PAGES.items()
-    ]
+    return [(slug, title) for slug, (title, _summary) in PAGES.items()]
 
 
 def _visible_areas(db, nav_counts: dict) -> list[str] | None:
@@ -401,7 +398,7 @@ def render(request: Request, name: str, status_code: int = 200, **context):
     an error page holds no form to protect.
     """
     from app.security import csrf_token
-    from app.platform.services import nav, problem_reports as pr_service, telemetry as telemetry_service
+    from app.platform.services import nav
     from app.platform.services.branding import for_request
     from app.platform.services.sso import current_policy
 
@@ -432,9 +429,9 @@ def render(request: Request, name: str, status_code: int = 200, **context):
 
     grants = permissions.grants_of(db_now, user) if role == "custom" and db_now is not None else None
     nav_key = context.pop("nav", "")
-    setup_company_id = user.company_id if (user is not None and role == "admin" and not limited) else None
+    user_company_id = user.company_id if user is not None else None
     nav_counts = (
-        nav.counts(getattr(request.state, "db", None), role, company_id=setup_company_id)
+        nav.counts(getattr(request.state, "db", None), role, company_id=user_company_id, limited=limited)
         if status_code < 400
         else {}
     )
@@ -445,9 +442,6 @@ def render(request: Request, name: str, status_code: int = 200, **context):
     # the database cannot be read, as on an error page during an outage.
     modules_on = _modules_on(db_now, role)
     setup_mode_state = _setup_mode_state(nav_counts, user, role, limited=limited, status_code=status_code)
-    app_settings = getattr(request.app.state, "settings", None)
-    problem_reports_on = pr_service.available(app_settings)
-    telemetry_notice_on = telemetry_service.notice_available(app_settings)
     nav_groups = nav.for_user(
         role,
         nav_key,
@@ -456,8 +450,6 @@ def render(request: Request, name: str, status_code: int = 200, **context):
         areas=_visible_areas(db_now, nav_counts),
         modules=modules_on,
         entitlements=entitlement_state.visible_modules(),
-        problem_reports=problem_reports_on,
-        telemetry_notice=telemetry_notice_on,
     )
     base = {
         "request": request,
@@ -469,7 +461,7 @@ def render(request: Request, name: str, status_code: int = 200, **context):
         "nav_groups": nav_groups,
         # 3.0.0: the rail, the contextual panel, the settings list and the path bar (services/nav.shell).
         "shell": nav.shell(
-            nav.staff_groups(nav_key, problem_reports=problem_reports_on) if role == "staff" else nav_groups,
+            nav.staff_groups(nav_key) if role == "staff" else nav_groups,
             nav_counts, nav.COUNT_TONES) if user else None,
         # 2.47.0: can(area, level) for pages: a custom role's grants, else the built-in rules (permissions.can).
         "can": (lambda area, level="view": (grants.can(area, level) if grants is not None else
@@ -478,7 +470,7 @@ def render(request: Request, name: str, status_code: int = 200, **context):
         "nav_counts": nav_counts,
         "nav_count_tones": nav.COUNT_TONES,
         "nav_count_labels": nav.COUNT_LABELS,
-        "staff_links": nav.staff_links(problem_reports=problem_reports_on),
+        "staff_links": nav.staff_links(),
         # 3.1.0 (Issue 320): an asset area's pages are tabs on the area's page.
         "section_tabs": nav.section_tabs(nav_groups, nav_key),
         # 2.32.0: the command palette's pages (none for Staff or signed out) and the help pages it offers.
@@ -490,9 +482,7 @@ def render(request: Request, name: str, status_code: int = 200, **context):
         "entitled": entitlement_state.can_read,
         # #1006: whether we run this register's server (HOSTED_MODE). Pages say so, and name our support team, only then.
         "hosted": hosting.hosted(),
-        "problem_reports_enabled": problem_reports_on,
-        "telemetry_notice_enabled": telemetry_notice_on,
-        "palette_help": _palette_help(role, telemetry_notice=telemetry_notice_on),
+        "palette_help": _palette_help(role),
         # 2.2.0: which sign-in methods are on (services/sso.SignInPolicy), for the sign-in page.
         "sign_in_policy": current_policy(request.app),
         # 4.5.0 (#697): Admin Setup / Implementation Mode banner state.

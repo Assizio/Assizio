@@ -12,7 +12,6 @@ LABELS = {
     "assets:create": "Add assets",
     "assets:update": "Change assets",
     "assets:retire": "Retire assets, or bring retired ones back",
-    "requests:create": "Add software requests",
 }
 
 

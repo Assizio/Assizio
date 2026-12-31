@@ -77,9 +77,18 @@ canonical_example: {% call list_query(controls, tree, views) %}<table></table>{%
         <p class="menu__label">Views</p>
         <a href="{{ all_href }}"{% if not filtered and not current %} aria-current="page"{% endif %}>{{ all_label }}</a>
         {%- for v in views %}
-        <a href="{{ v.href }}"{% if v.current %} aria-current="page"{% endif %}>{{ bookmark }}<span class="qry-views__name">{{ v.label }}</span>{% if v.shared %}<span class="menu__aside">Shared</span>{% endif %}</a>
+        <a href="{{ v.href }}"{% if v.current %} aria-current="page"{% endif %}>{{ bookmark }}<span class="qry-views__name">{{ v.label }}</span>{% if v.is_default %}<span class="menu__aside menu__aside--default">Default</span>{% elif v.shared %}<span class="menu__aside">Shared</span>{% endif %}</a>
         {%- endfor %}
         {% if m.save_url and not m.error %}<button type="button" class="menu__item qry-views__save" data-list-save hidden aria-haspopup="dialog">{{ plus_icon }}Save {{ 'changes as a new view' if current and filtered else 'this view' }}</button>{% endif %}
+        {% if m.manage_url and not m.error %}
+        {%- set _mq = [] -%}
+        {%- if request is defined and request -%}
+          {%- for k, v in request.query_params.multi_items() if k not in ('page', 'all', 'saved_view', 'select', 'selected', 'csrf_token', 'projection') -%}
+            {%- set _ = _mq.append(k ~ '=' ~ (v|urlencode)) -%}
+          {%- endfor -%}
+        {%- endif -%}
+        <a class="menu__item qry-views__manage" href="{{ m.manage_url }}{% if _mq %}&amp;query={{ (_mq|join('&'))|urlencode }}{% endif %}" data-list-manage>Manage views&hellip;</a>
+        {% endif %}
       </nav>
     </details>
     <form method="get" action="{{ m.action }}" data-list-form role="search" aria-label="Search {{ m.key|replace('_', ' ') }}" class="qry-search">
@@ -170,10 +179,9 @@ canonical_example: {% call list_query(controls, tree, views) %}<table></table>{%
         </form>
         {% endif %}
         {% set alerts_on = entitled("intelligence") %}
-        {% if (alerts_on and (use_query.email_alert_href or use_query.coverage_alert_href)) or use_query.evidence_pack_href %}
+        {% if (alerts_on and use_query.email_alert_href) or use_query.evidence_pack_href %}
         <div class="qry-use__links">
           {% if alerts_on and use_query.email_alert_href %}<a href="{{ use_query.email_alert_href }}">Create email alert rule</a>{% endif %}
-          {% if alerts_on and use_query.coverage_alert_href %}<a href="{{ use_query.coverage_alert_href }}">Create coverage gap alert</a>{% endif %}
           {% if use_query.evidence_pack_href %}<a href="{{ use_query.evidence_pack_href }}">Export evidence pack (CSV)</a>{% endif %}
         </div>
         {% endif %}
@@ -192,7 +200,13 @@ canonical_example: {% call list_query(controls, tree, views) %}<table></table>{%
   <dialog class="sheet" aria-labelledby="edit-{{ m.key }}"
           data-fields="{{ (m.fields or [])|tojson|forceescape }}"
           data-columns="{{ (m.columns or [])|tojson|forceescape }}"
-          data-defaults="{{ (m.defaults or [])|tojson|forceescape }}">
+          data-defaults="{{ (m.defaults or [])|tojson|forceescape }}"
+          data-own-views="{{ (m.own_views or [])|tojson|forceescape }}"
+          data-teams="{{ ((m.teams or []) if m.can_share|default(true) else [])|tojson|forceescape }}"
+          data-manage-url="{{ m.manage_url or '' }}"
+          data-action-url="{{ m.action }}"
+          data-max-views="{{ m.max_views or 50 }}"
+          data-has-col-pref="{{ '1' if m.has_column_pref else '0' }}">
     <div class="sheet__head"><h2 id="edit-{{ m.key }}"></h2></div>
     <div class="sheet__body"></div>
     <div class="sheet__foot">

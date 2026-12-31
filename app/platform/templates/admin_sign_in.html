@@ -1,12 +1,75 @@
 {% extends "base.html" %}
-{% from "_macros.html" import page_head with context %}
+{% from "_macros.html" import page_head, form_errors, field_error, invalid with context %}
 {% from "_settings_summary.html" import settings_panel, setting_row %}
 {% from "_page_intro.html" import page_intro %}
-{% block title %}Sign-in &middot; {{ branding.product_name }}{% endblock %}
+{% block title %}Organisation &amp; sign-in &middot; {{ branding.product_name }}{% endblock %}
 {% block content %}
-{# DDR-017: read first. One panel per topic (Microsoft sign-in, the authenticator app, password reset), each with Change
-   to its own edit page. The client secret shows only as Set or Not set. #}
-{{ page_head("Sign-in", purpose="How people sign in: Microsoft accounts, passwords, the authenticator app and password reset.") }}
+{# DDR-017: read first. Panels for Microsoft sign-in, Organisation & M365 tenants, authenticator app, and password reset.
+   The client secret shows only as Set or Not set. #}
+{{ page_head("Organisation and sign-in", purpose="Your organisation name, listed Microsoft 365 sign-in tenants, Microsoft SSO, authenticator apps and password reset.") }}
+
+{{ form_errors(org_errors) }}
+
+<section class="card settings-panel" aria-labelledby="org-tenants-title">
+  <div class="settings-panel__head"><h2 id="org-tenants-title">Organisation and Microsoft 365 tenants</h2></div>
+  <p class="help">This Assizio instance serves one organisation and can accept sign-ins from one or more Microsoft 365 tenants.</p>
+
+  <form method="post" action="/admin/sign-in/organisation" class="filters">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="org-name">Organisation name</label>
+    <input id="org-name" name="name" type="text" maxlength="200" required value="{{ org_values.get('org-name', org.name) }}"{{ invalid(org_errors, "org-name") }}>
+    <button type="submit" class="btn secondary">Rename</button>
+    {{ field_error(org_errors, "org-name") }}
+  </form>
+
+  <h3>Listed Microsoft 365 tenants</h3>
+  {% if org_tenants %}
+  <div class="table-wrap">
+    <table class="list">
+      <thead>
+        <tr>
+          <th scope="col">Directory (tenant) ID</th>
+          <th scope="col">Admin consent</th>
+          <th scope="col">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in org_tenants %}
+        <tr>
+          <td><code>{{ item.row.tenant_id }}</code></td>
+          <td>
+            {% if item.url %}
+            <a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">Open admin consent link<span class="visually-hidden"> for {{ item.row.tenant_id }} (opens in a new tab)</span></a>
+            {% else %}
+            <span class="muted">Save application ID and register address first</span>
+            {% endif %}
+          </td>
+          <td>
+            <form method="post" action="/admin/sign-in/tenants/{{ item.row.id }}/delete" data-confirm="Remove tenant {{ item.row.tenant_id }}? People from it will no longer be able to sign in.">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn secondary">Remove<span class="visually-hidden"> {{ item.row.tenant_id }}</span></button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="help">No extra Microsoft 365 tenants are listed yet. Only the primary sign-in tenant below is accepted.</p>
+  {% endif %}
+
+  <form method="post" action="/admin/sign-in/tenants" class="filters">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="org-tenant-id">Add Microsoft 365 tenant ID</label>
+    <input id="org-tenant-id" name="tenant_id" type="text" maxlength="64" placeholder="00000000-0000-0000-0000-000000000000" required value="{{ org_values.get('org-tenant-id', '') }}"{{ invalid(org_errors, "org-tenant-id") }}>
+    <button type="submit" class="btn secondary">Add tenant</button>
+    {{ field_error(org_errors, "org-tenant-id") }}
+  </form>
+  {% if consent_redirect_uri %}
+  <p class="help">Admin consent redirect URI for additional tenants: <code>{{ consent_redirect_uri }}</code></p>
+  {% endif %}
+</section>
 
 {% call settings_panel("sign-in-microsoft", "Microsoft sign-in", "/admin/sign-in/edit", "Change Microsoft sign-in settings") %}
   {{ setting_row("Microsoft sign-in", "On" if sign_in_policy.sso_enabled else "Off") }}
@@ -62,8 +125,8 @@
 
 {% call page_intro("Setting up the app registration in Entra", "Five steps in Microsoft Entra ID") %}
   <ol>
-    <li>Register a single-tenant application in Microsoft Entra ID.</li>
-    <li>Add a Web platform redirect URI equal to the redirect URI shown above.</li>
+    <li>Register an application in Microsoft Entra ID (single-tenant for one tenant, or multi-tenant when additional tenants are listed above).</li>
+    <li>Add a Web platform redirect URI equal to the redirect URI shown above (plus the admin consent redirect URI when listing additional tenants).</li>
     <li>Create a client secret and enter it in the Microsoft sign-in settings.</li>
     <li>Under Token configuration, add the optional claims <code>amr</code> and <code>acct</code> to the ID token.</li>
     <li>Optionally set "Assignment required" on the enterprise application to limit who can sign in.</li>

@@ -1,12 +1,12 @@
 """``python -m app.cli demo-data load``: fill an empty register with the demo organisation.
 
-Harbourside Logistics Ltd (app/platform/services/demo_org.py): 60 people in nine teams, eight locations (including two
-stockrooms and Azure UK South), 20 suppliers, 24 contracts, 12 business applications, eight business services, Azure
+Harbourside Logistics Ltd (app/platform/services/demo_org.py): 60 people in nine teams, eight locations (including
+Azure UK South), 20 suppliers, 24 contracts, 12 business applications, eight business services, Azure
 cloud resources (subscription, resource groups, VNet, private endpoint, App Services, SQL DB, Key Vault and storage),
 about 310 assets, Intune/Defender/vCenter/Tenable/Azure connections, observed server connections (both accepted and
 pending review), Microsoft 365 tenant data (accounts, licences, admin roles, enterprise apps, AI agents, mailboxes,
 SharePoint sites), software decisions, supplier portfolios, software-to-application links, software requests, full
-lifecycle workflows (check-outs, repairs, moves, disposal batches, stockrooms, stock-takes, warranty lookups), tags
+lifecycle workflows (check-outs, repairs, moves, disposal batches, historical stock-take records), tags
 and tag rules, custom fields, saved filters, coverage & email alerts, custom roles, service accounts, discussions
 across all record types, owner confirmations, multi-month trend history, a rich multi-hop relationship graph, a sealed
 audit chain and the governance inbox.
@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
-from sqlalchemy import delete, insert, select, text
+from sqlalchemy import delete, insert, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
@@ -61,11 +61,6 @@ from app.models import (
     Company,
     Contract,
     ContractAsset,
-    CoverageAlert,
-    CoverageAlertExclusion,
-    CoverageAlertPerson,
-    CoverageAlertTeam,
-    CoverageGap,
     CustomField,
     CustomRole,
     DeviceSecurity,
@@ -82,16 +77,15 @@ from app.models import (
     ObservedConnection,
     ServiceAccount,
     SignInAccount,
-    SoftwareRequest,
-    SoftwareReview,
+    SoftwareDecision,
+    SoftwareDecisionHistory,
     SourceRecord,
-    StockLevel,
     StockTake,
     StockTakeItem,
+    StockTakeResult,
     Supplier,
     Team,
     User,
-    WarrantyLookup,
     today_utc,
     utcnow,
 )
@@ -222,8 +216,7 @@ class _Loader:
         today = self.org.today
         for row in self.org.locations:
             self.locations[row["name"]] = Location(
-                name=row["name"], kind=row["kind"], address=row["address"],
-                is_stockroom=bool(row.get("is_stockroom")))
+                name=row["name"], kind=row["kind"], address=row["address"])
         for s in self.org.suppliers:
             self.suppliers[s["name"]] = Supplier(
                 name=s["name"], website=s["website"], country=s["country"], criticality=s["criticality"],
@@ -754,35 +747,65 @@ class _Loader:
                                       {"confirm": "yes", "action": "link",
                                        "application_id": str(self.apps[app_key].id)})
 
-        # Software requests with 5-stage reviews (/requests and ready-made report).
+        # Pre-install Software Catalogue decisions with 5-stage review history (unified in Wave 15).
+        from app.connectors.services import software_catalogue
+
+        pre_install_count = 0
         for req in self.org.software_requests:
             owner_id = self._user_id(req["owner"])
-            owner_user = self.db.get(User, owner_id) if owner_id else None
-            sr = SoftwareRequest(
-                fs_ticket=req["ticket"], fs_url=f"https://servicedesk.{demo_org.DOMAIN}/tickets/{req['ticket']}",
-                application_name=req["name"], application_type=req["app_type"],
-                description=req["description"], purpose=req["purpose"], requester_email=req["requester"],
-                application_owner=owner_user.display_name if owner_user else None, owner_id=owner_id,
-                deployment=req["deployment"], cost=Decimal(str(req["cost"])) if req["cost"] else None,
-                currency="GBP", supplier_id=self.suppliers[req["supplier"]].id if req["supplier"] else None,
-                company_is_supplier="yes" if req["supplier"] else "no",
-                contains_personal_data=req["contains_pii"], ai_used=req["ai_used"],
-                dpia_required=req["dpia_required"], grc_reference=req["grc_ref"],
-                decision=req["decision"], decision_date=req["decision_date"], decided_by=req["decided_by"],
-                conditions=req.get("conditions"),
-                asset_id=self.assets[req["asset"]].id if req.get("asset") in self.assets else None,
-                created_by=req["requester"],
-                created_at=_at(req["decision_date"] - timedelta(days=7), 10))
-            self.db.add(sr)
-            self.db.flush()
+            supplier_obj = self.suppliers[req["supplier"]] if req["supplier"] else None
+            publisher = supplier_obj.name if supplier_obj else "Independent publisher"
+            decision_val = "approved" if req["decision"] in constants.APPROVED_DECISIONS else "denied"
+            pd_val = req["contains_pii"] if req["contains_pii"] in ("yes", "no") else None
+            ai_raw = req["ai_used"]
+            ai_val = "feature" if ai_raw == "yes" else ("none" if ai_raw == "no" else None)
+            notes_parts = [p.strip() for p in (req.get("purpose"), req.get("description")) if p and p.strip()]
+            notes_val = "\n\n".join(notes_parts)[:2000] if notes_parts else None
+            prod_key = software_catalogue.product_key(publisher, req["name"])
+            existing_dec = self.db.query(SoftwareDecision).filter_by(
+                company_id=scope.company, product=prod_key
+            ).one_or_none()
+            if existing_dec is None:
+                dec_row = SoftwareDecision(
+                    company_id=scope.company,
+                    product=prod_key,
+                    title=req["name"],
+                    publisher=publisher,
+                    decision=decision_val,
+                    needs_review=False,
+                    decision_date=req["decision_date"],
+                    personal_data=pd_val,
+                    ai_use=ai_val,
+                    notes=notes_val,
+                    conditions=req.get("conditions"),
+                    reviewer_id=owner_id,
+                    supplier_id=supplier_obj.id if supplier_obj else None,
+                    service_desk_ref=req["ticket"],
+                    service_desk_url=f"https://servicedesk.{demo_org.DOMAIN}/tickets/{req['ticket']}",
+                    decided_by=req["decided_by"],
+                    decided_at=_at(req["decision_date"], 10),
+                    pre_install=True,
+                )
+                self.db.add(dec_row)
+                self.db.flush()
+                pre_install_count += 1
+            else:
+                dec_row = existing_dec
             for stage, outcome, reviewer, rdate, notes in req["reviews"]:
-                self.db.add(SoftwareReview(
-                    request_id=sr.id, stage=stage, outcome=outcome, reviewer=reviewer,
-                    review_date=rdate, notes=notes))
+                self.db.add(
+                    SoftwareDecisionHistory(
+                        company_id=scope.company,
+                        decision_id=dec_row.id,
+                        stage=stage,
+                        decision=outcome,
+                        reviewer_name=reviewer or "",
+                        notes=notes,
+                        recorded_at=_at(rdate, 10) if rdate else _at(req["decision_date"], 10),
+                    )
+                )
 
         self.db.commit()
-        self.summary.counts["software_decisions"] = decided
-        self.summary.counts["software_requests"] = len(self.org.software_requests)
+        self.summary.counts["software_decisions"] = decided + pre_install_count
 
     def microsoft_365(self) -> None:
         from app.m365.services import licences
@@ -797,9 +820,7 @@ class _Loader:
             seeder(self, _ok)
 
     def lifecycle(self) -> None:
-        """Check-outs, repairs, moves, disposal batches & evidence, stock levels, stock-takes, stage history, warranty."""
-        from app.register.services import stocktake
-
+        """Check-outs, repairs, moves, disposal batches & evidence, historical stock-takes and stage history."""
         db, org, today = self.db, self.org, self.org.today
         lc = org.lifecycle
         if not lc:
@@ -899,13 +920,7 @@ class _Loader:
                     batch_id=batch.id, kind=kind, reference=ref, url=url,
                     added_by=it_lead, added_at=_at(closed_day or today, 16)))
 
-        # 5. Stockroom minimum levels.
-        for loc_name, cat, model, minimum in lc["stock_levels"]:
-            loc = self.locations.get(loc_name)
-            if loc is not None:
-                db.add(StockLevel(location_id=loc.id, category=cat, model=model, minimum=minimum))
-
-        # 6. Stock-takes (one finished with snapshot, one open in progress).
+        # 5. Historical stock-take snapshot (read-only evidence).
         for st_spec in lc["stock_takes"]:
             loc = self.locations.get(st_spec["location"])
             if loc is None:
@@ -915,7 +930,8 @@ class _Loader:
             st = StockTake(
                 company_id=self._company_id(), location_id=loc.id, location_name=loc.name, status=st_spec["status"],
                 started_by=st_spec["started_by"], started_at=started_at,
-                finished_by=st_spec["started_by"] if finished_at else "", finished_at=finished_at)
+                finished_by=st_spec["started_by"] if finished_at else "", finished_at=finished_at,
+                snapshot_at=finished_at)
             db.add(st)
             db.flush()
             if st_spec["status"] == "finished":
@@ -925,30 +941,34 @@ class _Loader:
                                   Asset.lifecycle_stage.notin_(constants.INACTIVE_STAGES)).all())
                 for idx, asset in enumerate(at_loc):
                     if asset.id in skip_ids:
+                        db.add(StockTakeResult(
+                            stock_take_id=st.id, asset_id=asset.id, outcome="missing",
+                            asset_tag=asset.asset_tag, asset_name=asset.name, location_name=loc.name))
                         continue
+                    seen_at = started_at + timedelta(minutes=10 + idx * 3)
                     db.add(StockTakeItem(
                         stock_take_id=st.id, asset_id=asset.id, asset_tag=asset.asset_tag,
-                        seen_at=started_at + timedelta(minutes=10 + idx * 3),
-                        seen_by=st_spec["started_by"], how="scan"))
+                        seen_at=seen_at, seen_by=st_spec["started_by"], how="scan"))
+                    db.add(StockTakeResult(
+                        stock_take_id=st.id, asset_id=asset.id, outcome="found",
+                        asset_tag=asset.asset_tag, asset_name=asset.name, location_name=loc.name,
+                        seen_at=seen_at, seen_by=st_spec["started_by"], how="scan"))
                 for wp_key in st_spec.get("wrong_place_keys", ()):
                     wp = self.assets.get(wp_key)
                     if wp is not None:
+                        seen_at = started_at + timedelta(hours=2)
                         db.add(StockTakeItem(
                             stock_take_id=st.id, asset_id=wp.id, asset_tag=wp.asset_tag,
-                            seen_at=started_at + timedelta(hours=2),
-                            seen_by=st_spec["started_by"], how="typed"))
+                            seen_at=seen_at, seen_by=st_spec["started_by"], how="typed"))
+                        rec_loc = next((name for name, loc_obj in self.locations.items()
+                                        if loc_obj.id == wp.location_id), "")
+                        db.add(StockTakeResult(
+                            stock_take_id=st.id, asset_id=wp.id, outcome="wrong_place",
+                            asset_tag=wp.asset_tag, asset_name=wp.name, location_name=rec_loc,
+                            seen_at=seen_at, seen_by=st_spec["started_by"], how="typed"))
                 db.flush()
-                stocktake.write_snapshot(db, st, finished_at)
-            else:
-                for idx, skey in enumerate(st_spec.get("scan_keys", ())):
-                    asset = self.assets.get(skey)
-                    if asset is not None:
-                        db.add(StockTakeItem(
-                            stock_take_id=st.id, asset_id=asset.id, asset_tag=asset.asset_tag,
-                            seen_at=started_at + timedelta(minutes=15 + idx * 5),
-                            seen_by=st_spec["started_by"], how="scan"))
 
-        # 7. Asset stage change timeline history.
+        # 6. Asset stage change timeline history.
         stage_rows: list[dict] = []
         for key, asset in self.assets.items():
             if key.startswith(("scanner:3", "loaner:4")):
@@ -969,24 +989,6 @@ class _Loader:
                                        changed_by=it_lead))
         if stage_rows:
             db.execute(insert(AssetStageChange), stage_rows)
-
-        # 8. Sample maker warranty lookups (Lenovo & Dell) for /admin/warranty.
-        looked_up = 0
-        for key, asset in self.assets.items():
-            if not key.startswith("laptop:") or asset.manufacturer not in ("Lenovo", "Dell"):
-                continue
-            if looked_up >= 8:
-                break
-            maker = asset.manufacturer.lower()
-            db.add(WarrantyLookup(
-                asset_id=asset.id, maker=maker, status="found",
-                checked_at=_at(today - timedelta(days=5), 4),
-                warranty_start=asset.warranty_start, warranty_end=asset.warranty_end,
-                cover=[{"name": f"{asset.manufacturer} ProSupport / Premier Support", "type": "On-site",
-                        "start": asset.warranty_start.isoformat() if asset.warranty_start else None,
-                        "end": asset.warranty_end.isoformat() if asset.warranty_end else None}],
-                applied=True, note="Matched by serial number."))
-            looked_up += 1
 
         db.commit()
         self.summary.counts.update(
@@ -1021,11 +1023,10 @@ class _Loader:
                     log.warning("demo-data: skipped saved filter %s", name)
 
     def _policies_and_alerts(self) -> None:
-        """Tags, tag rules, coverage & email alerts, custom roles and service accounts."""
-        from app.connectors.services import sightings
+        """Tags, tag rules, email alerts, custom roles and service accounts."""
         from app.register.services import tags as tag_service
 
-        db, today, gov = self.db, self.org.today, self.org.governance
+        db, gov = self.db, self.org.governance
         company_id = self._company_id()
         it_lead = self._by_title("Head of IT")
         it_user_id = self._user_id(it_lead)
@@ -1050,48 +1051,7 @@ class _Loader:
         if hand_touched:
             tag_service.refresh_copies(db, sorted(hand_touched))
 
-        # 2. Coverage gap alerts + open CoverageGap rows + 1 deliberate exclusion.
-        for ca in gov["coverage_alerts"]:
-            alert = CoverageAlert(
-                name=ca["name"], name_key=ca["name"].lower(), enabled=ca["enabled"],
-                pairs=list(ca["pairs"]), asset_filter=ca["asset_filter"], grace_days=ca["grace_days"],
-                recipients=[], created_by=it_lead, updated_by=it_lead,
-                last_run={"at": _at(today, 6).isoformat(), "status": "ok", "message": "Checked demo devices"})
-            db.add(alert)
-            db.flush()
-            for email in ca["people"]:
-                uid = self._user_id(email)
-                if uid:
-                    db.add(CoverageAlertPerson(alert_id=alert.id, user_id=uid))
-            for team_name in ca["teams"]:
-                if team_name in self.teams:
-                    db.add(CoverageAlertTeam(alert_id=alert.id, team_id=self.teams[team_name].id))
-            # Populate open CoverageGap rows for active devices matching each pair.
-            days_by_tool = sightings.periods(db, company_id)
-            for pair in ca["pairs"]:
-                seen_k, miss_k = pair.split(":", 1)
-                gap_assets = db.scalars(
-                    select(Asset.id).where(
-                        Asset.company_id == company_id,
-                        Asset.category.in_(constants.DEVICE_CATEGORIES),
-                        Asset.lifecycle_stage.notin_(constants.INACTIVE_STAGES),
-                        sightings.seen_clause(seen_k, sightings.cutoff(days_by_tool[seen_k], now)),
-                        ~sightings.seen_clause(miss_k, sightings.cutoff(days_by_tool[miss_k], now)),
-                    )
-                ).all()
-                for aid in gap_assets:
-                    db.add(CoverageGap(
-                        alert_id=alert.id, asset_id=aid, seen_kind=seen_k, missing_kind=miss_k,
-                        found_at=_at(today - timedelta(days=10), 6),
-                        alerted_at=_at(today - timedelta(days=3), 6)))
-        # Exclude ESXi-01..04 from Defender (ESXi hypervisors do not run the Windows/Linux Defender agent).
-        for i in range(1, 5):
-            esx = self.assets.get(f"esxi:{i}")
-            if esx is not None:
-                db.add(CoverageAlertExclusion(
-                    asset_id=esx.id, tool="defender", review_on=today + timedelta(days=180),
-                    reason="VMware ESXi hypervisor — monitored via vCenter and Tenable instead of Defender.",
-                    created_by=it_lead, created_at=_at(today - timedelta(days=30), 10)))
+        # 2. Coverage policies & dated exceptions are seeded via the ee.intelligence coverage.seed_demo hook.
 
         # 3. Email alert schedules.
         for al in gov["email_alerts"]:
@@ -1206,7 +1166,7 @@ class _Loader:
         daily_facts, _report_templates = mods
 
         db, today = self.db, self.org.today
-        base = daily_facts._asset_rows(db, today)
+        base = daily_facts.snapshot_dicts(db, today)
         if not base:
             return 0
         days_written = 0

@@ -235,7 +235,9 @@ def _include(obj, name, type_, reflected, compare_to) -> bool:
     """Leave the search indexes (migration 0027) out of the comparison: they are trigram indexes on expressions that
     app/register/services/search.py owns (INDEXED_TEXT), and tests/test_search_migration.py checks them against it.
     Each history's own version table is left out as well: no model describes it."""
-    if type_ == "table" and str(name).startswith("alembic_version"):
+    if type_ == "table" and (str(name).startswith("alembic_version") or name in RETIRED_TABLES_PENDING_DROP):
+        return False
+    if type_ == "column" and (getattr(getattr(obj, "table", None), "name", None), str(name)) in RETIRED_COLUMNS_PENDING_DROP:
         return False
     return not (type_ == "index" and reflected and compare_to is None and str(name or "").startswith("ix_search_"))
 
@@ -247,12 +249,20 @@ def _include_core(obj, name, type_, reflected, compare_to) -> bool:
     return _include(obj, name, type_, reflected, compare_to)
 
 
+# Tables and columns retired whose ORM models have been removed; dropped one release later
+# per docs/WORKFLOW.md and dev/check_migrations.py.
+# Wave 16's 5 legacy coverage-alert tables were dropped in Core 0013 (v4.17.0);
+# Wave 17's suggestion_dismissals table was dropped in Core 0014 (v4.18.0).
+RETIRED_TABLES_PENDING_DROP: frozenset[str] = frozenset()
+
+RETIRED_COLUMNS_PENDING_DROP: frozenset[tuple[str, str]] = frozenset()
+
+
 # Tables that Core's 0001 created until #1007, now owned by the migration history of Assizio Intelligence. A register
 # installed before then keeps them when it runs without ``ee``: unread by Core, and holding rows if Assizio Intelligence
 # was ever used. Nothing drops them yet (docs/WORKFLOW.md: a release later).
 MOVED_TO_EXTENSIONS = frozenset({
     "assistant_clients", "assistant_codes", "assistant_grants", "assistant_previews", "assistant_calls",
-    "quick_answer_drafts", "quick_answer_lookups",
 })
 
 

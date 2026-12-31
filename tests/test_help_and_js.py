@@ -21,10 +21,8 @@ def test_every_help_page_renders(admin_client):
     assert index.status_code == 200
     cards = [ul for ul in document_fromstring(index.text).iter("ul") if "help-cards" in ul.classes]
     for slug, (title, _summary) in PAGES.items():
-        if slug == "backups-telemetry":
-            title = "Backups"
         link = one([a for card in cards for a in card.iter("a") if a.get("href") == f"/help/{slug}"], slug)
-        assert text(one(link.xpath(".//h2"), slug)) == title
+        assert text(one(link.xpath(".//h3"), slug)) == title
         page = admin_client.get(f"/help/{slug}")
         assert page.status_code == 200, slug
         assert title in page.text

@@ -9,11 +9,9 @@ from lxml.html import document_fromstring
 from sqlalchemy import event
 
 from app import constants
-from app.models import Asset, Contract, ContractAsset, SoftwareRequest, Supplier, User
+from app.models import Asset, Contract, ContractAsset, Supplier, User
 from app.reporting.routes.dashboard import _TILES as TILES
 from tests.html_query import one
-
-from .test_requests_pages import all_reviews, base_form
 
 
 def _count_queries(app):
@@ -49,16 +47,6 @@ def test_asset_purchase_cost_must_be_finite(admin_client, db, value):
         "lifecycle_stage": "in_use", "currency": "GBP", "purchase_cost": value})
     assert r.status_code == 200 and "Purchase cost must be an ordinary number." in r.text
     assert db.query(Asset).count() == 0
-
-
-# ------------------------------------------------ medium: request asset link on create
-def test_new_request_cannot_link_an_asset_through_the_form(admin_client, db, make_asset):
-    asset = make_asset(name="Someone else's asset")
-    form = base_form(asset_id=str(asset.id), decision="denied", fs_ticket="SR-4040")
-    form.update(all_reviews())
-    r = admin_client.post("/requests/new", data={**form, "csrf_token": admin_client.csrf_token})
-    assert r.status_code == 303
-    assert db.query(SoftwareRequest).filter_by(fs_ticket="SR-4040").one().asset_id is None
 
 
 # ------------------------------------------------ low: N+1 queries

@@ -1,0 +1,265 @@
+{#- DDR-039 Option C: Compact scan list on the left + persistent triage inspector on the right.
+    Works 100% without JS via standard links (?layout=split&selected=<id>#case-inspector) and POST forms. -#}
+<section class="sugg-section" aria-labelledby="inbox-split-title">
+  <h2 id="inbox-split-title" class="visually-hidden">{{ "AI proposals" if ai else "Compact triage queue" }}</h2>
+  {% if view == "resolved" %}<p>Decisions from the last 90 days and current snoozes.</p>{% endif %}
+  {% if cards %}
+  <div class="sugg-split">
+    <ol class="sugg-compact-list" aria-label="Findings queue">
+      {% for c in cards %}
+      {%- set is_sel = selected_card and selected_card.id == c.id %}
+      {%- set sel_qs = (select_base_params.items() | list + [('selected', c.id | string)]) | urlencode %}
+      <li class="sugg-compact-item{% if is_sel %} sugg-compact-item--active{% endif %}" id="inbox-{{ c.id }}">
+        <a class="sugg-compact-link" href="/suggestions?{{ sel_qs }}#case-inspector"{% if is_sel %} aria-current="true"{% endif %}>
+          <span class="badge {{ c.severity_badge }} sugg-compact-sev">{{ c.severity_label }}</span>
+          <span class="sugg-compact-body">
+            <span class="sugg-compact-title">{{ c.title }}</span>
+            <span class="sugg-compact-meta">
+              <span>{{ c.rule_label }}</span>
+              {% if c.case_state %}<span>&middot; {{ c.owner }}</span>{% endif %}
+              {% if not c.is_open %}<span>&middot; {{ c.status_label }}</span>{% elif c.case_state and c.case_state != 'open' %}<span>&middot; {{ c.case_state | capitalize }}</span>{% endif %}
+              {% if c.evidence_completeness != 'complete' %}<span class="sugg-compact-warn">&middot; {{ "Stale feed" if c.evidence_completeness == 'stale_feed' else "Incomplete feed" }}</span>{% endif %}
+            </span>
+          </span>
+        </a>
+      </li>
+      {% endfor %}
+    </ol>
+
+    {% if selected_card %}
+    {%- set c = selected_card %}
+    {%- set kept_fields %}
+    {%- for key in ('expr', 'q', 'owner', 'team') if filters.params.get(key) %}<input type="hidden" name="{{ key }}" value="{{ filters.params[key] }}">{% endfor %}
+    {%- if current_page and current_page > 1 %}<input type="hidden" name="page" value="{{ current_page }}">{% endif %}
+    {%- if c.case_state %}<input type="hidden" name="case_revision" value="{{ c.revision }}">{% endif %}
+    <input type="hidden" name="view" value="{{ view }}"><input type="hidden" name="tier" value="{{ tier }}"><input type="hidden" name="severity" value="{{ severity }}"><input type="hidden" name="check" value="{{ check }}"><input type="hidden" name="feed" value="{{ feed }}"><input type="hidden" name="layout" value="split"><input type="hidden" name="selected" value="{{ c.id }}">
+    {% endset %}
+    {%- set q = {'view': view, 'tier': tier if tier != 'deterministic' else '', 'severity': severity, 'check': check, 'feed': feed, 'layout': 'split', 'selected': c.id | string, 'page': (current_page | string) if (current_page and current_page > 1) else ''} | dictsort | selectattr(1) | list %}
+    {%- set qs = (q + filters.params.items() | selectattr(0, 'in', ('expr', 'q', 'owner', 'team')) | list) | urlencode %}
+    <aside class="sugg-inspector card" id="case-inspector" tabindex="-1" aria-labelledby="inspector-title">
+      <div class="sugg-inspector__head">
+        <div class="sugg-row__meta">
+          <span class="badge {{ c.severity_badge }}">{{ c.severity_label }}</span>
+          <span class="notif-kind">{{ c.rule_label }}</span>
+          {% if not c.is_open %}<span class="badge muted">{{ c.status_label }}</span>{% elif c.case_state and c.case_state != 'open' %}<span class="badge muted">{{ c.case_state | capitalize }}</span>{% endif %}
+          {% if c.evidence_completeness == 'incomplete_feed' %}<span class="badge warn">Incomplete feed</span>{% elif c.evidence_completeness == 'stale_feed' %}<span class="badge warn">Stale feed</span>{% endif %}
+        </div>
+        <h3 id="inspector-title" class="sugg-inspector__title">{% if c.internal_url %}<a href="{{ c.internal_url }}">{{ c.title }}</a>{% else %}{{ c.title }}{% endif %}</h3>
+        {% if c.entity_label %}<p class="sugg-row__entity">{{ c.entity_label }}</p>{% endif %}
+      </div>
+
+      {% if c.rationale %}<p class="sugg-row__why">{{ c.rationale }}</p>{% endif %}
+      {% if c.observed %}<p class="help">Repeated communication indicates frequency only. Verify that the first asset depends on the second.</p>{% endif %}
+
+      {% if c.is_open and c.evidence_completeness != 'complete' and c.feed_completeness_note %}
+      <p class="sugg-feed-warn" role="note">{{ c.feed_completeness_note }}</p>
+      {% endif %}
+
+      {% if c.diff %}
+      <div class="table-wrap">
+        <table class="list">
+          <caption class="visually-hidden">Proposed changes for {{ c.entity_label }}</caption>
+          <thead><tr><th scope="col">Field</th><th scope="col">Current</th><th scope="col">Proposed</th><th scope="col">Confidence</th></tr></thead>
+          <tbody>
+            {% for d in c.diff %}
+            <tr>
+              <th scope="row">{{ d.label }}</th>
+              <td>{{ d.current }}</td>
+              <td><strong>{{ d.proposed }}</strong></td>
+              <td>{% if d.confidence is not none %}<span class="badge {{ 'ok' if d.confidence >= 80 else 'info' if d.confidence >= 50 else 'warn' }}">{{ d.confidence }}%</span>{% else %}Not set{% endif %}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+      {% if c.links %}
+      <p class="sugg-row__step"><strong>Proposed links:</strong> {% for l in c.links %}{{ l.text }}{% if l.confidence is not none %} ({{ l.confidence }}%){% endif %}{% if not loop.last %}; {% endif %}{% endfor %}</p>
+      {% endif %}
+
+      {% if c.can_recheck or c.rechecked_text %}
+      <div class="sugg-inspector__box sugg-inspector__recheck">
+        <div>
+          <p class="sugg-inspector__label">Recheck status</p>
+          <p class="sugg-row__date">{{ c.recheck_outcome_label or "Not rechecked yet" }}{% if c.rechecked_text %} &middot; {{ c.rechecked_text }}{% endif %}</p>
+        </div>
+        {% if c.can_recheck %}
+        <form method="post" action="/suggestions/inbox/{{ c.id }}/recheck" class="sugg-action">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          {{ kept_fields }}
+          <button type="submit" class="btn secondary small">Recheck now<span class="visually-hidden">: {{ c.title }}</span></button>
+        </form>
+        {% endif %}
+      </div>
+      {% endif %}
+
+      {% if c.can_edit %}
+      <form method="post" action="/suggestions/inbox/{{ c.id }}/case" class="sugg-inspector__box form-grid">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        {{ kept_fields }}
+        <input type="hidden" name="revision" value="{{ c.revision }}">
+        <p class="sugg-inspector__label">Case decision &amp; owner</p>
+        <div class="field">
+          <label for="ins-action">Action</label>
+          <select id="ins-action" name="action">
+            {% if c.case_state in ('resolved', 'dismissed') %}
+            <option value="reopen">Reopen case</option>
+            {% else %}
+            <option value="assign">Assign / change owner</option>
+            <option value="assign_me">Assign to me</option>
+            <option value="investigate">Start investigating</option>
+            <option value="resolve">Verify the finding and resolve</option>
+            {% endif %}
+          </select>
+        </div>
+        {% if c.case_state not in ('resolved', 'dismissed') %}
+        <div class="field">
+          <label for="ins-owner">Owner (authorised users only)</label>
+          <select id="ins-owner" name="owner_id">
+            <option value="__unassign__"{% if not c.owner_id %} selected{% endif %}>Unassigned</option>
+            {% for uid, ulabel in c.owner_choices %}
+            <option value="{{ uid }}"{% if c.owner_id == uid %} selected{% endif %}>{{ ulabel }}</option>
+            {% endfor %}
+          </select>
+          <p class="help">Only active non-staff users authorised to access and act on this subject are listed.</p>
+        </div>
+        {% endif %}
+        <div class="field">
+          <label for="ins-reason">Reason</label>
+          <input id="ins-reason" name="reason" required maxlength="300" placeholder="Short audit note">
+        </div>
+        <div class="sugg-row__actions">
+          <button type="submit" class="btn small">Save decision</button>
+          {% if may_link %}<a class="btn secondary small" data-case-sheet href="/suggestions/inbox/{{ c.id }}/ticket{{ '?' ~ qs if qs }}">Record ticket</a>{% endif %}
+        </div>
+      </form>
+      {% endif %}
+
+      {% if (c.is_open and c.may_act) or (c.is_open and c.send_template) %}
+      <div class="sugg-row__actions">
+        {% if c.is_open and c.may_act and c.can_accept %}
+        <form method="post" action="/suggestions/inbox/{{ c.id }}/accept" class="sugg-action">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          {{ kept_fields }}
+          {% if c.acceptance_revision %}<input type="hidden" name="revision" value="{{ c.acceptance_revision }}">{% endif %}
+          <button type="submit" class="btn small">{{ "Confirm this direction" if c.observed else "Accept" }}</button>
+        </form>
+        {% endif %}
+        {% if c.is_open and c.send_template %}
+        <form method="post" action="/send" class="sugg-action">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="kind" value="asset">
+          <input type="hidden" name="ids" value="{{ c.entity_id }}">
+          <input type="hidden" name="template" value="{{ c.send_template }}">
+          <input type="hidden" name="apply_template" value="1">
+          <button type="submit" class="btn secondary small">Send to the service desk</button>
+        </form>
+        {% endif %}
+        {% if c.is_open and c.may_act %}
+        <form method="post" action="/suggestions/inbox/{{ c.id }}/snooze" class="sugg-action">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          {{ kept_fields }}
+          <input type="hidden" name="days" value="30">
+          <button type="submit" class="btn secondary small">Snooze 30 days</button>
+        </form>
+        <form method="post" action="/suggestions/inbox/{{ c.id }}/snooze" class="sugg-action">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          {{ kept_fields }}
+          <input type="hidden" name="days" value="90">
+          <button type="submit" class="btn secondary small">Snooze 90 days</button>
+        </form>
+        <a class="btn secondary small" data-case-sheet href="/suggestions/inbox/{{ c.id }}/dismiss{{ '?' ~ qs if qs }}">Dismiss…</a>
+        {% endif %}
+      </div>
+      {% endif %}
+
+      {% if c.is_open and c.may_act and c.can_accept and (c.diff or c.links) %}
+      <details class="sugg-dismiss">
+        <summary>Edit and accept<span class="visually-hidden">: {{ c.title }}</span></summary>
+        <form method="post" action="/suggestions/inbox/{{ c.id }}/accept" class="sugg-dismiss__form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          {{ kept_fields }}
+          <input type="hidden" name="mode" value="edit">
+          {% for d in c.diff %}
+          <div class="field">
+            <label for="es-{{ c.id }}-{{ d.name }}">{{ d.label }}</label>
+            <select id="es-{{ c.id }}-{{ d.name }}" name="f_{{ d.name }}">
+              <option value="">Leave as it is</option>
+              {% for value, label in d.options %}<option value="{{ value }}"{% if value == d.selected %} selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+          </div>
+          {% endfor %}
+          {% if c.links %}
+          <fieldset>
+            <legend>Links to add</legend>
+            {% for l in c.links %}<label class="check"><input type="checkbox" name="link_{{ l.index }}" value="1" checked> {{ l.text }}</label>{% endfor %}
+          </fieldset>
+          {% endif %}
+          <button type="submit" class="btn small">Accept these values</button>
+        </form>
+      </details>
+      {% endif %}
+
+      {% if c.observed and c.may_edit and (c.is_open or c.status == 'accepted') %}
+      <details class="sugg-dismiss">
+        <summary>{{ "Never suggest this pair" if c.is_open else "Pin as a verified manual dependency" }}</summary>
+        <form method="post" action="/suggestions/inbox/{{ c.id }}/relationship" class="sugg-dismiss__form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          {{ kept_fields }}
+          <input type="hidden" name="version" value="{{ c.version }}">
+          <input type="hidden" name="action" value="{{ 'exclude' if c.is_open else 'pin' }}">
+          <label>Reason<input name="reason" required maxlength="300"></label>
+          <button type="submit" class="btn small">{{ "Exclude this direction" if c.is_open else "Confirm independent verification" }}</button>
+        </form>
+      </details>
+      {% endif %}
+
+      {% if c.usage or c.explore_url or c.external_links %}
+      <div class="sugg-inspector__box">
+        <p class="sugg-inspector__label">Go to</p>
+        <ul class="sugg-inspector__history">
+          {% if c.usage %}<li><a href="{{ c.usage }}">Measurements for this installation</a></li>{% endif %}
+          {% if c.explore_url %}<li><a href="{{ c.explore_url }}">Inspect in Explorer</a></li>{% endif %}
+          {% for x in c.external_links %}<li><a href="{{ x.url }}" rel="noopener noreferrer"{% if x.url.startswith('https://') %} target="_blank"{% endif %}>{{ x.label or x.source or "Source" }}</a></li>{% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+
+      {% if not c.is_open %}
+      <dl class="sugg-dismissal">
+        {% if c.resolved_by %}<div><dt>By</dt><dd>{{ c.resolved_by }}</dd></div>{% endif %}
+        {% if c.resolved_text %}<div><dt>When</dt><dd>{{ c.resolved_text }}</dd></div>{% endif %}
+        {% if c.snoozed_text %}<div><dt>Snoozed until</dt><dd>{{ c.snoozed_text }}</dd></div>{% endif %}
+        {% if c.dismiss_reason %}<div><dt>Why</dt><dd>{{ c.dismiss_reason }}</dd></div>{% endif %}
+      </dl>
+      {% endif %}
+
+      {% if c.evidence or c.signal_keys or c.ticket %}
+      <div class="sugg-inspector__box">
+        <p class="sugg-inspector__label">Evidence</p>
+        <dl class="sugg-dismissal">
+          {% if c.case_state %}<div><dt>Owner</dt><dd>{{ c.owner }}</dd></div>{% endif %}
+          {% if c.signal_keys %}<div><dt>Signals</dt><dd>{{ c.signal_keys | join(", ") }}</dd></div>{% endif %}
+          {% for label, value in c.evidence %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}
+        </dl>
+        {% if c.ticket %}<p class="help"><a href="{{ c.ticket.url }}" rel="noopener noreferrer">{{ c.ticket.reference }}</a> &middot; {{ c.ticket.owner }} &middot; {{ c.ticket.state }}. Closing the ticket does not resolve the case until the finding clears.</p>{% endif %}
+      </div>
+      {% endif %}
+
+      {% if c.history %}
+      <div class="sugg-inspector__box">
+        <p class="sugg-inspector__label">Case history</p>
+        <ol class="sugg-inspector__history">
+          {% for e in c.history %}<li>{{ e.at | datetime }} &middot; {{ e.actor }} &middot; {{ e.action | replace('_', ' ') }} &middot; {{ e.reason }}{% if e.ticket %} &middot; {{ e.ticket.reference }} ({{ e.ticket.state }}){% endif %}</li>{% endfor %}
+        </ol>
+      </div>
+      {% endif %}
+    </aside>
+    {% endif %}
+  </div>
+  {% else %}
+  <p class="sugg-empty">{% if filtered %}Nothing here matches these filters.{% elif view == "resolved" %}Nothing has been resolved or snoozed in the last 90 days.{% elif ai %}No AI proposals are waiting.{% else %}Nothing is waiting. Findings refresh daily.{% endif %}</p>
+  {% endif %}
+</section>
+{% if previous %}<a href="{{ previous }}">Previous cases</a>{% endif %}
+{% if following %}<a href="{{ following }}">Next cases</a>{% endif %}

@@ -93,6 +93,21 @@ class SourceRecord(Base):
         Index("ix_source_records_asset_source_synced", "asset_id", "source", "synced_at"),
         Index("ix_source_records_payload_gin", "payload", postgresql_using="gin",
               postgresql_ops={"payload": "jsonb_path_ops"}),
+        Index(
+            "ix_source_records_bios_uuid",
+            text("lower(btrim(bios_uuid, ' \t\r\n'))"),
+            postgresql_where=text("bios_uuid IS NOT NULL"),
+        ),
+        Index(
+            "ix_source_records_cloud_instance_id",
+            text("lower(btrim(cloud_instance_id, ' \t\r\n'))"),
+            postgresql_where=text("cloud_instance_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_source_records_edr_agent_id",
+            text("lower(btrim(edr_agent_id, ' \t\r\n'))"),
+            postgresql_where=text("edr_agent_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -112,9 +127,13 @@ class SourceRecord(Base):
     # coverage gap alerts' grace period runs from the first tool's first listing.
     first_listed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, server_default=func.now())
 
-    # 3.13.0 (#537, migration 0065): the key that linked this record to its asset: external_id, entra_id, serial, mac
-    # or hostname. None for a record written before then.
+    # 3.13.0 (#537, migration 0065): the key that linked this record to its asset: external_id, entra_id, bios_uuid,
+    # cloud_instance_id, edr_agent_id, serial, mac or hostname. None for a record written before then.
     matched_on: Mapped[str | None] = mapped_column(String(20), default=None)
+    # Wave 13 (#638, migration 0010): expanded durable match keys reported by connectors.
+    bios_uuid: Mapped[str | None] = mapped_column(String(100), default=None)
+    cloud_instance_id: Mapped[str | None] = mapped_column(String(200), default=None)
+    edr_agent_id: Mapped[str | None] = mapped_column(String(200), default=None)
 
     asset: Mapped[Asset | None] = relationship(back_populates="source_records")
 
@@ -129,7 +148,20 @@ class DeviceSecurity(Base):
 
     __tablename__ = "device_security"
     __table_args__ = (
-        UniqueConstraint("asset_id", "source", name="uq_device_security_asset_source"),
+        Index(
+            "uq_device_security_asset_integration",
+            "asset_id",
+            "integration_id",
+            unique=True,
+            postgresql_where=text("integration_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_device_security_asset_source_legacy",
+            "asset_id",
+            "source",
+            unique=True,
+            postgresql_where=text("integration_id IS NULL"),
+        ),
         CheckConstraint(
             "evidence_state IN ('measured', 'measured_zero', 'missing_row', 'incomplete_import', 'stale_observation')",
             name="ck_device_security_evidence_state",
@@ -138,6 +170,9 @@ class DeviceSecurity(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id", ondelete="CASCADE"), index=True)
+    integration_id: Mapped[int | None] = mapped_column(
+        ForeignKey("integrations.id", ondelete="CASCADE"), default=None, index=True
+    )
     source: Mapped[str] = mapped_column(String(20))
     synced_at: Mapped[datetime] = mapped_column(DateTime)
     evidence_state: Mapped[str] = mapped_column(String(24), default="measured", server_default="measured")
@@ -166,6 +201,9 @@ class DeviceSecurityHistory(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id", ondelete="CASCADE"))
+    integration_id: Mapped[int | None] = mapped_column(
+        ForeignKey("integrations.id", ondelete="SET NULL"), default=None, index=True
+    )
     source: Mapped[str] = mapped_column(String(20))
     synced_at: Mapped[datetime] = mapped_column(DateTime, index=True)
     evidence_state: Mapped[str] = mapped_column(String(24), default="measured", server_default="measured")
@@ -189,13 +227,30 @@ class DeviceSoftwarePosture(Base):
 
     __tablename__ = "device_software_posture"
     __table_args__ = (
-        UniqueConstraint("company_id", "asset_id", "source_system", name="uq_device_software_posture_asset_source"),
+        Index(
+            "uq_device_software_posture_asset_integration",
+            "asset_id",
+            "integration_id",
+            unique=True,
+            postgresql_where=text("integration_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_device_software_posture_company_asset_source_legacy",
+            "company_id",
+            "asset_id",
+            "source_system",
+            unique=True,
+            postgresql_where=text("integration_id IS NULL"),
+        ),
         Index("ix_device_software_posture_company_source_external", "company_id", "source_system", "external_id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="RESTRICT"), index=True)
     asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id", ondelete="CASCADE"), index=True)
+    integration_id: Mapped[int | None] = mapped_column(
+        ForeignKey("integrations.id", ondelete="CASCADE"), default=None, index=True
+    )
     source_system: Mapped[str] = mapped_column(String(20))  # the connection's kind
     external_id: Mapped[str | None] = mapped_column(String(200), default=None)  # the device's id in the tool
     external_url: Mapped[str | None] = mapped_column(String(500), default=None)  # its software list in the tool
@@ -218,6 +273,9 @@ class DeviceSoftwarePostureHistory(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="RESTRICT"), index=True)
     asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id", ondelete="CASCADE"))
+    integration_id: Mapped[int | None] = mapped_column(
+        ForeignKey("integrations.id", ondelete="SET NULL"), default=None, index=True
+    )
     source_system: Mapped[str] = mapped_column(String(20))
     last_synced_at: Mapped[datetime] = mapped_column(DateTime, index=True)
     installed_app_count: Mapped[int | None] = mapped_column(Integer, default=None)
@@ -481,21 +539,61 @@ class SoftwareMapping(Base):
 
 class SoftwareDecision(Base):
     __tablename__ = "software_decisions"
-    __table_args__ = (Index("ix_software_decisions_scope", "company_id", "product", unique=True),
-                      CheckConstraint("personal_data IN ('yes','no')", name="ck_software_decisions_personal_data"),
-                      CheckConstraint("ai_use IN ('none','feature','service')", name="ck_software_decisions_ai_use"))
+    __table_args__ = (
+        Index("ix_software_decisions_scope", "company_id", "product", unique=True),
+        CheckConstraint("personal_data IN ('yes','no')", name="ck_software_decisions_personal_data"),
+        CheckConstraint("ai_use IN ('none','feature','service')", name="ck_software_decisions_ai_use"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     company_id: Mapped[int] = mapped_column(Integer, ForeignKey("companies.id", ondelete="RESTRICT"))
     product: Mapped[str] = mapped_column(Text)
     decision: Mapped[str] = mapped_column(Text)
-    needs_review: Mapped[bool] = mapped_column(Boolean)
-    next_review: Mapped[date | None] = mapped_column(Date)
-    personal_data: Mapped[str | None] = mapped_column(Text)
-    ai_use: Mapped[str | None] = mapped_column(Text)
-    notes: Mapped[str | None] = mapped_column(Text)
-    decided_by: Mapped[str | None] = mapped_column(Text)
-    decided_at: Mapped[datetime | None] = mapped_column(DateTime)
+    needs_review: Mapped[bool] = mapped_column(Boolean, default=False)
+    next_review: Mapped[date | None] = mapped_column(Date, default=None)
+    personal_data: Mapped[str | None] = mapped_column(Text, default=None)
+    ai_use: Mapped[str | None] = mapped_column(Text, default=None)
+    notes: Mapped[str | None] = mapped_column(Text, default=None)
+    decided_by: Mapped[str | None] = mapped_column(Text, default=None)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
+    # Wave 15 (Item 1): pre-installation decision metadata & unified review details.
+    title: Mapped[str | None] = mapped_column(Text, default=None)
+    publisher: Mapped[str | None] = mapped_column(Text, default=None)
+    conditions: Mapped[str | None] = mapped_column(Text, default=None)
+    decision_date: Mapped[date | None] = mapped_column(Date, default=None)
+    reviewer_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), index=True, default=None
+    )
+    business_app_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("business_applications.id", ondelete="SET NULL"), index=True, default=None
+    )
+    supplier_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("suppliers.id", ondelete="SET NULL"), index=True, default=None
+    )
+    service_desk_ref: Mapped[str | None] = mapped_column(String(120), default=None)
+    service_desk_url: Mapped[str | None] = mapped_column(String(500), default=None)
+    pre_install: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
+
+class SoftwareDecisionHistory(Base):
+    """Immutable decision & review history for a SoftwareDecision (Wave 15, Item 1)."""
+
+    __tablename__ = "software_decision_history"
+    __table_args__ = (
+        Index("ix_software_decision_history_decision_recorded", "decision_id", "recorded_at"),
+        Index("ix_software_decision_history_company_id", "company_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    company_id: Mapped[int] = mapped_column(Integer, ForeignKey("companies.id", ondelete="RESTRICT"))
+    decision_id: Mapped[int] = mapped_column(Integer, ForeignKey("software_decisions.id", ondelete="CASCADE"))
+    stage: Mapped[str] = mapped_column(String(40), default="decision", server_default="decision")
+    decision: Mapped[str] = mapped_column(String(30))
+    reviewer_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("users.id", ondelete="SET NULL"), default=None)
+    reviewer_name: Mapped[str] = mapped_column(String(254), default="", server_default="")
+    notes: Mapped[str | None] = mapped_column(Text, default=None)
+    conditions: Mapped[str | None] = mapped_column(Text, default=None)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
 class RelationshipFeed(Base):

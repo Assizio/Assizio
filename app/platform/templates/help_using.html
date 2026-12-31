@@ -2,13 +2,13 @@
 {# 2.48.0 (help rewrite): everyone but Staff, task by task. Staff keep My items (Your items). #}
 {% block article %}
 {% from "_macros.html" import loop_figure %}
-<p>These are the everyday tasks in the register, one heading each. The menu on the left of every page holds the lists, in these parts: Home, Inventory, {% if entitled("intelligence") %}Graph, {% endif %}Governance, Intelligence and, for admins, Settings. Requests, Help and Account sit beside them. If you are a Staff account, you see only your own items: read <a href="/help/portal">Your items</a> instead.</p>
+<p>These are the everyday tasks in the register, one heading each. The menu on the left of every page holds the lists, in these parts: Home, Inventory, {% if entitled("intelligence") %}Graph, {% endif %}Governance, Intelligence and, for admins, Settings. Help and Account sit beside them. If you are a Staff account, you see only your own items: read <a href="/help/portal">Your items</a> instead.</p>
 
 <h2>Find an asset</h2>
-<p>The search box at the top of every page looks through assets, people, teams, contracts, suppliers, software requests and locations at once. It reads every field you can see on a record, custom fields included, so a serial number, a host name, a person's email address or a word from the notes will find it. Part of a word is enough, and a small spelling mistake in a longer word is forgiven. You only find what you could already open.</p>
+<p>The search box at the top of every page looks through assets, people, teams, contracts, suppliers and locations at once. It reads every field you can see on a record, custom fields included, so a serial number, a host name, a person's email address or a word from the notes will find it. Part of a word is enough, and a small spelling mistake in a longer word is forgiven. You only find what you could already open.</p>
 <p>Press <kbd>Ctrl</kbd> <kbd>K</kbd> (<kbd>Cmd</kbd> <kbd>K</kbd> on a Mac), or choose the search box, to search from anywhere. Use the arrow keys and <kbd>Enter</kbd> to open a result, and <kbd>Esc</kbd> to close the search. Choose See every result for the results page, where each type can be listed in full.</p>
 <p>The <a href="/assets">asset list</a> and the other lists have a filter bar. <a href="#s-lists-filters-and-saved-views">Lists, filters and saved views</a> below explains it. Asset ID is the printed identifier. Tags are named labels added manually{% if entitled("intelligence") %} or by a rule{% endif %}.</p>
-<p>On the assets, people, contracts, suppliers and software requests lists, a click on a name opens a summary in a panel at the side, with the list still behind it. Open full page goes to the record's own page, and Escape closes the panel with the list left as it was.</p>
+<p>On the assets, people, contracts and suppliers lists, a click on a name opens a summary in a panel at the side, with the list still behind it. Open full page goes to the record's own page, and Escape closes the panel with the list left as it was.</p>
 
 {% include "help_lists_section.html" %}
 
@@ -18,7 +18,6 @@
 <ul>
   <li><em>Mark triaged</em>, on a discovered asset, for people who may change assets.</li>
   <li><em>Merge into another asset</em>, for people who may change assets.</li>
-  <li><em>Print labels</em>, for everyone who can open the asset.</li>
   <li><em>Installed software</em>, under Go to, on hardware and virtual machines when the page has no software card.</li>
   <li><em>Delete asset</em>, for Admins only.</li>
 </ul>
@@ -31,7 +30,6 @@
 <h2>Work with several records</h2>
 <p>On the asset, people and contract lists, a bar appears above the table for people who may send records or change assets. Tick records, or choose <em>Select all on this page</em> and then <em>Update selection</em>. Choose <em>Select all</em>, with the number of matching records, to take everything the filter finds, up to 500. Then use:</p>
 <ul>
-  <li><em>Print labels</em>, on the asset list, opens the label designer for the selection.</li>
   <li><em>Send email</em> sends the selection to the service desk. It shows for Editors, Admins and custom roles with Send records by email.</li>
   <li><em>Export selection</em> downloads the chosen records, with their discussion.</li>
   <li><em>Tag</em>, on the asset list, adds a tag to every selected asset or removes it. It shows when the register has tags, and it keeps to your tag limit.</li>
@@ -98,13 +96,6 @@
 <p>Four checks review access in Microsoft 365, for Editors and Admins: an admin account nobody has signed in to for a while (90 days unless an admin changes it), a leaver who still has an admin role, an app, a mailbox delegation or a site, an app with high-risk application permissions, and a guest with an admin role or ownership of an app or a site. They work from what the register already holds and never change anything in Microsoft 365. The admin account check needs last sign-in times. Without them the Suggestions page says so, and says what to grant.</p>
 {% endif %}
 
-<h2>Print asset labels</h2>
-<p>Print labels from an asset's page, from the records you tick in the asset list, or from a location in the locations list. Choose the label sheet or roll (Avery L7160 or L7651, Brother DK-22205 or DYMO 99012), where to start on a part-used sheet, and which fields to print beside the QR code and the tag. Preview the first sheet, then download the PDF and print it at actual size. The QR code holds the register's address and the asset's tag: scanning it opens the asset after sign-in, and shows nothing to anyone who cannot see it. Until an admin saves the register's address, labels print without a QR code.</p>
-
-<h2>Stock-takes</h2>
-<p>Under Inventory, {% if module_on("stocktakes") %}<a href="/stock-takes">Stock-takes</a>{% else %}Stock-takes{% endif %} (while the Stock-takes module is on), start a stock-take for a location (or any location), then walk round with a phone. Start camera reads each label's QR code; you can also type a tag. The camera needs the register's secure (https) address. Pause and resume as you need. When you finish, the results list what was found, what is in the wrong place and what is missing. Editors can move the wrong-place assets to the location and mark the missing ones as missing; an asset stops being missing when it is next seen. Each asset's History records the stock-takes it was seen in, and the results download as CSV. Custom roles need Run stock-takes. With more than one company, you see only your own company's stock-takes, and a stock-take covers only your own company's assets.</p>
-<p>Staff can scan the label on their own device to confirm they still have it.</p>
-
 {% if entitled("intelligence") %}
 <h2>Explore relationships</h2>
 <p>Graph, <a href="/explore">Explorer</a> shows what is connected to a record. Open it from the menu and search for a record, or choose <em>Explore relationships</em> on a person's page or an asset's page. For a person it shows the assets they own, look after or use, the contracts they own and the Microsoft 365 licences they hold. For an asset it shows its owner, custodian and assigned user, the contracts that cover it and its links to other assets. Links run both ways, so you can see what depends on an asset as well as what it depends on. Every item shown is one you could open on its own page, so anything your access does not allow you to open is left out.</p>
@@ -128,12 +119,12 @@
 {% if entitled("identity") %}
 <h2>Account access</h2>
 <p>Editors, Admins and custom roles that can view both people and apps can open Account access from the More menu on a person's page to see what that person's Microsoft 365 accounts can reach: each account and its last sign-in, the assets they own, look after, use or have checked out, their Entra admin roles, the apps they own or are assigned to, the mailboxes they own or can open and who can open theirs, and the SharePoint sites whose Microsoft 365 group they own or belong to. It covers the account they sign in with and any account an admin linked to them by hand.</p>
-<p>Each section says whether it was collected. "None" means the register knows there is nothing; "Not known" means that part has not been read from Microsoft 365, for example last sign-in without AuditLog.Read.All and a Microsoft Entra ID P1 or P2 licence. Admin roles are active assignments only; roles someone is only eligible for are not read. Site access means owning or belonging to the site's Microsoft 365 group: the register does not read per-site permissions or sharing links. The page keeps to your tag limit and changes nothing in Microsoft 365. Assistants connected to the register can ask the same question with the person_access tool, with the same rules.</p>
+<p>Each section says whether it was collected. "None" means the register knows there is nothing; "Not known" means that part has not been read from Microsoft 365, for example last sign-in without AuditLog.Read.All and a Microsoft Entra ID P1 or P2 licence. Admin roles are active assignments only; roles someone is only eligible for are not read. Site access means owning or belonging to the site's Microsoft 365 group: the register does not read per-site permissions or sharing links. The page keeps to your tag limit and changes nothing in Microsoft 365. Assistants connected to the register can ask the same question with the get_person_access tool, with the same rules.</p>
 {% endif %}
 
 <h2>Reports</h2>
 {% if entitled("intelligence") %}
-<p>Governance holds the reports that look for differences and gaps: Inventory differences, Service gaps (while Business services are on), Device activity, Unapproved software, Owner confirmations and Suggestions. Editors and Admins also find Missing from vCenter, Missing from Configuration Manager and Missing from Azure there, and Admins find Review software evidence. Intelligence holds <a href="/reports/builder">Report builder</a>, <a href="/reports/trends">Trend graphs</a>, <a href="/export/register">Export register</a> and, for Editors, the audit log. The governance pages and Trend graphs are read-only reports, and Export register downloads the register. Custom roles open the reports when they have See reports.</p>
+<p>Governance holds the reports that look for differences and gaps: Coverage policies, Inventory differences, Service gaps (while Business services are on), Device activity, Unapproved software, Owner confirmations and Suggestions, and Admins also find Review software evidence there. Editors and Admins find Missing from vCenter, Missing from Configuration Manager and Missing from Azure under Inventory. Intelligence holds <a href="/reports/builder">Report builder</a>, <a href="/reports/trends">Trend graphs</a>, <a href="/export/register">Export register</a> and, for Editors, the audit log. The governance pages and Trend graphs are read-only reports, and Export register downloads the register. Custom roles open the reports when they have See reports.</p>
 {% call loop_figure("On the report form, columns, a condition and a group are added one after another, then Save report keeps the report.") %}
 <div class="mock__chrome"><i></i><i></i><i></i><span>Intelligence, Report builder, New report</span></div>
 <div class="mock__body mock__body--plain">
@@ -187,11 +178,6 @@
 <p>The right-hand column shows Assets by category (the top six, then a link to the rest), Data sources and All counts. Data sources lists each connector with how long ago it last imported. Hover over the time for the exact UTC time, and open Import details for more. Admins also see a Manage link. All counts opens a set of counts and the assets by lifecycle stage and by classification. Every figure counts only what you can see, including your tag limit.</p>
 {% include "help_dashboard_section.html" %}
 
-<h2>Report a problem</h2>
-{% if problem_reports_enabled %}
-<p>Anyone signed in can report a problem or ask for a feature from any page: choose <em>Report a problem</em> in your account menu, or the same name under <em>Help</em> in the sidebar. Say what happened, or what you need. The report keeps the page you came from, the version and the time, but nothing you had typed into that page. {% if hosted %}We read every report, and our reply appears on{% else %}The support accounts on this register read every report, and a reply appears on{% endif %} <a href="/my-reports">My reports</a>.</p>
-<p>For something new, look at <a href="/feature-requests">Feature requests</a> first. It shows what people in your organisation have already asked for, and you can add your name to one rather than asking again.</p>
-{% else %}
-<p>For questions about your organisation's register, ask your register administrator. To report a bug in Assizio or suggest a feature, open an issue on <a href="https://github.com/Assizio/Assizio/issues">GitHub</a>.</p>
-{% endif %}
+<h2>Support and feedback</h2>
+<p>For questions about your organisation's register, contact your register administrator. To report a bug, suggest a feature, or contact support, see <a href="/help#part-support">Support and feedback</a> on the Help index.</p>
 {% endblock %}

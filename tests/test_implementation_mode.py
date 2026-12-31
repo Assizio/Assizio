@@ -143,11 +143,11 @@ def test_setup_rail_shows_for_admin_only_and_home_calms_day1_noise(app, db, admi
 
 
 def test_baseline_dismisses_day1_findings_and_applies_initial_grace(app, db, admin_client, make_asset):
-    from app.models import SuggestionDismissal
+    from app.collaboration.services import suggestion_inbox
 
     company = db.query(Company).order_by(Company.id).first()
     owner = _client_for(app, db, "owner.base@example.test", "viewer").user
-    # Owned asset with blank next_review AND expiring warranty (generates a real legacy suggestion)
+    # Owned asset with blank next_review AND expiring warranty (generates a stored warranty finding)
     unscheduled = make_asset(
         name="Imported Laptop",
         owner_id=owner.id,
@@ -156,16 +156,26 @@ def test_baseline_dismisses_day1_findings_and_applies_initial_grace(app, db, adm
         category="hardware",
         warranty_end=today_utc() + timedelta(days=10),
     )
-    # Also seed an already-existing SuggestionDismissal row to verify readiness() & baseline_findings() handle it cleanly (C1)
+    # Already-dismissed warranty finding for another asset stays dismissed
     other_asset = make_asset(name="Already Dismissed", category="hardware", warranty_end=today_utc() + timedelta(days=12))
     db.add(
-        SuggestionDismissal(
-            check_key="warranty",
-            asset_id=other_asset.id,
-            fingerprint=f"warranty_end={(today_utc() + timedelta(days=12)).isoformat()}",
-            reason="Already handled",
-            dismissed_by=ACTOR,
-            dismissed_at=utcnow(),
+        Suggestion(
+            company_id=company.id,
+            tier="deterministic",
+            rule_key="warranty",
+            fingerprint=f"warranty:asset:{other_asset.id}",
+            severity="low",
+            entity_type="asset",
+            entity_id=other_asset.id,
+            title="Warranty ending",
+            rationale="Already handled",
+            evidence_json={"facts": f"warranty_end={(today_utc() + timedelta(days=12)).isoformat()}", "signal_keys": []},
+            status="dismissed",
+            dismiss_reason="Already handled",
+            resolved_by=ACTOR,
+            resolved_at=utcnow(),
+            created_at=utcnow(),
+            updated_at=utcnow(),
         )
     )
     # Deterministic inbox suggestion waiting on Day 1
@@ -187,13 +197,15 @@ def test_baseline_dismisses_day1_findings_and_applies_initial_grace(app, db, adm
         )
     )
     db.commit()
+    suggestion_inbox.evaluate(db, company_id=company.id, rule_keys=["warranty"])
+    db.commit()
 
     implementation_mode.enter(db, company.id, ACTOR)
     db.commit()
     assert admin_client.get("/admin/setup").status_code == 200
     before = implementation_mode.readiness(db, company.id)
-    assert before.open_inbox_suggestions == 1
-    assert before.open_legacy_suggestions == 1
+    assert before.open_inbox_suggestions == 2
+    assert before.open_legacy_suggestions == 0
     assert before.unscheduled_owned_assets == 1
 
     resp = admin_client.post("/admin/setup/baseline", data={"csrf_token": admin_client.csrf_token})
@@ -204,11 +216,10 @@ def test_baseline_dismisses_day1_findings_and_applies_initial_grace(app, db, adm
     assert after.open_inbox_suggestions == 0
     assert after.open_legacy_suggestions == 0
     assert after.unscheduled_owned_assets == 0
-    # Legacy suggestion for unscheduled asset is actually dismissed with matching fingerprint
-    assert suggestions.compute(db, owner) == []
-    row = db.query(Suggestion).filter_by(entity_id=unscheduled.id).one()
-    assert row.status == "dismissed"
-    assert row.dismiss_reason == implementation_mode.BASELINE_REASON
+    assert suggestions.for_asset(db, owner, unscheduled) == []
+    rows = db.query(Suggestion).filter_by(entity_id=unscheduled.id).all()
+    assert len(rows) == 2
+    assert all(r.status == "dismissed" and r.dismiss_reason == implementation_mode.BASELINE_REASON for r in rows)
     db.refresh(unscheduled)
     assert unscheduled.next_review == today_utc() + timedelta(days=confirmations.DEFAULT_INITIAL_GRACE_DAYS)
 

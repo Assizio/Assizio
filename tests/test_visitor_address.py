@@ -123,32 +123,6 @@ def test_guessed_reset_links_pause_only_the_visitor_who_guessed(hosted_app):
     assert other.get(f"/password/reset/{guess}", headers=_from("203.0.113.77")).status_code == 404
 
 
-@pytest.fixture()
-def support_app(hosted_settings):
-    """A hosted app with support access switched on (the install setting SUPPORT_ACCESS)."""
-    application = create_app(replace(hosted_settings, support_access=True))
-    yield application
-    application.state.engine.dispose()
-
-
-def test_failed_support_sign_ins_pause_only_the_visitor_who_failed(support_app):
-    support_app.state.support_throttle = LoginThrottle(max_failures=2)
-    attacker, other = tunnel_client(support_app), tunnel_client(support_app)
-
-    def form(page: str) -> dict[str, str]:
-        return {"csrf_token": csrf_from(page, "/support/login"), "email": NOBODY, "password": WRONG, "code": ""}
-
-    attacker_form = form(attacker.get("/support/login", headers=_from("203.0.113.66")).text)
-    for _ in range(2):  # one answer for every failure (app/platform/services/support_access.py authenticate)
-        assert attacker.post("/support/login", data=attacker_form,
-                             headers=_from("203.0.113.66")).status_code == 400
-    assert attacker.post("/support/login", data=attacker_form,
-                         headers=_from("203.0.113.66")).status_code == 429
-
-    other_form = form(other.get("/support/login", headers=_from("203.0.113.77")).text)
-    assert other.post("/support/login", data=other_form, headers=_from("203.0.113.77")).status_code == 400
-
-
 # ------------------------------------------------------------------ spoofing from outside
 def test_spoofed_headers_from_outside_count_against_the_outside_address(hosted_app):
     client = outside_client(hosted_app)
