@@ -346,6 +346,7 @@ class EndedSession(Base):
 
     Each session gets a random id at sign-in; signing out records it here until the session could no longer be
     valid anyway (``expires_at``), so a copied session cookie stops working. Old rows are pruned at sign-out.
+    A ``review:`` prefix marks a consumed single-use export confirmation, pruned at sign-out or export.
     Written only by app/security.py.
     """
 

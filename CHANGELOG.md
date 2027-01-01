@@ -2,6 +2,46 @@
 
 All notable changes to **Assizio Core** are listed below, newest first. Upgrading is automatic — back up your database, check out the release tag, and rebuild with Docker Compose.
 
+## 5.0.0 (1 January 2027)
+
+When two names refer to the same installed software, you can now bring them together and keep the original evidence. You can also follow a request through to closure and record a failed ticket update.
+
+### New
+
+- **See the impact before you save.** With unrestricted permission to edit assets and suppliers, you can preview how many devices a correction affects, then group duplicate titles or publishers for installed software.
+- **Keep the original evidence.** Review affected approvals again, or undo a correction if two records turn out to describe different products.
+
+### Changed
+
+- Senders can receive a notice once a request has been sent to everyone on the list and again when a colleague closes it.
+- Record why a ticket update failed while keeping the last working ticket link and reference.
+
+### Fixed
+
+- An incomplete Intune app import preserves earlier software links.
+- Personal data exports and erasure distinguish similar email addresses and preserve another reviewer’s history.
+
+### Security
+
+- Rebuild the application and worker to include [two Pango security fixes](https://github.com/Assizio/Assizio/blob/v5.0.0/THIRD-PARTY-NOTICES.md#pango). Restarting an old image leaves its libraries unchanged.
+- Notification preferences and delivery follow the recipient’s access to each area of the register.
+
+Back up your database and rebuild the application and workers together. Existing API write permissions remain limited to assets. Help explains the available settings and links to related tasks.
+
+## 4.24.0 (31 December 2026)
+
+Core now checks access when showing and sending application alerts. This update also prepares the register to explain how a risk score was calculated.
+
+### New
+
+- The register can combine risk factors into a score from 0 to 100 and show how much each factor contributed.
+- The risk breakdown supports light and dark themes, compact layouts and phones. The details are available with JavaScript turned off.
+
+### Security
+
+- Application alerts respect the areas and records each recipient can see.
+- An incomplete import can no longer clear a finding about an application in the Governance Inbox.
+
 ## 4.23.0 (31 December 2026)
 
 A stronger, more reliable REST API for connecting Assizio Core with your scripts, reporting tools, and external workflows.

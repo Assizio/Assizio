@@ -150,7 +150,6 @@ from app.reporting.models import (  # noqa: F401
     AlertListPerson,
     Report,
     AssetDailyFact,
-    LicenceDailyFact,
     Dashboard,
 )
 

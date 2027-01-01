@@ -326,8 +326,13 @@ def test_the_deploy_guide_has_no_crontab_left_and_describes_the_worker():
     text = (ROOT / "docs" / "DEPLOY.md").read_text(encoding="utf-8")
     assert "### The worker" in text and "crontab -e" in text  # the removal steps name the old crontab
     assert "* * * * * cd /opt/asset-register" not in text and "*/5 * * * * cd /opt" not in text
-    for command in (s.command for s in job_schedule.all_schedules()):
-        assert f"`{command}`" in text or f"app.cli {command}" in text, command
+    # Every installed worker command needs operator documentation. Core stays in
+    # the deploy guide. Extensions can document their jobs with the source setup.
+    sources = (ROOT / "docs" / "CONNECTORS.md").read_text(encoding="utf-8")
+    for schedule in job_schedule.all_schedules():
+        guide = text if schedule in job_schedule.SCHEDULES else text + "\n" + sources
+        command = schedule.command
+        assert f"`{command}`" in guide or f"app.cli {command}" in guide, command
 
 
 def test_sync_connection_skips_collector_managed_integration(app, db, monkeypatch):

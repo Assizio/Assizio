@@ -7,7 +7,7 @@ notification whose record the reader can no longer see is neither shown nor coun
 """
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.models import AppSetting, Comment, Notification, NotificationPreference, User, utcnow
 from app.platform.services import app_settings, audit, companies, entitlements
 from app.collaboration.services import records
+from app.register.services.entra_states import LEAVER_STATES
 
 CHANNELS = ("app", "email", "both", "off", "digest")
 CHANNEL_LABELS = {"app": "In the register", "email": "Email", "both": "Both", "off": "Off", "digest": "Daily digest"}
@@ -49,20 +50,23 @@ KINDS: dict[str, KindInfo] = {
     "checkout": KindInfo("Check-outs", "app", staff=True),
     "suggestions": KindInfo("Weekly suggestions", "app"),  # #97
     "token_expiry": KindInfo("API tokens about to expire", "both", admins_only=True),  # #540
+    "credential_expiry": KindInfo("Expiring identity credentials", "both"),  # #967
 }
 # Kinds that only the email and coverage gap alerts of Assizio Intelligence send: a register without it offers no choice
 # for them (#1006).
 ALERT_KINDS = frozenset({"coverage_gap", "warranty", "renewal", "owner_confirmation", "leaver"})
+# Kinds that only Assizio Identity sends (#967).
+IDENTITY_KINDS = frozenset({"credential_expiry"})
 EVENTS = {  # event -> words shown (with the actor and the record name added by the page)
     "in_transit": "sent you an asset",
     "mentioned": "mentioned you on",
     "replied": "replied on",
     "commented": "commented on",
-    "request_sent": "sent to the service desk",
+    "request_sent": "Your service desk request was sent for",
     "request_closed": "closed the service desk request for",
     "request_confirmed": "The next sync confirmed the change to",
     "request_present": "The next sync still lists",
-    "offboarding_discrepancy": "Offboarding discrepancy — closed ticket still active for",
+    "offboarding_discrepancy": "Offboarding discrepancy — access is active for",
     "offboarding_declined": "declined an offboarding handover for",
     "due": "needs attention:",
     "return_due": "Due back soon:",  # 3.13.0 (#202): the loan reminder
@@ -71,6 +75,10 @@ EVENTS = {  # event -> words shown (with the actor and the record name added by 
     "released": "A new version is available:",
     "weekly": "Your weekly suggestions are ready.",
     "expiring": "An API token is about to expire.",
+    "credential_expired": "An identity credential or SAML certificate has expired.",
+    "credential_30d": "An identity credential expires within 30 days.",
+    "credential_60d": "An identity credential expires within 60 days.",
+    "credential_90d": "An identity credential enters the 90-day renewal horizon.",
 }
 # Events with no record: the whole sentence and where it leads.
 STANDALONE = {
@@ -81,8 +89,28 @@ STANDALONE = {
     ("suggestions", "weekly"): ("Your weekly suggestions are ready.", "/suggestions", "Suggestions"),
     ("token_expiry", "expiring"): ("An API token expires within 14 days. Rotate it or replace it.", "/admin/tokens",
                                    "API tokens"),
+    ("credential_expiry", "credential_expired"): (
+        "An identity credential or SAML certificate has expired. Review the Credential Resiliency Calendar.",
+        "/directory/credentials",
+        "Credentials",
+    ),
+    ("credential_expiry", "credential_30d"): (
+        "An identity credential expires within 30 days. Rotate it to prevent an outage.",
+        "/directory/credentials",
+        "Credentials",
+    ),
+    ("credential_expiry", "credential_60d"): (
+        "An identity credential expires within 60 days. Schedule rotation in the Credential Resiliency Calendar.",
+        "/directory/credentials",
+        "Credentials",
+    ),
+    ("credential_expiry", "credential_90d"): (
+        "An identity credential enters the 90-day renewal horizon. Review the Credential Resiliency Calendar.",
+        "/directory/credentials",
+        "Credentials",
+    ),
 }
-NO_ACTOR = ("due", "request_confirmed", "request_present", "offboarding_discrepancy", "return_due", "return_overdue")  # the register speaks, not a person
+NO_ACTOR = ("due", "request_sent", "request_confirmed", "request_present", "offboarding_discrepancy", "return_due", "return_overdue")  # the register speaks, not a person
 
 
 def sentence(event: str, actor: str, record: str) -> str:
@@ -97,7 +125,12 @@ def sentence(event: str, actor: str, record: str) -> str:
 def offered_kinds() -> list[str]:
     """The kinds this register can send, in the order shown."""
     alerts = entitlements.active_can_read(entitlements.INTELLIGENCE)
-    return [kind for kind in KINDS if alerts or kind not in ALERT_KINDS]
+    ident_on = entitlements.active_can_read(entitlements.IDENTITY)
+    return [
+        kind
+        for kind in KINDS
+        if (alerts or kind not in ALERT_KINDS) and (ident_on or kind not in IDENTITY_KINDS)
+    ]
 
 
 def defaults(db: Session) -> dict[str, str]:
@@ -183,6 +216,11 @@ def may_receive(db: Session, user: User, kind: str) -> bool:
         return False
     if role == "staff" and not info.staff:
         return False
+    if kind in IDENTITY_KINDS:
+        from app.platform.services import permissions
+
+        if not permissions.can(db, user, "apps", "view"):
+            return False
     return True
 
 
@@ -219,13 +257,45 @@ def emit(db: Session, user_ids: Iterable[int], kind: str, event: str, record: tu
     if not wanted:
         return []
     users = {u.id: u for u in db.query(User).filter(User.id.in_(wanted))}
+    return _emit_records(db, users, [(uid, record, request_id) for uid in wanted], kind, event, now,
+                         actor=actor, comment_id=comment_id, mailer=mailer, emailed_by_caller=emailed_by_caller,
+                         defer_email=defer_email, queue_emails=queue_emails, release_version=release_version)
+
+
+def emit_offboarding_discrepancies(db: Session, company_id: int, changes: Iterable[tuple[int, int, int | None]]) -> None:
+    """Queue each reviewer, departing person and optional ticket together with the sync transaction."""
+    from itertools import batched
+
+    from app.models import CustomRole
+
+    now = utcnow()
+    for batch in batched(changes, 1000):
+        # Re-read both sides in the case's company. Keep records and roles in the identity map for _may_see.
+        ids = {i for uid, pid, _ in batch for i in (uid, pid)}
+        users = {u.id: u for u in db.query(User).filter(User.id.in_(ids), User.company_id == company_id)
+                 .populate_existing()}
+        roles = {u.custom_role_id for u in users.values() if u.custom_role_id}
+        loaded = db.query(CustomRole).filter(CustomRole.id.in_(roles)).populate_existing().all() if roles else []
+        targets = [(uid, ("person", pid), request_id) for uid, pid, request_id in batch
+                   if uid != pid and uid in users and pid in users and users[uid].entra_account_state not in LEAVER_STATES]
+        if targets:
+            _emit_records(db, users, targets, "leaver", "offboarding_discrepancy", now, queue_emails=True)
+        del loaded
+
+
+def _emit_records(db: Session, users: dict[int, User],
+                  targets: Sequence[tuple[int, tuple[str, int] | None, int | None]], kind: str, event: str,
+                  now: datetime, *, actor: User | None = None, comment_id: int | None = None, mailer=None,
+                  emailed_by_caller: bool = False, defer_email: bool = False, queue_emails: bool = False,
+                  release_version: str | None = None) -> list[Notification]:
+    wanted = sorted({uid for uid, _, _ in targets})
     chosen = {p.user_id: p.channel for p in
               db.query(NotificationPreference).filter(NotificationPreference.kind == kind,
                                                       NotificationPreference.user_id.in_(wanted))}
     fallback = defaults(db)[kind]
     made: list[Notification] = []
     by_row: dict[int, tuple[User, str]] = {}
-    for uid in wanted:
+    for uid, record, request_id in targets:
         user = users.get(uid)
         if user is None or not may_receive(db, user, kind):
             continue
@@ -324,6 +394,8 @@ def _shown(db: Session, user: User, row: Notification, cache: dict | None = None
     # #394: unknown/retired kinds are skipped and known kinds are re-checked so a demoted Admin stops seeing admin-only kinds.
     if row.kind not in KINDS or not may_receive(db, user, row.kind):
         return False
+    if row.event == "offboarding_discrepancy" and user.entra_account_state in LEAVER_STATES:
+        return False
     where = records.kind_of(row)
     if where is None:
         return True
@@ -353,6 +425,8 @@ def visible_query(db, user, kind=None, unread_only=False):
     scope = scope_for(user)
     allowed = [k for k in KINDS if may_receive(db, user, k)]
     q = db.query(Notification).filter(Notification.user_id == user.id, Notification.kind.in_(allowed))
+    if user.entra_account_state in LEAVER_STATES:
+        q = q.filter(Notification.event != "offboarding_discrepancy")
     if kind in KINDS:
         q = q.filter(Notification.kind == kind)
     if unread_only:

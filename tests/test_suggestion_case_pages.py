@@ -48,3 +48,31 @@ def test_viewer_cannot_open_or_submit_case_actions(app, db, repair):
     db.refresh(repair)
     assert repair.case_owner_id is None and repair.case_revision == 0
     assert not db.query(CaseEvent).filter_by(suggestion_id=repair.id).count()
+
+
+def test_failed_ticket_update_preserves_the_last_good_ticket(admin_client, db, repair):
+    from lxml.html import document_fromstring
+
+    url = f"{INBOX}/{repair.id}"
+    fields = dict(csrf_token=admin_client.csrf_token, revision="0", reason="Help desk acknowledged",
+                  action="ticket", reference="INC-377", url="https://desk.example.test/377",
+                  owner="Repairs", state="pending", updated="2027-01-01T10:30")
+    assert admin_client.post(url + "/case", data=fields).status_code == 303
+    page = document_fromstring(admin_client.get(url + "/ticket?layout=split").text)
+    form, = page.xpath("//details[@data-ticket-failure]/form")
+    payload = dict(form.fields)
+    assert payload["action"] == "ticket_failed" and payload["revision"] == "1"
+    assert payload["layout"] == "split"
+    payload["reason"] = "Desk unavailable"
+    for reason in ("", " ", "x" * 301):
+        admin_client.post(url + "/case", data={**payload, "reason": reason})
+    assert db.query(CaseEvent).filter_by(suggestion_id=repair.id).count() == 1
+    for _ in range(2):
+        assert admin_client.post(form.get("action"), data=payload).status_code == 303
+    db.refresh(repair)
+    assert repair.case_revision == 2
+    success, failed = db.query(CaseEvent).filter_by(suggestion_id=repair.id).order_by(CaseEvent.revision)
+    assert success.ticket["reference"] == "INC-377" and failed.ticket is None
+    assert failed.action == "ticket_failed" and failed.reason == "Desk unavailable"
+    assert "INC-377" in admin_client.get(url + "/ticket").text
+    assert "Desk unavailable" in admin_client.get("/suggestions").text

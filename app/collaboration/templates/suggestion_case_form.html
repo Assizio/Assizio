@@ -53,6 +53,21 @@
     <div class="field"><label for="t-reason">Reason</label><input id="t-reason" name="reason" required maxlength="300"></div>
     <p><button class="btn" type="submit">Save ticket details</button></p>
   </form>
+  <details data-ticket-failure>
+    <summary><strong>Record a failed update</strong></summary>
+    <form method="post" action="/suggestions/inbox/{{ c.id }}/case">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      {{ kept_fields }}
+      <input type="hidden" name="revision" value="{{ c.revision }}">
+      <input type="hidden" name="action" value="ticket_failed">
+      <div class="field">
+        <label for="t-failure">Why did the update fail?</label>
+        <input id="t-failure" name="reason" required maxlength="300" aria-describedby="t-failure-help">
+        <p id="t-failure-help" class="help">The last saved ticket stays in place. Leave out personal details and credentials.</p>
+      </div>
+      <p><button class="btn secondary" type="submit">Record failure</button></p>
+    </form>
+  </details>
   {% else %}
   <form method="post" action="/suggestions/inbox/{{ c.id }}/dismiss" class="form-grid">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

@@ -28,3 +28,23 @@ def emit(
     if not callable(fn):
         return 0
     return int(fn(db, company_id, event_type, data, event_id=event_id) or 0)
+
+
+def emit_many(db: Session, company_id: int | None, event_type: str, events: list[dict[str, Any]]) -> int:
+    """Deliver independent events from one run using one snapshot of subscriptions."""
+    if company_id is None or not events:
+        return 0
+    fn = extensions.load().capability("webhooks.emit_many")
+    if callable(fn):
+        return int(fn(db, company_id, event_type, events) or 0)
+    return sum(emit(db, company_id, event_type, data) for data in events)
+
+
+def asset_edits(db: Session, field: str, originals: list[tuple[int, int, object]]) -> None:
+    """Track SQL changes outside the ORM flush by company, asset ID and previous value."""
+    if not originals:
+        return
+    fn = extensions.load().capability("webhooks.asset_edits")
+    if not callable(fn):
+        return
+    fn(db, field, originals)

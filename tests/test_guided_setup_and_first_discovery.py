@@ -89,9 +89,10 @@ def test_seven_stage_guided_setup_transitions_skippable_and_m7_gate(app, db, adm
     assert implementation_mode.is_active(db, company.id) is True
     assert db.query(FirstDiscoverySnapshot).filter_by(company_id=company.id, kind="onboarding").count() == 1
 
-    # Render /admin/setup and verify all 7 stages + progress bar + Go-Live Preview appear
+    # Render /admin/setup and verify split-pane 2B renders all 7 stages + stage switching for Stage 6 & Stage 7
     page = admin_client.get("/admin/setup")
     assert page.status_code == 200
+    assert 'class="setup-split"' in page.text
     for label in (
         "Connect sources",
         "Review first discovery",
@@ -102,6 +103,10 @@ def test_seven_stage_guided_setup_transitions_skippable_and_m7_gate(app, db, adm
         "Preview &amp; go live",
     ):
         assert label in page.text
+    p6 = admin_client.get("/admin/setup?stage=govern")
+    assert p6.status_code == 200 and 'id="finding-disposition"' in p6.text
+    p7 = admin_client.get("/admin/setup?stage=go_live")
+    assert p7.status_code == 200 and 'id="go-live-preview"' in p7.text
 
     # Stage 7 (go_live) cannot be marked completed while Setup Mode is active
     with pytest.raises(implementation_mode.SetupModeError):

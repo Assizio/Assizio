@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "_macros.html" import page_head, edit_link with context %}
 {% from "_header_more.html" import header_more %}
+{% from "_page_intro.html" import page_intro %}
 {% block title %}Email wording &middot; {{ branding.product_name }}{% endblock %}
 {% block content %}
 {% call page_head("Email wording", purpose="The subject and text of each email the register sends.") %}
@@ -11,31 +12,34 @@
     {% endcall %}
   {% endcall %}
 
+{% call page_intro("How email wording works", "Change any subject or body, or revert to built-in wording") %}
+<p>These are the emails the register can send. Change the subject and text of one, or go back to its built-in wording. Words in double braces are filled in when the email is sent.</p>
+{% endcall %}
+
 <div class="card">
-  <p>These are the emails the register can send. Change the subject and text of one, or go back to its built-in wording. Words in double braces are filled in when the email is sent.</p>
   <div class="table-wrap">
-    <table>
+    <table class="settings-table--compact">
       <thead>
         <tr>
           <th scope="col">Email</th>
           <th scope="col">When it goes out</th>
           <th scope="col">Wording</th>
-          <th scope="col">Action</th>
+          <th scope="col" class="col-actions">Action</th>
         </tr>
       </thead>
       <tbody>
         {% for email in emails %}
         <tr>
-          <td>{{ email.name }}</td>
+          <td><strong>{{ email.name }}</strong></td>
           <td>{{ email.description }}</td>
           <td>
             {% if email.customised %}
             <span class="badge warn">Changed</span>
             {% else %}
-            <span class="badge muted">Built-in wording</span>
+            <span class="type-plain">Built-in wording</span>
             {% endif %}
           </td>
-          <td>{{ edit_link('/admin/email/templates/' ~ email.key, email.name) }}</td>
+          <td class="col-actions">{{ edit_link('/admin/email/templates/' ~ email.key, email.name) }}</td>
         </tr>
         {% else %}
         <tr>

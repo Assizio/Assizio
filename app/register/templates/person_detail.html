@@ -64,6 +64,17 @@
   {{ empty_note("No assets are owned by or assigned to this person.") }}
   {% endif %}
 </section>
+{% if external_directory_accounts %}
+<section class="card" aria-labelledby="external-directory-heading">
+  <h2 id="external-directory-heading">Directory accounts</h2>
+  {% for row in external_directory_accounts %}
+    <details>
+      <summary>{{ row.provider }} · {{ row.display_name }}{% if not row.current %} · Earlier observation{% endif %}</summary>
+      {% include "_directory_account.html" %}
+    </details>
+  {% endfor %}
+</section>
+{% endif %}
 {% if show_directory %}
 <section class="card" aria-labelledby="directory-heading">
   <h2 id="directory-heading">Microsoft 365 accounts</h2>

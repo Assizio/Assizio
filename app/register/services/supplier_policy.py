@@ -113,9 +113,14 @@ def _resolve(product, rule, decision, acknowledged, corrected, today, reviewer):
     product.independent = decision is not None
     product.protected = bool(decision and (product.override or decision.outcome != "approved"))
     effective = decision or rule
-    if not decision and product.previous and (not rule or product.previous != "approved"):
+    # A fresh catalogue approval can renew this product under an older approval rule.
+    # It must never weaken a denial, a condition or an individual portfolio decision.
+    renewed = rule is not None and rule.outcome == "approved" and corrected > rule.mapping_revision
+    if not decision and product.previous and (not rule or product.previous != "approved" or renewed):
         product.outcome = product.previous
-        if corrected or (product.evidence and product.evidence != product.previous):
+        # Catalogue decisions already reflect needs_review. Only portfolio revisions below
+        # need a separate comparison against the last correction.
+        if product.evidence and product.evidence != product.previous:
             product.outcome = "review"
         product.explanation = "Needs review" if product.outcome == "review" else "Recorded catalogue decision"
         product.independent = product.protected = product.outcome != "approved"
@@ -206,8 +211,15 @@ def _apply_revisions(db, scope, profiles, context, delivery, corrected, history,
                 supplier_id = int(key[2:]) if key.startswith("s-") else None
                 profile = profiles.setdefault(key, Profile(key, publisher, supplier_id))
                 profile.products.append(Product(product_key, title))
+    managed: dict[str, tuple[str, str]] = {}
     if delivery != "saas":
         _catalogue_decision_evidence(db, scope, profiles)
+    elif context == "internal":
+        from app.platform import extensions
+
+        project = extensions.load().capability("saas.entra_projection")
+        if callable(project):
+            managed = project(db, scope, context)
     for profile in profiles.values():
         rule = profile.standing = None if delivery == "saas" else rules.get(profile.key)
         profile.history = histories.get(profile.key, [])[::-1]
@@ -218,6 +230,9 @@ def _apply_revisions(db, scope, profiles, context, delivery, corrected, history,
                 modes.add(decision.mode)
             _resolve(product, rule, decision, acknowledged.get(profile.key, set()),
                      corrected.get(product.key, 0), today, reviewer)
+            # A live product decision, including a hold or refusal, always wins.
+            if decision is None and not product.unscoped and product.key in managed:
+                product.outcome, product.explanation = managed[product.key]
             profile.counts[product.outcome] += 1
             if rule and product.independent:
                 profile.exceptions += 1
@@ -231,6 +246,10 @@ def _apply_revisions(db, scope, profiles, context, delivery, corrected, history,
                                      last, profile.mapping_revision, profile.link_revision, today.isoformat(),
                                      sorted(profile.links.items()), sorted(profile.publishers),
                                      [(p.key, p.title, p.evidence, p.previous, sorted(p.devices)) for p in profile.products])
+            if managed:
+                applied = [(p.key, managed[p.key]) for p in profile.products if p.key in managed]
+                if applied:
+                    profile.version = digest(profile.version, applied)
 
 
 def publisher_keys(db, scope):
@@ -291,13 +310,17 @@ def directory(db, scope, context="internal", delivery="installed", *, history=Tr
     mappings = db.scalars(select(SoftwareMapping).where(
         SoftwareMapping.company_id == scope.company).order_by(SoftwareMapping.id))
     corrected, aliases = {}, {}
+    latest = {}
     revision = 0
     for mapping in mappings:
         revision = mapping.id
+        latest[mapping.kind, mapping.lookup] = mapping
         if mapping.kind == "publisher":
             aliases[mapping.lookup] = mapping.target
         for key in mapping.detail.get("products", []):
             corrected[key] = revision
+    names = {(m.kind, m.target): m.detail["label"] for m in latest.values()
+             if m.target and m.detail.get("label")}
     links = {}
     for row, name in db.execute(select(PublisherLink, Supplier.name).join(Supplier).where(
             PublisherLink.company_id == scope.company).execution_options(populate_existing=True)):
@@ -315,15 +338,16 @@ def directory(db, scope, context="internal", delivery="installed", *, history=Tr
             continue
         canonical = aliases.get(raw) or raw
         publisher = digest(canonical)
+        display = names.get(("publisher", canonical)) or aliases.get(raw) or obs.publisher.strip()
         supplier_id, name, _ = links.get((publisher, "publisher"), (None, None, None))
         key = f"s-{supplier_id}" if supplier_id else f"p-{publisher}"
         if key not in profiles:
-            profiles[key] = Profile(key, name or aliases.get(raw) or obs.publisher.strip(), supplier_id,
+            profiles[key] = Profile(key, name or display, supplier_id,
                                     mapping_revision=revision)
             grouped[key] = {}
         profile = profiles[key]
         if publisher not in profile.publishers:
-            profile.publishers[publisher] = aliases.get(raw) or obs.publisher.strip()
+            profile.publishers[publisher] = display
             for role in ROLES:
                 if target := links.get((publisher, role)):
                     profile.link_revision = max(profile.link_revision, target[2])
@@ -333,7 +357,7 @@ def directory(db, scope, context="internal", delivery="installed", *, history=Tr
                         profile.link_labels[publisher, role] = label
                         if label not in profile.roles:
                             profile.roles.append(label)
-        title = " · ".join(filter(None, (obs.title, obs.edition, obs.platform)))
+        title = " · ".join(filter(None, (names.get(("product", item.product), obs.title), obs.edition, obs.platform)))
         product = grouped[key].setdefault(item.product, Product(item.product, title, evidence=item.decision))
         profile.publisher_devices.setdefault(publisher, set()).update(item.asset_ids)
         product.devices.update(item.asset_ids)
@@ -445,6 +469,13 @@ def decide(db, scope, key, context, delivery, *, actor, reason, version, mode, o
             after = "Acknowledge without changing the decision"
         elif mode == "clear":
             after = "Return to the standing rule" if profile.standing else "Needs review"
+            if delivery == "saas" and context == "internal":
+                from app.platform import extensions
+                from app.platform.services import entitlements
+
+                if (entitlements.active_can_write(entitlements.INTELLIGENCE)
+                        and extensions.load().capability("saas.entra_reviewed")):
+                    after = "Recheck any Entra policy or return to review"
         elif mode == "remove":
             after = "Needs review"
         else:
@@ -472,4 +503,10 @@ def decide(db, scope, key, context, delivery, *, actor, reason, version, mode, o
                              product_labels={p.key: [p.title, profile.name] for p in targets if p.key in before},
                              mapping_revision=profile.mapping_revision))
     db.flush()
+    if delivery == "saas":
+        from app.platform import extensions
+
+        reviewed = extensions.load().capability("saas.entra_reviewed")
+        if callable(reviewed):
+            reviewed(db, scope.company, actor=actor, products=set(affected))
     return changes

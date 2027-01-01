@@ -2,7 +2,7 @@
 //
 // Update case, Record ticket update and Dismiss are ordinary links to short pages of their own
 // (GET /suggestions/inbox/{id}/{form}); that is what happens without script. With script a
-// plain left click fetches that page (same origin, redirect "manual") and copies its one form:
+// plain left click fetches that page (same origin, redirect "manual") and copies the relevant forms:
 //   a[data-case-sheet="row"] (Update case, Dismiss): into a strip under the row's buttons, one open at a time.
 //     Cancel or Escape closes it and focus returns to the link (or to the More button that held it).
 //   a[data-case-sheet] (Record ticket update, six fields): into dialog#case-sheet through AssizioPanels.openForm.
@@ -95,6 +95,8 @@
       if (subtitle) { subtitle.textContent = purpose ? purpose.textContent.trim() : ""; }
       if (meta) { body.appendChild(document.importNode(meta, true)); }
       body.appendChild(found.form);
+      var failure = found.doc.querySelector("main .sugg-page details[data-ticket-failure]");
+      if (failure) { body.appendChild(document.importNode(failure, true)); }
       title.textContent = heading ? heading.textContent.trim() : link.textContent.trim();
       window.AssizioPanels.openForm(dialog, trigger);
       var first = body.querySelector("select, input:not([type='hidden']), textarea");

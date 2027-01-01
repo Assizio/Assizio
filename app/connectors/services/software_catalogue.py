@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 from datetime import date
 from typing import Literal
 from urllib.parse import urlparse
@@ -235,7 +236,7 @@ def _reviewer(db, scope, *, reconciliation=False):
         raise PermissionError("Company-wide permission required.")
 
 
-def change(db, scope, kind, lookup, target, *, actor, apply=False):
+def change(db, scope, kind, lookup, target, *, actor, apply=False, labels=None, confirm=None):
     """Preview by default. Append an alias, a merge or a split (target None) and invalidate decisions."""
     _reviewer(db, scope)
     if kind not in {"source", "publisher", "product", "reseller", "operator"} or not actor.strip():
@@ -258,15 +259,23 @@ def change(db, scope, kind, lookup, target, *, actor, apply=False):
     # Corrections cover unmatched evidence too, so later reconciliation cannot resurrect an approval.
     if scope.reconcile is not True:
         raise PermissionError("Reconciliation permission required for company-wide corrections.")
-    for obs, asset_id in db.execute(membership(db, scope).execution_options(yield_per=500)):
+    evidence_hash = hashlib.sha256()
+    query = membership(db, scope).order_by(SoftwareObservation.id, Asset.id)
+    for obs, asset_id in db.execute(query.execution_options(yield_per=500)):
         old, new = _resolve(obs, before), _resolve(obs, after)
         if old != new:
+            evidence_hash.update(f"{obs.id}:{asset_id}:{old[0]}:{new[0]}\n".encode())
             affected.update((old[0], new[0]))
             rows += 1
             if asset_id is not None:
                 devices.add(asset_id)
     detail = dict(observations=rows, devices=len(devices), products=sorted(affected))
+    if labels:
+        detail.update(labels)
+        detail["evidence_hash"] = evidence_hash.hexdigest()
     if apply:
+        if confirm:
+            confirm(detail)
         db.add(SoftwareMapping(company_id=scope.company, kind=kind, lookup=lookup, target=target,
                                previous=before.get((kind, lookup)), actor=actor, changed_at=utcnow(), detail=detail))
         db.execute(update(SoftwareDecision).where(SoftwareDecision.company_id == scope.company,

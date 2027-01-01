@@ -19,15 +19,18 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import func, literal, literal_column, select, text
+from sqlalchemy import case, func, literal, literal_column, select, text
 from sqlalchemy.dialects.postgresql import ARRAY, TEXT
 from sqlalchemy.orm import Session
 
 from app import constants
 from app.connectors.base import DiscoveredDevice, normalise_mac
+from app.connectors.services import sightings
 from app.models import Asset, SourceRecord
 from app.platform.services.lock_ids import MATCH_KEY_LOCK_CLASS
 
+# Endpoint names are useful display fields but are not unique even within one tenant.
+ENDPOINT_SOURCES = ("jamf", "fleetdm", "crowdstrike")
 MATCH_BATCH_SIZE = 500
 # Bounded lock-stripe space so even 50,000-device syncs never exceed PostgreSQL max_locks_per_transaction.
 LOCK_STRIPES = 512
@@ -68,6 +71,12 @@ def normalise_edr_agent_id(agent_id: str | None) -> str | None:
     return cleaned or None
 
 
+def falcon_reference(company_id: int, agent_id: str) -> str:
+    """Stable review reference for a qualified sensor key, scoped to the reviewing company."""
+    raw = f"{company_id}:{agent_id.strip().lower()}".encode()
+    return "falcon sensor " + hashlib.blake2b(raw, digest_size=12).hexdigest()
+
+
 def normalise_serial(serial: str | None) -> str | None:
     if not serial:
         return None
@@ -82,6 +91,12 @@ def normalise_short_host(hostname: str | None) -> str | None:
         return None
     short = hostname.strip().lower().split(".", 1)[0]
     return short or None
+
+
+def matchable_hostname(asset: Asset) -> str | None:
+    """Mirror the index projection for a loaded asset. Endpoint names are display-only."""
+    owners = (asset.attributes or {}).get("field_sources") or {}
+    return None if owners.get("hostname") in ENDPOINT_SOURCES else asset.hostname
 
 
 def mac_lookup_variants(normalised_mac: str) -> tuple[str, ...]:
@@ -236,7 +251,8 @@ class BatchedAssetIndex:
         Asset.entra_device_id,
         Asset.serial_number,
         Asset.mac_addresses,
-        Asset.hostname,
+        case((Asset.attributes["field_sources"]["hostname"].astext.in_(ENDPOINT_SOURCES), None),
+             else_=Asset.hostname),
         Asset.asset_tag,
     )
 
@@ -302,7 +318,10 @@ class BatchedAssetIndex:
             ).in_(chunk),
         )
 
-    def _source_key_stmt(self, column, chunk: Sequence[str]):
+    def _source_records(self):
+        """A moved asset retains source history. Only matching current-company links (or unbound
+        legacy records) supply hardware keys or contradict other devices' identifiers.
+        """
         return (
             select(
                 SourceRecord.asset_id,
@@ -314,10 +333,28 @@ class BatchedAssetIndex:
             .where(
                 *self._base_conds(),
                 SourceRecord.asset_id.is_not(None),
-                column.is_not(None),
-                func.lower(func.btrim(column, literal_column("' \t\r\n'"))).in_(chunk),
+                sightings.same_company(Asset.company_id),
+                (SourceRecord.bios_uuid.is_not(None)
+                 | SourceRecord.cloud_instance_id.is_not(None)
+                 | SourceRecord.edr_agent_id.is_not(None)),
             )
         )
+
+    def _source_key_stmt(self, column, chunk: Sequence[str]):
+        return self._source_records().where(
+            column.is_not(None),
+            func.lower(func.btrim(column, literal_column("' \t\r\n'"))).in_(chunk),
+        )
+
+    def load_source_keys(self, db: Session, ids: Iterable[int], batch_size: int = MATCH_BATCH_SIZE) -> None:
+        """Include every conflicting identifier for matched assets, even on an exact native link."""
+        for chunk in _chunks(sorted(set(ids) - self.source_keys_loaded), batch_size):
+            self.query_count += 1
+            for aid, bios, cloud, edr in db.execute(
+                self._source_records().where(SourceRecord.asset_id.in_(chunk))
+            ):
+                self.add_source_keys(aid, bios, cloud, edr)
+            self.source_keys_loaded.update(chunk)
 
     def add_source_keys(
         self,
@@ -374,7 +411,7 @@ class BatchedAssetIndex:
             asset.entra_device_id,
             asset.serial_number,
             asset.mac_addresses,
-            asset.hostname,
+            matchable_hostname(asset),
             asset.asset_tag,
         )
 
@@ -455,27 +492,7 @@ class BatchedAssetIndex:
                 if (self.bios or self.cloud or self.edr or self.serial or self.mac or self.host)
                 else set()
             )
-            for chunk in _chunks(cand_ids, batch_size):
-                self.query_count += 1
-                self.source_keys_loaded.update(chunk)
-                rows = db.execute(
-                    select(
-                        SourceRecord.asset_id,
-                        SourceRecord.bios_uuid,
-                        SourceRecord.cloud_instance_id,
-                        SourceRecord.edr_agent_id,
-                    ).where(
-                        SourceRecord.asset_id.in_(chunk),
-                        (
-                            SourceRecord.bios_uuid.is_not(None)
-                            | SourceRecord.cloud_instance_id.is_not(None)
-                            | SourceRecord.edr_agent_id.is_not(None)
-                        ),
-                    )
-                ).all()
-                for aid, b, c, e in rows:
-                    if aid is not None:
-                        self.add_source_keys(aid, b, c, e)
+            self.load_source_keys(db, cand_ids, batch_size)
 
         return self
 
@@ -534,29 +551,8 @@ class BatchedAssetIndex:
         for row in db.execute(stmt).all():
             idx._add(row[0], row[1], row[2], row[3], row[4], row[5], row[6])
             idx.source_keys_loaded.add(row[0])
-        sr_stmt = (
-            select(
-                SourceRecord.asset_id,
-                SourceRecord.bios_uuid,
-                SourceRecord.cloud_instance_id,
-                SourceRecord.edr_agent_id,
-            )
-            .join(Asset, Asset.id == SourceRecord.asset_id)
-            .where(
-                Asset.merged_into_asset_id.is_(None),
-                SourceRecord.asset_id.is_not(None),
-                (
-                    SourceRecord.bios_uuid.is_not(None)
-                    | SourceRecord.cloud_instance_id.is_not(None)
-                    | SourceRecord.edr_agent_id.is_not(None)
-                ),
-            )
-        )
-        if company_id is not None:
-            sr_stmt = sr_stmt.where(Asset.company_id == company_id)
-        for aid, b, c, e in db.execute(sr_stmt).all():
-            if aid is not None:
-                idx.add_source_keys(aid, b, c, e)
+        for aid, b, c, e in db.execute(idx._source_records()):
+            idx.add_source_keys(aid, b, c, e)
         return idx
 
 

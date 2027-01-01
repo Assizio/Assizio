@@ -437,7 +437,10 @@ class RelationshipDecision(Base):
 
 
 class FreshserviceReference(Base):
-    """Company and connection scoped asset, mapping, ticket and software request references."""
+    """Retained links for export and erasure, including requests re-keyed as software decisions by migration 0011.
+
+    The live contract import does not create these references.
+    """
     __tablename__ = "freshservice_references"
     __table_args__ = (UniqueConstraint("company_id", "integration_id", "kind", "external_id"),
                       UniqueConstraint("company_id", "integration_id", "kind", "local_id"),

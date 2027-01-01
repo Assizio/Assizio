@@ -157,8 +157,43 @@ def _can_area(user: User, area: str, level: str, custom_grants: dict[int, permis
     return False
 
 
+def exposure_owner_cases(db: Session, company_id: int, candidates: list[User],
+                         rows: list[Suggestion]) -> dict[int, set[int]]:
+    """Recheck live exposure access for a picker or bulk assignment, once per distinct access scope.
+
+    Only company-shared asset queries can produce these cases. Within a company their access, as
+    well as Identity access, depends on grants and tag limits after individual sign-in checks.
+    """
+    from app.register.services.entra_states import LEAVER_STATES
+
+    if not candidates or not rows or not entitlements.active_can_write(entitlements.INTELLIGENCE):
+        return {}
+    with access.unlimited(db):
+        pool = list(db.scalars(select(User).join(SignInAccount, SignInAccount.person_id == User.id)
+                    .where(User.id.in_([u.id for u in candidates]), User.company_id == company_id,
+                           User.is_active.is_(True), SignInAccount.role.in_(("admin", "editor", "custom")),
+                           User.entra_account_state.is_(None) | User.entra_account_state.not_in(LEAVER_STATES))
+                    .execution_options(populate_existing=True)))
+        limits = _batch_user_limits(db, pool)
+        by_scope: dict[tuple, set[int]] = {}
+        result = {}
+        for candidate in pool:
+            key = (candidate.role, candidate.custom_role_id, candidate.is_owner, limits[candidate.id])
+            if key not in by_scope:
+                allowed: set[int] = set()
+                for case in inbox_view._visible(db, candidate, rows):
+                    try:
+                        actions._may_change(db, candidate, case)
+                    except actions.SuggestionActionError:
+                        continue
+                    allowed.add(case.id)
+                by_scope[key] = allowed
+            result[candidate.id] = by_scope[key]
+    return result
+
+
 def authorised_owners(db: Session, row: Suggestion, *, candidates: list[User] | None = None) -> list[tuple[int, str]]:
-    """Active non-staff users in ``row.company_id`` authorised to view and act on ``row`` (constant SQL queries)."""
+    """Active non-staff users in ``row.company_id`` authorised to view and act on ``row``."""
     module = suggestion_rules.source_module(row.rule_key, row.tier)
     if module and not entitlements.active_can_write(module):
         return []
@@ -166,6 +201,10 @@ def authorised_owners(db: Session, row: Suggestion, *, candidates: list[User] | 
     pool = [u for u in pool if u.company_id == row.company_id and u.is_active and u.role in ("editor", "admin", "custom")]
     if not pool:
         return []
+
+    if row.rule_key == actions.EXPOSURE_RULE:
+        eligible = exposure_owner_cases(db, row.company_id, pool, [row])
+        return [(u.id, u.display_name or u.email) for u in pool if row.id in eligible.get(u.id, set())]
 
     limits = _batch_user_limits(db, pool)
     custom_grants = _batch_custom_roles(db, pool)

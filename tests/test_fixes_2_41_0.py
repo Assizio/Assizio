@@ -270,6 +270,6 @@ def test_microsoft_kinds_never_get_a_logo_even_if_a_file_comes_back(tmp_path):
     for kind in microsoft | {other}:
         (tmp_path / "brands" / f"{kind}.svg").touch()
     assert set(display.MICROSOFT_KINDS) == microsoft
-    assert microsoft <= set(display.CONNECTOR_TILES) == set(constants.CONNECTOR_KINDS)
+    assert microsoft <= set(display.CONNECTOR_TILES) == set(constants.SYNC_CONNECTOR_KINDS)
     # Tenable is present. Snow and vCenter are absent. All four Microsoft files must be ignored.
     assert display._marks((("paid", tmp_path),)) == {other: f"/static/paid/brands/{other}.svg"}

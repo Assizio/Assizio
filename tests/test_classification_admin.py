@@ -149,8 +149,7 @@ def test_the_list_page_shows_the_levels_in_rank_order_with_counts(admin_client, 
         assert text(one(dict(rows)[name]["Assets"].xpath(".//a[@href=$url]", url=url), name)) == "1"
     assert "Inactive" not in [text(node) for node in doc.iter("*")]
     for _, cells in rows:
-        assert any({"badge", "quiet"} <= set(b.classes) and text(b) == "Active"  # a normal value (#790)
-                   for b in cells["Status"].iterdescendants("*"))
+        assert text(cells["Status"]) == "Active"
     forms = doc.xpath("//form[not(@method='get')]")
     assert forms and all(form.xpath(".//input[@name='csrf_token']") for form in forms)
     form = one(doc.xpath("//form[@method='post'][@action=$url]", url=PAGE), "add form")

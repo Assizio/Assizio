@@ -8,8 +8,8 @@ Lifecycle per company and fingerprint (``<rule>:<entity type>:<id>`` or ``<rule>
 - Found and no row yet, or the last row was auto-resolved: a new ``pending`` row.
 - Found and the open row is ``pending``: title, rationale, severity, ``evidence_json``, and recheck
   provenance are refreshed in place (partial unique index forbids duplicates).
-- Found and the open row is ``snoozed``: kept snoozed (evidence refreshed) until ``snoozed_until``
-  passes, then returned to ``pending``.
+- Found and the open row is ``snoozed``: kept snoozed until ``snoozed_until`` passes or the
+  underlying exposure clears and recurs, then returned to ``pending``.
 - Found and the last row is ``dismissed`` or ``accepted``: left alone while the risk is no worse
   and underlying facts have not changed; a new ``pending`` row opens when severity rises,
   ``evidence_json["facts"]`` changes, the condition cleared (``cleared_at``) and returned, or a
@@ -26,14 +26,16 @@ from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from itertools import batched
 
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.collaboration.services import suggestion_rules as tier1
 from app.collaboration.services.suggestion_rules import SEVERITY_RANK, Candidate, Run
+from app.ids import MAX_ID
 from app.models import Company, Suggestion, today_utc, utcnow
-from app.platform.services import audit, entity_registry
+from app.platform.services import audit, entity_registry, webhook_events
 from app.platform.services.lock_ids import SUGGESTIONS_EVALUATE_LOCK_ID
 
 TIERS = ("deterministic", "ai_enrichment")
@@ -42,6 +44,7 @@ OPEN_STATUSES = ("pending", "snoozed")
 EVALUATOR = "system:suggestion-evaluator"
 MAX_LIMIT = 50
 DEFAULT_LIMIT = 25
+_CASE_BATCH = 500
 
 # Default freshness window (hours) for connector feeds when checking drift / unseen auto-closure.
 CONNECTOR_STALE_HOURS = 72
@@ -225,6 +228,16 @@ def _completeness_for_unmatched_row(
     rk = row.rule_key
     ev = row.evidence_json or {}
 
+    if rk == "security_exposure":
+        from app.platform import extensions
+
+        resolved = extensions.load().capability("exposures.resolved")
+        confirmed = run.cached(f"resolved_exposures:{company_id}",
+                               lambda: resolved(run.db, company_id, run.now) if callable(resolved) else set())
+        if ev.get("exposure_id") in confirmed:
+            return "complete", "", None
+        return "incomplete_feed", "No dated remediation has been confirmed.", "incomplete_feed"
+
     def _is_active(aid: int) -> bool:
         if asset_info is not None and aid in asset_info:
             return asset_info[aid][0]
@@ -337,9 +350,9 @@ def _completeness_for_unmatched_row(
                 return comp, f"Kept open — latest security feed observation is {label}.", blocked_state
         return "complete", "", None
 
-    # 5. Microsoft 365 identity checks (4 rules)
+    # 5. Microsoft 365 identity checks (4 legacy rules + Wave 24 NHI posture rules)
     check = legacy_checks.CHECKS.get(rk)
-    if check is not None and check.kind == legacy_checks.IDENTITY_KIND:
+    if (check is not None and check.kind == legacy_checks.IDENTITY_KIND) or rk.startswith("nhi_"):
         comp, note = _identity_feed_state(run, rk)
         if comp != "complete":
             return comp, note, comp
@@ -398,10 +411,15 @@ def evaluate(db: Session, company_id: int | None = None, *, today: date | None =
         run = Run(db, today, now, legacy_base=legacy_base)
         total = EvaluationResult()
         for cid in companies:
-            found: list[Candidate] = []
-            for key in chosen:
-                found += every[key].evaluate(run, cid)
-            total.add(_apply(db, run, cid, chosen, found, every))
+            # The exposure bridge needs this sweep's canonical cases, including first observations.
+            primary = [key for key in chosen if key != "security_exposure"]
+            if primary:
+                found = [candidate for key in primary for candidate in every[key].evaluate(run, cid)]
+                total.add(_apply(db, run, cid, primary, found, every))
+            if "security_exposure" in chosen:
+                db.flush()
+                cases = every["security_exposure"].evaluate(run, cid)
+                total.add(_apply(db, run, cid, ["security_exposure"], cases, every))
         db.flush()
     return total
 
@@ -416,13 +434,16 @@ def evaluate_locked(db: Session, company_id: int | None = None, *, today: date |
 
 
 def _valid(db: Session, company_id: int, found: list[Candidate]) -> tuple[list[Candidate], int]:
-    """The candidates whose entity is a registry type that exists in the company: one query per type."""
+    """Check company membership in bounded groups of distinct IDs for each entity type."""
     by_type: dict[str, set[int]] = defaultdict(set)
     for c in found:
         if c.entity_type is not None and c.entity_id is not None:
             by_type[c.entity_type].add(int(c.entity_id))
-    exists = {t: entity_registry.get(t).existing_ids(db, ids, company_id) if entity_registry.is_entity_type(t) else set()
-              for t, ids in by_type.items()}
+    exists: dict[str, set[int]] = defaultdict(set)
+    for kind, ids in by_type.items():
+        if entity_registry.is_entity_type(kind):
+            for chunk in batched(ids, _CASE_BATCH):
+                exists[kind].update(entity_registry.get(kind).existing_ids(db, chunk, company_id))
     ok = [c for c in found if (c.entity_type is None and c.subject_key) or
           (c.entity_type is not None and c.entity_id is not None
            and int(c.entity_id) in exists.get(c.entity_type, ()))]
@@ -452,7 +473,16 @@ def _evidence(run: Run, c: Candidate) -> dict:
         if callable(ref_links_fn):
             evidence.update(ref_links_fn(c.ref))
         links += list(info.external_links) if info is not None else []
-    elif evidence.get("page_url"):
+    if c.rule_key == "security_exposure":
+        # Open the exact occurrence's evidence even for an asset with several cases.
+        # Never take the destination from a provider-supplied URL.
+        key = evidence.get("exposure_id")
+        evidence.pop("internal_url", None)
+        evidence.pop("page_url", None)
+        if type(key) is int and 0 < key <= MAX_ID:
+            evidence["page_url"] = f"/exposures?selected={key}"
+            evidence["internal_url"] = evidence["page_url"] + "#finding-details"
+    elif c.ref is None and evidence.get("page_url"):
         evidence["internal_url"] = evidence["page_url"]
     seen, unique = set(), []
     for link in links:
@@ -490,13 +520,47 @@ def _new_row(company_id: int, c: Candidate, evidence: dict, now: datetime,
     )
 
 
+def _exposure_returned(row: Suggestion, evidence: dict) -> bool:
+    return row.rule_key == "security_exposure" and (row.evidence_json or {}).get("facts") != evidence.get("facts")
+
+
+def _end_snooze(row: Suggestion) -> None:
+    row.status, row.snoozed_until = "pending", None
+    row.resolved_by = row.resolved_at = row.dismiss_reason = None
+
+
 def _refresh(row: Suggestion, c: Candidate, evidence: dict, now: datetime) -> None:
+    if c.rule_key == "security_exposure":
+        # A register category change updates the link, not the incident or its owner.
+        row.entity_type, row.entity_id = c.entity_type, c.entity_id
+        if row.status == "snoozed" and _exposure_returned(row, evidence):
+            # Applies to a manual recheck as well as a scheduled sweep.
+            _end_snooze(row)
     row.title, row.rationale, row.severity = c.title[:300], c.rationale, c.severity
     row.evidence_json, row.proposed_changes_json, row.confidence = evidence, c.proposed_changes, c.confidence
     row.last_rechecked_at = now
     row.recheck_outcome = "still_open"
     row.evidence_completeness = "complete"
     row.updated_at = now
+
+
+def _open_exposures(db: Session, company_id: int, rows: list[Suggestion]) -> None:
+    """Obtain generated case IDs together. Keep restricted titles and subjects out of deliveries."""
+    db.add_all(rows)
+    db.flush()
+    webhook_events.emit_many(db, company_id, "finding.opened", [
+        {"suggestion_id": case.id, "rule_key": case.rule_key, "severity": case.severity} for case in rows
+    ])
+
+
+def _withdrawn_directory_cases(run: Run, rows: list[Suggestion]) -> set[int]:
+    """An unrelated successful feed never clears a case whose evidence is no longer in scope."""
+    db = run.db
+    accounts = tier1.directory_subject_companies(db, (r.subject_key for r in rows))
+    people = tier1.directory_people(db, ((r.id, r.rule_key, r.subject_key, r.evidence_json or {}) for r in rows))
+    return {r.id for r in rows if (r.rule_key, r.subject_key or "") in run.withheld_directory
+            or accounts.get(r.subject_key, r.company_id) != r.company_id
+            or people.get(r.id, r.company_id) != r.company_id}
 
 
 def _apply(db: Session, run: Run, company_id: int, rule_keys: list[str], found: list[Candidate],
@@ -513,7 +577,8 @@ def _apply(db: Session, run: Run, company_id: int, rule_keys: list[str], found: 
         blocked = {pair for pair, d in current.items() if d.state == "excluded"}
         found = [c for c in found if pairs.get(c.fingerprint) not in blocked]
     wanted = _dedupe(found)
-    run.hydrate([c.ref for c in wanted.values() if c.ref is not None])
+    for refs in batched((c.ref for c in wanted.values() if c.ref is not None), _CASE_BATCH):
+        run.hydrate(refs)
     rows = db.execute(select(Suggestion).where(
         Suggestion.company_id == company_id, Suggestion.tier == "deterministic",
         Suggestion.rule_key.in_(rule_keys)).order_by(Suggestion.id).with_for_update()
@@ -522,16 +587,22 @@ def _apply(db: Session, run: Run, company_id: int, rule_keys: list[str], found: 
     for row in rows:
         latest[row.fingerprint] = row  # ordered by id: the newest wins
     now, today = run.now, run.today
+    opened_exposures: list[Suggestion] = []
     for fp, c in wanted.items():
         row = latest.get(fp)
         evidence = _evidence(run, c)
         policy = getattr(every.get(c.rule_key), "auto_close_policy", "safe_when_complete")
         if row is None or row.status == "auto_resolved":
             new_row = _new_row(company_id, c, evidence, now, auto_close_policy=policy)
+            result.created += 1
+            if c.rule_key == "security_exposure":
+                opened_exposures.append(new_row)
+                if len(opened_exposures) == _CASE_BATCH:
+                    _open_exposures(db, company_id, opened_exposures)
+                    opened_exposures.clear()
+                continue
             db.add(new_row)
             db.flush()
-            result.created += 1
-            from app.platform.services import webhook_events
 
             ev_data = {
                 "suggestion_id": new_row.id,
@@ -548,18 +619,21 @@ def _apply(db: Session, run: Run, company_id: int, rule_keys: list[str], found: 
             _refresh(row, c, evidence, now)
             result.updated += 1
         elif row.status == "snoozed":
+            _refresh(row, c, evidence, now)
             if row.snoozed_until is None or row.snoozed_until <= today:
-                _refresh(row, c, evidence, now)
-                row.status, row.snoozed_until = "pending", None
-                row.resolved_by = row.resolved_at = row.dismiss_reason = None
+                if row.status == "pending":
+                    from app.collaboration.services import operational_cases
+
+                    operational_cases.record(db, row, EVALUATOR, now, "reopen", "The exposure recurred during the snooze.")
+                else:
+                    _end_snooze(row)
                 result.resurfaced += 1
             else:
-                _refresh(row, c, evidence, now)
                 result.suppressed += 1
         else:  # dismissed or accepted
             before = row.evidence_json or {}
             worse = SEVERITY_RANK[c.severity] > SEVERITY_RANK.get(row.severity, 0)
-            returned = bool(before.get("cleared_at"))
+            returned = bool(before.get("cleared_at")) or _exposure_returned(row, evidence)
             old_facts = before.get("facts")
             new_facts = evidence.get("facts")
             facts_changed = bool(
@@ -583,6 +657,13 @@ def _apply(db: Session, run: Run, company_id: int, rule_keys: list[str], found: 
                 result.resurfaced += 1
             else:
                 result.suppressed += 1
+
+    if opened_exposures:
+        _open_exposures(db, company_id, opened_exposures)
+
+    withdrawn = _withdrawn_directory_cases(run, [row for fp, row in latest.items() if fp not in wanted])
+    if withdrawn:
+        latest = {fp: row for fp, row in latest.items() if row.id not in withdrawn}
 
     # Batch prefetch #115 security/posture guards & #632 withheld policies so evaluation never N+1s.
     candidates_for_guard: dict[str, Suggestion] = {}
@@ -746,19 +827,6 @@ def _apply(db: Session, run: Run, company_id: int, rule_keys: list[str], found: 
                 row.investigating = False
                 operational_cases.record(db, row, EVALUATOR, now, "auto_resolve",
                                          "The rule no longer found this exception during evaluation.")
-            from app.platform.services import webhook_events
-
-            webhook_events.emit(
-                db,
-                company_id,
-                "finding.resolved",
-                {
-                    "suggestion_id": row.id,
-                    "rule_key": row.rule_key,
-                    "severity": row.severity,
-                    "resolution": "auto_resolved",
-                },
-            )
             result.auto_resolved += 1
         elif row.status in ("dismissed", "accepted") and not (row.evidence_json or {}).get("cleared_at"):
             row.evidence_json = {**(row.evidence_json or {}), "cleared_at": today.isoformat()}
@@ -814,6 +882,8 @@ def recheck_row(db: Session, row: Suggestion, *, today: date | None = None,
                 "Recheck complete: the finding is still present.",
                 candidate=matched,
             )
+        if _withdrawn_directory_cases(run, [row]):
+            return RecheckResult("kept_open_incomplete", "incomplete_feed", "The original directory scope is unavailable.")
         completeness, note, _blocked_code = _completeness_for_unmatched_row(run, row.company_id, row)
         if completeness != "complete":
             outcome = "kept_open_stale" if completeness == "stale_feed" else "kept_open_incomplete"

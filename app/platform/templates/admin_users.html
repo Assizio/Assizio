@@ -28,19 +28,26 @@
 {{ list_controls(controls) }}
 <div class="card">
   <div class="table-wrap">
-    <table class="users list">
+    <table class="users list settings-table">
       <thead>
-        <tr>{% for key in controls.selected %}<th scope="col">{{ labels[key] }}</th>{% endfor %}</tr>
+        <tr>{% for key in controls.selected %}<th scope="col"{% if key == 'actions' %} class="col-actions"{% endif %}>{{ labels[key] }}</th>{% endfor %}</tr>
       </thead>
       <tbody>
         {% for person in users %}
-        <tr>
+        <tr{% if not person.is_active %} class="is-muted-row"{% endif %}>
           {% for key in controls.selected %}
           {% if key == "name" %}
-          <td class="c-title"><a href="/people/{{ person.id }}">{{ person.display_name }}</a>
-            {%- if (person.locked_until and person.locked_until > now) or (person.mfa_failures and person.mfa_failures >= 100) %} <span class="badge warn">Locked</span>{% endif -%}
-            {%- if person.is_break_glass %} <span class="badge info">Break-glass</span>{% endif -%}
-            {%- if person.email and "email" not in controls.selected %}<small>{{ person.email }}</small>{% endif %}</td>
+          <td class="c-title">
+            <a class="cat-cell__name" href="/people/{{ person.id }}">{{ person.display_name }}</a>
+            {%- if person.email and "email" not in controls.selected %}<small>{{ person.email }}</small>{% endif %}
+            {% set is_locked = (person.locked_until and person.locked_until > now) or (person.mfa_failures and person.mfa_failures >= 100) %}
+            {% if is_locked or person.is_break_glass %}
+            <div class="user-flags">
+              {% if is_locked %}<span class="badge warn">Locked</span>{% endif %}
+              {% if person.is_break_glass %}<span class="badge info">Break-glass</span>{% endif %}
+            </div>
+            {% endif %}
+          </td>
           {% elif key == "email" %}
           <td>{{ person.email }}</td>
           {% elif key == "role" %}

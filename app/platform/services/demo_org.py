@@ -1282,6 +1282,7 @@ def _m365(people: list[Person]) -> dict:
              # External MSP guest still holding Global Reader (triggers guest_privilege review!)
              (msp_guest, "f2ef992c-3afb-46b9-b7cf-a126ee74c451")]
     enterprise = [  # app id, name, publisher, owners (emails), users assigned
+        (gid("app", "studio"), "Copilot workspace", "Harbourside", [t["Head of IT"]], 3),
         (gid("app", "hubspot"), "HubSpot", "HubSpot, Inc.", [t["Marketing Manager"]], 9),
         (gid("app", "jira"), "Atlassian Cloud", "Atlassian", [t["Head of IT"], t["Service Desk Analyst"]], 60),
         (gid("app", "brightpay"), "Brightpay Connect", "Brightpay", [t["Payroll Officer"]], 4),

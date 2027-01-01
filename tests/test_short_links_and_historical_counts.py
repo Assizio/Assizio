@@ -218,6 +218,37 @@ def test_historical_counts_list_and_detail_are_read_only_and_scoped(app, db, adm
     assert _client(app, staff).get("/reports/historical-counts").status_code == 403
 
 
+@pytest.mark.parametrize("snapshot", [True, False])
+def test_historical_totals_only_count_deleted_rows_visible_in_detail(db, admin_client, make_asset, snapshot):
+    other = paid_rows.create_company(db, "Other Co", "tests")
+    ours = make_asset()
+    foreign = make_asset(company_id=other.id)
+    take = StockTake(company_id=ours.company_id, status="finished", snapshot_at=utcnow() if snapshot else None)
+    db.add(take)
+    db.flush()
+    for asset_id, tag in [(foreign.id, "FOREIGN"), (None, "DELETED")]:
+        if snapshot:
+            db.add(StockTakeResult(stock_take_id=take.id, asset_id=asset_id, asset_tag=tag, outcome="removed"))
+        else:
+            db.add(StockTakeItem(stock_take_id=take.id, asset_id=asset_id, asset_tag=tag))
+    db.commit()
+    detail = admin_client.get(f"/reports/historical-counts/{take.id}")
+    assert detail.status_code == 200 and "DELETED" not in detail.text and "FOREIGN" not in detail.text
+    assert '<td class="num">0</td>' in admin_client.get("/reports/historical-counts").text
+
+
+def test_historical_totals_prefer_recorded_results_even_without_snapshot_date(db, admin_client, make_asset):
+    asset = make_asset()
+    take = StockTake(company_id=asset.company_id, status="finished")
+    db.add(take)
+    db.flush()
+    db.add(StockTakeResult(stock_take_id=take.id, asset_id=None, asset_tag="DELETED", outcome="removed"))
+    db.commit()
+    detail = admin_client.get(f"/reports/historical-counts/{take.id}")
+    assert detail.status_code == 200 and "DELETED" in detail.text
+    assert '<td class="num">1</td>' in admin_client.get("/reports/historical-counts").text
+
+
 def test_custom_role_permissions_on_short_links_historical_counts_and_missing_clear(app, db, make_asset):
     asset_view_role = _make_role(db, "Asset Reader", areas={"assets": "view"})
     asset_edit_role = _make_role(db, "Asset Editor", areas={"assets": "edit"})

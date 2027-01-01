@@ -50,17 +50,17 @@
   <li><div>On People import, enter the directory (tenant) ID as its GUID, the application (client) ID and a client secret, and save. The secret is encrypted and never shown again.</div></li>
   <li><div>Choose Import now. The page shows the result of the import as a message.</div></li>
 </ol>
-<p>The import makes a team of each department. It adds people at the Staff level, with no password. Guests and accounts without a usable address are skipped, and disabled accounts are not added. Nobody is deactivated or given another role.{% if entitled("identity") %} The leavers are listed under People, Leavers.{% endif %}</p>
+<p>The import makes a team of each department. It adds people at the Staff level, with no password. Guests and accounts without a usable address are skipped, and disabled accounts are not added. Nobody is deactivated or given another role.{% if entitled("identity") %} The leavers are listed under Inventory, Leavers.{% endif %}</p>
 
 <h2>Step {{ step + 2 }}: Connectors</h2>
-<p>Connectors copy devices from the tools that already see your estate. Set each one up under Settings, Connectors (<a href="/integrations">Connectors</a>), and read its page for what it needs.</p>
+<p>Set up each connection under Settings, Data sources, <a href="/integrations">Connectors</a>. Check the permissions on its Help page and select the correct company before importing data.</p>
 <ol class="steps">
   <li><div>On the Connectors page, choose <em>Add connector</em> in the header, then the connector under Set up a connector. Fill in its settings and choose Save changes.</div></li>
-  <li><div>Under Test connection, choose Test. The result says what the register could reach, or which step failed and why.</div></li>
+  <li><div>Choose <em>Test</em>{% if entitled("intelligence") %} or <em>Test connection</em>{% endif %} to check access with the saved credentials. Review the first sync separately for optional reads.</div></li>
   <li><div>Choose Enable. A connector that is not enabled never syncs.</div></li>
   <li><div>Under Sync, choose Sync now for the first run. After that the connector runs on the schedule in step {{ step + 6 }}.</div></li>
 </ol>
-<p>Set Counts as seen for (days) on each connector a little longer than the time between its scheduled syncs. It is 30 days by default.</p>
+<p>Where available, set Counts as seen for (days) a little longer than the time between its scheduled syncs. It is 30 days by default.</p>
 <p>Each connector has its own page:</p>
 <ul>
   {% for kind, item in connector_pages.items() %}<li><a href="/help/connectors/{{ kind }}">{{ item.title }}</a></li>
@@ -170,6 +170,22 @@
 <p>Imports, connections and alerts can also be run at any time from their own pages. Each connection's run history is under Runs in its row menu on the Connectors page, and runs are in the audit log.</p>
 
 {% if entitled("intelligence") %}
+{% if not access_limited %}
+<h2>Configure findings</h2>
+<p>Under Settings, Data sources, <a href="/admin/findings">Findings</a>, select a check for your company. Review its scope, severity, grace period and <em>Resolve within</em> time. Where offered, adjust the threshold and control mapping. Save your changes and inspect the results under Governance, Exposures.</p>
+<p>Choose <em>Add saved query</em> to make a shared asset query a check. Every matching asset can produce a finding. Private queries are excluded. If the shared query changes, review the new criteria and save the check again to resume it.</p>
+{% if entitled("identity") %}
+<p>To check SMS sign-in, grant the directory app the Microsoft Graph application permission UserAuthenticationMethod.Read.All with admin consent. The register checks the reported SMS sign-in state without storing phone numbers. Checking whether administrators have an MFA-capable method needs AuditLog.Read.All. Missing permission leaves the result unknown.</p>
+{% endif %}
+
+<h2>Review software evidence</h2>
+<p>Use Settings, Connectors, <a href="/admin/software-sources">Software sources</a> to register a separate file source for each reporting instance. Under Governance, <a href="/software/evidence/review">Review software evidence</a>, choose <em>Import activity</em> and select the matching connection. Supply a version 1 JSON evidence page of up to 4 MiB.</p>
+<p>For Harmonic Security, use aggregate observations by channel, such as browser or desktop. Leave out prompts, messages, browsing history and user names. Verify the operator and service, then choose <em>Link a cloud source</em> to match its product reference. Overlapping reporting periods can count the same activity twice.</p>
+<h3>Managed SaaS approval</h3>
+<p>Use <em>Match an Entra application</em> to link the service to a verified client ID or reviewed object ID in the right tenant. Matching evidence alone grants no approval. The policy starts off and relies on directory evidence from the Identity module. For your own company, open Software sources, Managed applications and choose <em>Change Entra policy</em>.</p>
+<p>Check the application status, user assignment requirement and excluded product families before confirming. The policy applies to internal use and includes existing reviewed matches. A refusal takes precedence. Review disabled, missing or changed applications in the approval history. Turning the policy off preserves that history.</p>
+{% endif %}
+
 <h2>AI assistants and enrichment</h2>
 <p>Under Settings, <a href="/admin/ai">AI assistants</a> (the page is headed AI assistants and enrichment) you decide whether people may connect AI assistants to the register, whether those assistants may propose changes to asset records, and whether daily AI enrichment proposals are switched on. All three are off until you switch them on.</p>
 <ul>

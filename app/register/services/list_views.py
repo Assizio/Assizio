@@ -101,7 +101,7 @@ def explicit(db, user, key, params):
 
 
 def resolve(db, user, key, params):
-    db.info.get(_DEFAULTED, {}).pop((user.id, key), None)  # only this call's answer may be reused
+    db.info.get(_DEFAULTED, {}).pop((user.id, user.company_id, key), None)  # only this call's answer may be reused
     params = QueryParams(params)
     if not _allowed(db, user, key):
         if "saved_view" in params:
@@ -118,7 +118,9 @@ def resolve(db, user, key, params):
         return params
     rows = _mine(db, user, key).filter(or_(ListView.is_default, ListView.name_key == "")).all()
     # options() asks the same question for the same request; keep the answer on the session for it.
-    db.info.setdefault(_DEFAULTED, {})[(user.id, key)] = bool(rows)
+    db.info.setdefault(_DEFAULTED, {})[(user.id, user.company_id, key)] = (
+        bool(rows), any(row.name_key == "" for row in rows)
+    )
     if not params:
         default = next((item for item in rows if item.is_default), None)
         if default:
@@ -140,12 +142,6 @@ def list_own(db, user, key) -> list[ListView]:
         return []
     return (_mine(db, user, key).filter(ListView.name_key != "")
             .order_by(ListView.name_key, ListView.id).limit(saved_filters.MAX_PER_PERSON).all())
-
-
-def has_column_preference(db, user, key) -> bool:
-    if not _allowed(db, user, key):
-        return False
-    return _mine(db, user, key).filter(ListView.name_key == "").first() is not None
 
 
 def get_own(db, user, key, raw_id) -> ListView | None:
@@ -184,10 +180,11 @@ def options(db, user, key, action):
         if own:
             own_views.append(item)
     # A default view or column preference changes the bare list, so All must say all=1 to bypass it.
-    defaulted = db.info.get(_DEFAULTED, {}).pop((user.id, key), None)
-    if defaulted is None:
-        defaulted = _mine(db, user, key).filter(or_(ListView.is_default, ListView.name_key == "")).first() is not None
-    col_pref = has_column_preference(db, user, key)
+    flags = db.info.get(_DEFAULTED, {}).pop((user.id, user.company_id, key), None)
+    if flags is None:
+        saved = _mine(db, user, key).filter(or_(ListView.is_default, ListView.name_key == "")).all()
+        flags = (bool(saved), any(row.name_key == "" for row in saved))
+    defaulted, col_pref = flags
     return dict(
         views=views,
         own_views=own_views,

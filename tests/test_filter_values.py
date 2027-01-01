@@ -92,7 +92,7 @@ def test_the_register_level_offers_what_the_2_38_0_panel_offered(db, people):
     assert [f.key for f in fb.fields_for("assets", scope)][:5] == ["category", "subtype", "classification", "seen_by",
                                                                   "source"]
     assert _values(fv.options(db, "assets", "seen_by", scope)) == ["defender", "intune", "tenable", "snow", "vcenter",
-                                                                   "configmgr", "azure"]
+                                                                   "configmgr", "azure", "aws", "jamf", "fleetdm", "crowdstrike"]
     labels = [o.label for o in fv.options(db, "assets", "seen_by", scope).groups[0].options]
     assert "Snow License Manager" in labels and "Configuration Manager" in labels and "Snow" not in labels
     sources = dict((o.value, o.label) for o in fv.options(db, "assets", "source", scope).groups[0].options)

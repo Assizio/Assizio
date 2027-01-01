@@ -98,6 +98,14 @@ def target_words(keys: list[str]) -> str:
     parts = []
     if "base_url" in keys or "allow_http" in keys:
         parts.append("address")
+    if "org_id" in keys or "customer_id" in keys:
+        parts.append("directory")
+    if "cid" in keys:
+        parts.append("Falcon customer")
+    if "region" in keys:
+        parts.append("Falcon region")
+    if "auth_mode" in keys:
+        parts.append("authentication method")
     if "ca_certificate" in keys:
         parts.append("certificate")
     return " and ".join(parts) or "address"

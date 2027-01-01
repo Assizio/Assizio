@@ -928,7 +928,7 @@ class _Loader:
             started_at = _at(today + timedelta(days=st_spec["started_days"]), 9)
             finished_at = _at(today + timedelta(days=st_spec["finished_days"]), 16) if st_spec["finished_days"] is not None else None
             st = StockTake(
-                company_id=self._company_id(), location_id=loc.id, location_name=loc.name, status=st_spec["status"],
+                company_id=company_id, location_id=loc.id, location_name=loc.name, status=st_spec["status"],
                 started_by=st_spec["started_by"], started_at=started_at,
                 finished_by=st_spec["started_by"] if finished_at else "", finished_at=finished_at,
                 snapshot_at=finished_at)
@@ -937,10 +937,14 @@ class _Loader:
             if st_spec["status"] == "finished":
                 skip_ids = {self.assets[k].id for k in st_spec.get("skip_keys", ()) if k in self.assets}
                 at_loc = (db.query(Asset)
-                          .filter(Asset.location_id == loc.id,
+                          .filter(Asset.company_id == company_id, Asset.location_id == loc.id,
                                   Asset.lifecycle_stage.notin_(constants.INACTIVE_STAGES)).all())
                 for idx, asset in enumerate(at_loc):
                     if asset.id in skip_ids:
+                        # Model the historical mark an editor can still clear, only on demo assets.
+                        if finished_at is not None:
+                            asset.missing_since = finished_at.date()
+                            asset.missing_stock_take_id = st.id
                         db.add(StockTakeResult(
                             stock_take_id=st.id, asset_id=asset.id, outcome="missing",
                             asset_tag=asset.asset_tag, asset_name=asset.name, location_name=loc.name))

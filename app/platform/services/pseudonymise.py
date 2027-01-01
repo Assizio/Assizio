@@ -55,6 +55,8 @@ class Ident:
     delegate_name_safe: bool = True  # nor any Microsoft 365 account or mailbox that is not theirs (#1005)
     counts: dict[str, int] = field(default_factory=dict)
     audit_rows: list[int] = field(default_factory=list)  # ids of the audit rows erasure rewrote (#541), for the erasure event
+    # Snapshots and links may be deleted before a later kind needs the original tenant and object together.
+    directory_subjects: tuple[tuple[str, str], ...] = ()
 
     @property
     def token_name(self) -> str:
@@ -166,12 +168,13 @@ def stored_tables(db: Session) -> frozenset[str]:
 
 def ident_of(db: Session, person, ref: str | None = None) -> Ident:
     """Everything that identifies ``person``, read before any change: their email, the addresses and names the
-    Microsoft 365 imports hold for the accounts linked to them, and those accounts' object ids.
+    directory imports hold for accounts linked to them, and their Microsoft Entra object ids.
 
     An account linked to nobody that has one of the person's addresses is theirs too (#1005): nothing links it once a
     register has gone back to Core, and its roles, apps and sites are kept by object id only. One record can lead to
     another (a mailbox gives the object id of an account with a second address), so the search repeats until it finds
     nothing new."""
+    from app.connectors.services.directory_privacy import linked_profiles
     from app.models import DirectoryAccount, LicenceHolder, Mailbox, PersonDirectoryLink, User
 
     have = stored_tables(db)
@@ -184,12 +187,29 @@ def ident_of(db: Session, person, ref: str | None = None) -> Ident:
 
     emails = {e for e in [(person.email or "").strip().lower()] if "@" in e}
     names = {n for n in [(person.display_name or "").strip()] if len(n) >= 3}
+    profiles = list(linked_profiles(db, person.id, have))
+    # Directory addresses can be reassigned across companies. A linked profile
+    # still belongs to this subject, but an independently owned address must
+    # never expand their global audit, mailbox or notes lookup.
+    candidates = {address.strip().lower() for address, _ in profiles if address and "@" in address}
+    if candidates:
+        claimed = db.scalars(select(lowered(User.email)).where(
+            User.id != person.id, lowered(User.email).in_(candidates),
+        ))
+        emails.update(candidates.difference(claimed))
+    for _, display_name in profiles:
+        if display_name and len(display_name.strip()) >= 3:
+            names.add(display_name.strip())
     oids: set[str] = set()
+    directory_subjects: set[tuple[str, str]] = set()
     account = person.account
     if account is not None and account.entra_object_id:
         oids.add(account.entra_object_id.lower())
+        if account.entra_tenant_id:
+            directory_subjects.add((account.entra_tenant_id.lower(), account.entra_object_id.lower()))
     for link in rows(PersonDirectoryLink, PersonDirectoryLink.person_id == person.id):
         oids.add(link.entra_object_id.lower())
+        directory_subjects.add((link.tenant_id.lower(), link.entra_object_id.lower()))
 
     known: tuple[int, ...] = ()
     while known != (known := (len(emails), len(names), len(oids))):
@@ -199,10 +219,14 @@ def ident_of(db: Session, person, ref: str | None = None) -> Ident:
                     and_(model.user_id.is_(None), lowered(model.email).in_(tuple(emails) or ("",))),
                     func.lower(model.entra_object_id).in_(tuple(oids) or ("",)))):
                 oids.add(row.entra_object_id.lower())
+                if isinstance(row, DirectoryAccount) and (row.user_id == person.id or (
+                        row.user_id is None and (row.email or "").strip().lower() in emails)):
+                    directory_subjects.add((row.tenant_id.lower(), row.entra_object_id.lower()))
                 emails.add((row.email or "").strip().lower())
                 names.add((row.display_name or "").strip())
         for box in rows(Mailbox, own_mailbox(person.id, emails, names, oids)):
             oids.add(box.object_id.lower())
+            directory_subjects.add((box.tenant_id.lower(), box.object_id.lower()))
             emails.update({(box.user_principal_name or "").strip().lower(), (box.primary_smtp or "").strip().lower()})
             if box.kind in PERSONAL_MAILBOXES:  # one that became shared may since be called "Sales"
                 names.add((box.display_name or "").strip())
@@ -220,6 +244,7 @@ def ident_of(db: Session, person, ref: str | None = None) -> Ident:
         person_id=person.id, ref=ref or new_ref(db),
         emails=tuple(sorted(emails, key=lambda e: (-len(e), e))),
         names=tuple(sorted(names, key=lambda n: (-len(n), n))),
+        directory_subjects=tuple(sorted(directory_subjects)),
         object_ids=tuple(sorted(oids)), name_safe=not clash, delegate_name_safe=not others)
 
 

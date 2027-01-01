@@ -36,6 +36,7 @@ class ConnectorSpec:
     class_name: str
     entitlement: str = "intelligence"
     outbound: bool = False
+    snapshot_attr: str = ""  # typed instance evidence available after fetch_devices
 
 
 @dataclass(frozen=True)

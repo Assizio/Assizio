@@ -49,12 +49,29 @@ def _in_reach(db: Session, user: User, take: StockTake) -> bool:
     return companies.in_reach(db, user, take.company_id)
 
 
-def _visible_row_predicate(scope: search_scope.SearchScope, asset_id_col):
-    """Scope StockTakeResult / StockTakeItem rows to assets visible under ``scope``."""
+def _show_deleted(scope: search_scope.SearchScope, *, has_live: bool, has_visible: bool) -> bool:
+    """A deleted asset has no verifiable tags. Hide it too if all surviving links are out of scope."""
+    return scope.tag_limit is None and (not has_live or has_visible)
+
+
+def _visible_totals(
+    db: Session, scope: search_scope.SearchScope, model: type[StockTakeResult] | type[StockTakeItem], ids: list[int]
+) -> dict[int, int]:
+    """Match the detail page's visibility rules in one grouped query, retaining zeroes for hidden results."""
+    if not ids:
+        return {}
     visible_assets = select(Asset.id).where(scope.asset_clause())
-    if scope.tag_limit is None:
-        return or_(asset_id_col.in_(visible_assets), asset_id_col.is_(None))
-    return asset_id_col.in_(visible_assets)
+    rows = db.execute(
+        select(model.stock_take_id, func.count(), func.count(model.asset_id),
+               func.count().filter(model.asset_id.in_(visible_assets)))
+        .where(model.stock_take_id.in_(ids))
+        .group_by(model.stock_take_id)
+    )
+    totals = {}
+    for take_id, total, live, visible in rows:
+        include_deleted = _show_deleted(scope, has_live=bool(live), has_visible=bool(visible))
+        totals[take_id] = visible + (total - live if include_deleted else 0)
+    return totals
 
 
 @router.get("/reports/historical-counts")
@@ -71,29 +88,10 @@ def historical_counts_list(
         .all()
     )
     scope = search_scope.scope_for(user)
-    snapshot_ids = [c.id for c in counts if c.snapshot_at is not None]
-    item_ids = [c.id for c in counts if c.snapshot_at is None]
-    result_totals: dict[int, int] = {}
-    if snapshot_ids:
-        rows = db.execute(
-            select(StockTakeResult.stock_take_id, func.count(StockTakeResult.id))
-            .where(
-                StockTakeResult.stock_take_id.in_(snapshot_ids),
-                _visible_row_predicate(scope, StockTakeResult.asset_id),
-            )
-            .group_by(StockTakeResult.stock_take_id)
-        ).all()
-        result_totals.update({tid: int(cnt) for tid, cnt in rows})
-    if item_ids:
-        rows = db.execute(
-            select(StockTakeItem.stock_take_id, func.count(StockTakeItem.id))
-            .where(
-                StockTakeItem.stock_take_id.in_(item_ids),
-                _visible_row_predicate(scope, StockTakeItem.asset_id),
-            )
-            .group_by(StockTakeItem.stock_take_id)
-        ).all()
-        result_totals.update({tid: int(cnt) for tid, cnt in rows})
+    result_totals = _visible_totals(db, scope, StockTakeResult, [c.id for c in counts])
+    # Older records can have results without a snapshot date. Fall back to scans only if neither exists.
+    item_ids = [c.id for c in counts if c.snapshot_at is None and c.id not in result_totals]
+    result_totals.update(_visible_totals(db, scope, StockTakeItem, item_ids))
     return render(
         request,
         "historical_counts.html",
@@ -141,9 +139,7 @@ def historical_count_detail(
                 select(Asset.id).where(Asset.id.in_(asset_ids), scope.asset_clause())
             ).all()
         )
-    # Drop any row whose live asset is outside the reader's company or tag limit; deleted assets (asset_id is None)
-    # are hidden from tag-limited readers (cannot verify tag limit, #495) and when no live asset in the count is visible.
-    show_deleted = scope.tag_limit is None and (not asset_ids or bool(visible_ids))
+    show_deleted = _show_deleted(scope, has_live=bool(asset_ids), has_visible=bool(visible_ids))
     results = [
         r for r in results
         if (r.asset_id in visible_ids if r.asset_id is not None else show_deleted)

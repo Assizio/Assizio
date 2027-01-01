@@ -1,5 +1,5 @@
 {
-  "taken_on": "2026-12-29",
+  "taken_on": "2027-01-01",
   "phases": [
     {
       "number": 1,
@@ -33,10 +33,10 @@
           ]
         },
         {
-          "title": "More connectors beyond Microsoft",
+          "title": "More directory and device connections",
           "status": "Planned",
           "wording": [
-            "Connect popular tools outside Microsoft, including on-premises Active Directory, Mac management, Google Workspace, major endpoint security tools and cloud identity providers. Every source feeds into the same unified register and correlation engine."
+            "Extend discovery to on-site directories and add approved actions for the cloud and device tools already connected."
           ]
         },
         {
@@ -44,6 +44,13 @@
           "status": "Planned",
           "wording": [
             "Bring cloud security posture, hybrid identity security posture, code repositories and delivery pipelines into the register alongside your servers and apps. Link repositories, domain controllers and cloud workloads directly to owning teams, business services and security findings."
+          ]
+        },
+        {
+          "title": "Workload access across cloud and development tools",
+          "status": "Planned",
+          "wording": [
+            "See which cloud resources and code repositories an application can reach. Include its roles, tokens and deployment keys in access reviews."
           ]
         }
       ]
@@ -72,26 +79,6 @@
           "wording": [
             "Turn findings and policy checks into repeatable response workflows. Automatically raise a service desk ticket with the right template, notify the owning team in chat or queue an approved response action whenever a critical issue appears."
           ]
-        },
-        {
-          "title": "Approvals and reviews in My items",
-          "status": "Planned",
-          "wording": [
-            "Give staff, managers and service owners one clear place to handle their tasks. Complete access reviews, approve pending actions or exceptions, confirm asset ownership and acknowledge equipment moves directly from My items."
-          ]
-        }
-      ]
-    },
-    {
-      "number": 4,
-      "name": "A clearer register",
-      "items": [
-        {
-          "title": "See why records and links match",
-          "status": "Planned",
-          "wording": [
-            "Inspect exactly why two records were merged or kept apart, and check the source evidence behind any relationship in the register or Explorer. Choose which connected tool you trust most for each field while keeping manual edits protected."
-          ]
         }
       ]
     },
@@ -99,13 +86,6 @@
       "number": 5,
       "name": "Answers and insight",
       "items": [
-        {
-          "title": "Security exposures and findings control",
-          "status": "Planned",
-          "wording": [
-            "Track individual security findings across every kind of asset, from software vulnerabilities on servers to weak sign-in settings on user accounts. Use the findings console to switch checks on or off, tune severity and scope them to the teams that matter."
-          ]
-        },
         {
           "title": "Risk scores for every asset",
           "status": "Planned",
@@ -132,6 +112,19 @@
           "status": "Planned",
           "wording": [
             "Ask plain-English questions about your estate, turn questions into saved queries and draft cases or actions from an optional in-app assistant. Connect your own preferred AI model, including a local private model, always within your exact access permissions."
+          ]
+        }
+      ]
+    },
+    {
+      "number": 6,
+      "name": "On site and on the move",
+      "items": [
+        {
+          "title": "Safer on-site service accounts",
+          "status": "Planned",
+          "wording": [
+            "Find highly privileged accounts and risky delegation through the on-site collector. Track the move to managed credentials and tighter sign-in restrictions."
           ]
         }
       ]

@@ -22,6 +22,9 @@ def test_fresh_database_reaches_head_with_no_drift(empty_engine):
             "categories", "custom_fields", "classification_levels", "app_settings",
             "setup_stage_states", "finding_triage_decisions", "first_discovery_snapshots"} <= tables
     assert "licence_subscriptions" not in tables
+    # The reclaim trend is retired. An upgrade must leave its evidence in place this release.
+    assert "licence_daily_facts" in tables
+    assert "licence_daily_facts" not in Base.metadata.tables
     assert "software_requests" not in tables
     assert "software_reviews" not in tables
     assert "coverage_alerts" not in tables

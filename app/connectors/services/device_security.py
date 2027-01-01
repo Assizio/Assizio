@@ -489,7 +489,7 @@ class Health:
 
 
 def health_for_assets(db: Session, asset_ids: Iterable[int], now: datetime | None = None) -> dict[int, Health]:
-    """Per asset id that a tool reported on: its honest health mark, in one statement for any number of ids (#115).
+    """Per asset id, one statement for counts plus one for Falcon when present (#115).
 
     Tracks verified and unverified severity per source so a freshly verified Critical from one tool is
     never mislabelled as Unverified because another tool is stale, while unverified sources never show
@@ -498,24 +498,36 @@ def health_for_assets(db: Session, asset_ids: Iterable[int], now: datetime | Non
     ids = sorted({int(i) for i in asset_ids})
     if not ids:
         return {}
+    from app.models import Asset, Integration
+
     now = now or utcnow()
+    # Moving an asset or connection must not reveal another company's sensor status.
+    scoped = select(Integration.id).join(Asset, Asset.company_id == Integration.company_id).where(
+        Integration.id == DeviceSecurity.integration_id, Integration.kind == DeviceSecurity.source,
+        Asset.id == DeviceSecurity.asset_id, Integration.enabled.is_(True),
+    ).correlate(DeviceSecurity).exists()
     rows = db.execute(
         select(
             DeviceSecurity.asset_id,
             DeviceSecurity.source,
+            DeviceSecurity.integration_id,
             DeviceSecurity.critical,
             DeviceSecurity.high,
             DeviceSecurity.eos,
             DeviceSecurity.evidence_state,
             DeviceSecurity.synced_at,
             DeviceSecurity.last_measured_at,
-        ).where(DeviceSecurity.asset_id.in_(ids))
+        ).where(DeviceSecurity.asset_id.in_(ids), (DeviceSecurity.source != "crowdstrike") | scoped)
     ).all()
     seen_assets: set[int] = set()
     verified_sev: dict[int, int] = {}
     unverified_sev: dict[int, int] = {}
     unverified_state: dict[int, str] = {}
-    for asset_id, source, critical, high, eos, stored_state, synced_at, last_measured_at in rows:
+    sensors: dict[int, set[int]] = defaultdict(set)
+    for asset_id, source, iid, critical, high, eos, stored_state, synced_at, last_measured_at in rows:
+        if source == "crowdstrike" and iid is not None:
+            sensors[asset_id].add(iid)
+            continue
         if source not in LINKS:
             continue
         aid = int(asset_id)
@@ -551,6 +563,14 @@ def health_for_assets(db: Session, asset_ids: Iterable[int], now: datetime | Non
             out[aid] = Health("muted", "Stale evidence")
         else:
             out[aid] = Health("ok", "Healthy")
+    if sensors:
+        from app.platform import extensions
+
+        sensor_health = extensions.load().capability("connectors.falcon_health")
+        if callable(sensor_health):
+            for aid, problem in sensor_health(db, sensors, now).items():
+                if aid not in out or problem.tone == "warn" and out[aid].tone in ("ok", "muted"):
+                    out[aid] = problem
     return out
 
 
@@ -623,3 +643,75 @@ def history(
     if integration_id is not None:
         query = query.filter(DeviceSecurityHistory.integration_id == integration_id)
     return query.order_by(DeviceSecurityHistory.synced_at.desc()).limit(limit).all()
+
+
+def store_sensor_states(
+    db: Session,
+    *,
+    company_id: int,
+    integration_id: int,
+    observed_at: datetime,
+    states: dict[int, tuple[str, datetime | None]],
+    partial: bool,
+) -> None:
+    """Record verified sensor observations in the existing security ledger without inventing any counts.
+
+    Sensor facts are kept by the Intelligence connector. This ledger records only the
+    evidence state and the date of the last complete contact. A protective control
+    can be measured and reported as failing. A measurement never means 'healthy'.
+    """
+    from sqlalchemy import func, update
+
+    from app.connectors.base import ConnectorError
+    from app.models import Asset, Integration
+
+    source = "crowdstrike"
+    invalid = "The sensor observations no longer match this connection."
+    if not states or not db.scalar(select(Integration.id).where(
+        Integration.id == integration_id, Integration.company_id == company_id,
+        Integration.kind == source, Integration.enabled.is_(True),
+    )):
+        raise ConnectorError(invalid)
+    ids = sorted(states)
+    table = DeviceSecurity.__table__.c
+    for start in range(0, len(ids), UPSERT_BATCH_SIZE):
+        batch = ids[start:start + UPSERT_BATCH_SIZE]
+        if db.scalar(select(func.count(Asset.id)).where(Asset.company_id == company_id, Asset.id.in_(batch))) != len(batch):
+            raise ConnectorError(invalid)
+        rows = []
+        for aid in batch:
+            state, measured = states[aid]
+            if (state not in (STATE_MEASURED, STATE_STALE_OBSERVATION, STATE_INCOMPLETE_IMPORT)
+                    or partial and state != STATE_INCOMPLETE_IMPORT
+                    or (state == STATE_INCOMPLETE_IMPORT) != (measured is None)
+                    or measured and measured > observed_at):
+                raise ConnectorError(invalid)
+            rows.append(dict(asset_id=aid, source=source, integration_id=integration_id, synced_at=observed_at,
+                             evidence_state=state, last_measured_at=measured))
+        stmt = pg_insert(DeviceSecurity).values(rows)
+        changed = db.execute(stmt.on_conflict_do_update(
+            index_elements=["asset_id", "integration_id"],
+            index_where=DeviceSecurity.integration_id.is_not(None),
+            set_={"synced_at": observed_at, "evidence_state": stmt.excluded.evidence_state,
+                  "last_measured_at": func.coalesce(stmt.excluded.last_measured_at, table.last_measured_at),
+                  **_empty_counts()},
+            where=(table.source == source) & (table.synced_at < observed_at),
+        ).returning(table.asset_id, table.last_measured_at)).all()
+        if len(changed) != len(batch):
+            raise ConnectorError(invalid)
+        measured_at = {aid: stamp for aid, stamp in changed}
+        db.execute(insert(DeviceSecurityHistory), [
+            {**row, "last_measured_at": measured_at[row["asset_id"]]} for row in rows
+        ])
+    if not partial:
+        # The connection listed other hosts successfully but no longer lists these.
+        # Leave their dated observations intact and withhold any claim of good health.
+        db.execute(update(DeviceSecurity).where(
+            DeviceSecurity.source == source, DeviceSecurity.integration_id == integration_id,
+            DeviceSecurity.asset_id.in_(select(Asset.id).where(Asset.company_id == company_id)),
+            DeviceSecurity.synced_at < observed_at,
+        ).values(evidence_state=STATE_MISSING_ROW).execution_options(synchronize_session=False))
+    db.execute(delete(DeviceSecurityHistory).where(
+        DeviceSecurityHistory.source == source, DeviceSecurityHistory.integration_id == integration_id,
+        DeviceSecurityHistory.synced_at < observed_at - timedelta(days=HISTORY_DAYS),
+    ))

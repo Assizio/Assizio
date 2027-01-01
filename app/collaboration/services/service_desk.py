@@ -337,6 +337,9 @@ def deliver(db: Session, request_id: int, encryption_key: str, branding, now: da
         if result.ok:
             row.status, row.error, row.sent_at = "sent", "", now or utcnow()
             out.sent += 1
+            # Queue one receipt atomically with the last successful delivery, including on retry.
+            if row is todo[-1] and not out.failed:
+                _receipt(db, request, "request_sent", row.sent_at)
             db.commit()
             continue
         row.status, row.error = "failed", (result.error or "failed")[:300]
@@ -344,6 +347,20 @@ def deliver(db: Session, request_id: int, encryption_key: str, branding, now: da
         out.failed += 1
         out.error = out.error or row.error
     return out
+
+
+def _receipt(db: Session, request: ServiceRequest, event: str, now: datetime, actor: User | None = None) -> None:
+    """Notify the sender once per request, linking the first record without exposing the rest of the selection."""
+    if not request.sender_id:
+        return
+    sender = db.get(User, request.sender_id)
+    if not sender or (actor and sender.company_id != actor.company_id):
+        return
+    item = db.query(ServiceRequestItem).filter_by(request_id=request.id).order_by(ServiceRequestItem.id).first()
+    where = records.kind_of(item)
+    if where:
+        notifications.emit(db, [sender.id], "service_desk", event, (where[0].key, where[1]),
+                           actor=actor, request_id=request.id, now=now, queue_emails=True)
 
 
 @dataclass(frozen=True)
@@ -434,9 +451,13 @@ def set_reference(db: Session, user: User, request_id: int, reference: str) -> S
 
 def close(db: Session, user: User, request_id: int, now: datetime | None = None) -> ServiceRequest:
     request = _request_for(db, user, request_id)
+    db.refresh(request, with_for_update=True)
+    if request.closed_at is not None:
+        return request
     request.closed_at, request.closed_by = now or utcnow(), user.email[:254]
     db.flush()
     _audit_items(db, user, request, f"Closed service desk request {request.id}")
+    _receipt(db, request, "request_closed", request.closed_at, user)
     return request
 
 

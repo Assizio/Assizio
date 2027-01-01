@@ -135,6 +135,18 @@ def test_incomplete_relationship_pages_keep_only_positive_evidence(httpx_mock, l
     assert connector.inventory_additive and connector.inventory_omissions
 
 
+@pytest.mark.parametrize("last", [None, {"id": "md-2", "isPartial": True}, "short listing"])
+def test_short_relationship_listing_never_discards_a_verified_link(httpx_mock, last):
+    connector = devices(httpx_mock, ONE, TWO)
+    page(httpx_mock, APPS, [dict(APP, deviceCount=2)])
+    rows = [{"id": "md-1"}]
+    if last != "short listing":
+        rows.append(last)
+    httpx_mock.add_response(method="GET", url=LINKS, json={"value": rows, "@odata.count": 2})
+    assert [item.device_external_id for item in connector.fetch_software()] == ["md-1"]
+    assert connector.inventory_scope == {"md-1"} and connector.inventory_additive and connector.inventory_omissions
+
+
 @pytest.mark.parametrize("rows", [[], [None], [{}], [{"id": "other"}], [{"id": ONE["azureADDeviceId"]}]])
 def test_aggregate_or_unverified_relationship_does_not_prove_installation(httpx_mock, rows):
     connector = devices(httpx_mock, ONE)

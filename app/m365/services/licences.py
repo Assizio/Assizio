@@ -31,6 +31,7 @@ from typing import Any
 from sqlalchemy import and_, func, or_, text
 from sqlalchemy.orm import Session, joinedload
 
+from app.connectors.completeness import incomplete
 from app.connectors import entra
 from app.connectors.base import ConnectorError, HttpClient
 from app.ids import parse_id
@@ -129,13 +130,14 @@ def _parse_accounts(items: list[dict]) -> tuple[list[_Account], int]:
             continue
         # Only an explicit, complete list can confirm that an assignment has gone.
         assigned = item.get("assignedLicenses")
-        if (not isinstance(assigned, list) or item.get("assignedLicenses@odata.nextLink")
+        if (not isinstance(assigned, list) or "assignedLicenses@odata.nextLink" in item
+                or type(item.get("assignedLicenses@odata.count", 0)) is not int
                 or item.get("assignedLicenses@odata.count", len(assigned)) != len(assigned)):
             raise _IncompleteAssignments
         held: dict[str, bool] = {}
         for lic in assigned:
             sku = entra.guid(lic.get("skuId")) if isinstance(lic, dict) else None
-            if not sku:
+            if not sku or incomplete(lic):
                 raise _IncompleteAssignments
             held[sku] = False
         if held:
@@ -166,10 +168,12 @@ def _scrub(message: str, secret: str) -> str:
     return message.replace(secret, "[secret]") if secret else message
 
 
-def _finish(db: Session, result: ImportResult, actor: str) -> ImportResult:
+def _finish(db: Session, result: ImportResult, actor: str,
+            owners: dict[str, int] | None = None) -> ImportResult:
     row = db.get(AppSetting, LAST_IMPORT_KEY) or AppSetting(key=LAST_IMPORT_KEY)
     now = utcnow()
-    row.value = {"at": now.isoformat(timespec="seconds"), "ok": result.ok, "message": result.message[:1000]}
+    row.value = {"at": now.isoformat(timespec="seconds"), "ok": result.ok, "message": result.message[:1000],
+                 "tenant_companies": owners or {}}
     row.updated_at, row.updated_by = now, actor[:254]
     db.add(row)
     db.flush()
@@ -223,8 +227,10 @@ def import_licences(db: Session, encryption_key: str, actor: str,
         return _finish(db, ImportResult(False, "Set up the People import's Entra connection first (tenant ID, client "
                                                "ID and client secret)."), actor)
     total, messages, outcomes = ImportResult(False, ""), [], []
-    for tenant_id in teams.import_tenants(db):
-        one = _import_tenant(db, encryption_key, actor, client_factory, config, tenant_id, now)
+    tenants = teams.import_tenants(db)
+    owners = teams.import_tenant_companies(db, tenants)
+    for tenant_id in tenants:
+        one = _import_tenant(db, encryption_key, actor, client_factory, config, tenant_id, now, owners.get(tenant_id))
         messages.append(teams.tenant_message(tenant_id, config.tenant_id, one.message))
         outcomes.append(one.ok)
         if one.ok:
@@ -233,27 +239,21 @@ def import_licences(db: Session, encryption_key: str, actor: str,
     _auto_links(db)  # 3.11.0 (#521 Slice 2B): the graph rules this import feeds, never fatal
     total.ok = bool(outcomes) and all(outcomes)
     total.message = " ".join(messages)[:2000]
-    done = _finish(db, total, actor)
-    _offboarding_after(db, done, now or utcnow(), list(teams.import_tenants(db)))
+    done = _finish(db, total, actor, owners)
+    _offboarding_after(db, done, now or utcnow(), owners)
     return done
 
 
-def _offboarding_after(db: Session, result: ImportResult, synced_at: datetime, tenants: list[str]) -> None:
+def _offboarding_after(db: Session, result: ImportResult, synced_at: datetime, owners: dict[str, int]) -> None:
     """Wave 22 (Item 31): notify closed-loop offboarding sync verification after M365 licences import."""
     import logging
     from app.platform import extensions
-    from app.platform.services import companies
 
     after = extensions.load().capability("offboarding.after_sync")
     if not callable(after):
         return
     try:
-        seen_companies: set[int] = set()
-        for tenant_id in tenants:
-            cid = companies.tenant_company(db, tenant_id)
-            if cid in seen_companies:
-                continue
-            seen_companies.add(cid)
+        for cid in sorted(set(owners.values())):
             with db.begin_nested():
                 after(
                     db,
@@ -262,6 +262,7 @@ def _offboarding_after(db: Session, result: ImportResult, synced_at: datetime, t
                     synced_at=synced_at,
                     sync_ok=bool(result.ok),
                     company_id=cid,
+                    imported_tenants=frozenset(t for t, owner in owners.items() if owner == cid),
                     incomplete_reason="" if result.ok else "licence import did not complete cleanly",
                 )
     except Exception as exc:  # noqa: BLE001 - never break licence import
@@ -271,7 +272,7 @@ def _offboarding_after(db: Session, result: ImportResult, synced_at: datetime, t
 
 
 def _import_tenant(db: Session, encryption_key: str, actor: str, client_factory: Callable[[], HttpClient],
-                   config, tenant_id: str, now: datetime | None) -> ImportResult:
+                   config, tenant_id: str, now: datetime | None, owner: int | None) -> ImportResult:
     """One tenant's licences, read in full and then applied; nothing changes for it on any failure."""
     secret = ""
     try:
@@ -282,6 +283,8 @@ def _import_tenant(db: Session, encryption_key: str, actor: str, client_factory:
         return ImportResult(False, _scrub(str(exc), secret)[:500] + " Nothing was changed.")
     except Exception as exc:  # noqa: BLE001 - never let a vendor failure leak details
         return ImportResult(False, f"The licence listing failed ({type(exc).__name__}). Nothing was changed.")
+    if owner is None or teams.directory_company(db, tenant_id) != owner:
+        return ImportResult(False, "The tenant's company changed during the read. Run the import again.")
     empty = [name for name, rows in (("products", raw_skus), ("accounts", raw_users)) if not rows]
     if empty:
         return ImportResult(False, f"Microsoft 365 listed no {' or '.join(empty)}, so nothing was changed.")
@@ -293,6 +296,8 @@ def _import_tenant(db: Session, encryption_key: str, actor: str, client_factory:
     if not skus or not accounts:
         return ImportResult(False, "Microsoft 365's answer held no usable products or accounts, so nothing was "
                                    "changed.")
+    if len({a.oid for a in accounts}) != len(accounts) or len(skus) + bad_skus != len(raw_skus):
+        return ImportResult(False, "Microsoft 365 repeated a product or account. Nothing was changed.")
     if bad_accounts or bad_skus:
         # Unidentified rows can still be skipped when no existing holding would disappear.
         confirmed = {(a.oid, sku) for a in accounts for sku in a.licences if sku in skus}
@@ -306,6 +311,10 @@ def _import_tenant(db: Session, encryption_key: str, actor: str, client_factory:
 
     # Products: kept and updated; those no longer listed are marked gone.
     existing = {p.sku_id: p for p in db.query(LicenceProduct).filter(LicenceProduct.tenant_id == tenant_id).all()}
+    # The two listings can disagree during a change. A repeated import can confirm the removal.
+    missing = existing.keys() - skus.keys()
+    if any(missing.intersection(a.licences) for a in accounts):
+        return ImportResult(False, "An assigned licence was missing from the product list. Nothing was changed.")
     for sku in skus.values():
         product = existing.get(sku.sku_id)
         if product is None:

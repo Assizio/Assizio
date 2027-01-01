@@ -1,55 +1,62 @@
 {% extends "base.html" %}
 {% from "_macros.html" import page_head, move_buttons, delete_button, form_errors, field_error, invalid with context %}
+{% from "_page_intro.html" import page_intro %}
 {% block title %}Custom fields &middot; {{ branding.product_name }}{% endblock %}
 {% block content %}
 {{ page_head("Custom fields", purpose="Questions of your own on the asset form.") }}
 
-<p class="help">Custom fields add questions of your own to the asset form. Each one has a type, and it can apply to every category or to the ones you tick here. Values appear on the asset page, in the CSV export and import (the column <code>custom.&lt;key&gt;</code>) and in the API. A field can be deleted only while no asset holds a value for it; otherwise deactivate it, and its values stay where they are.</p>
+{% call page_intro("How custom fields work", "Shown on asset forms, CSV exports (custom.<key>) and the API") %}
+<p>Custom fields add questions of your own to the asset form. Each one has a type, and it can apply to every category or to the ones you tick here. Values appear on the asset page, in the CSV export and import (the column <code>custom.&lt;key&gt;</code>) and in the API. A field can be deleted only while no asset holds a value for it; otherwise deactivate it, and its values stay where they are.</p>
+{% endcall %}
 
 {{ form_errors(errors, lead=False) }}
 
 <div class="card">
   <div class="table-wrap">
-    <table>
+    <table class="settings-table--compact">
       <thead>
         <tr>
-          <th scope="col">Order</th>
+          <th scope="col" class="col-order">Order</th>
           <th scope="col">Field</th>
           <th scope="col">Type</th>
           <th scope="col">Applies to</th>
           <th scope="col">Required</th>
           <th scope="col">Status</th>
-          <th scope="col">Assets</th>
-          <th scope="col">Actions</th>
+          <th scope="col" class="num">Assets</th>
+          <th scope="col" class="col-actions">Actions</th>
         </tr>
       </thead>
       <tbody>
         {% for field in fields %}
         {% set used = counts.get(field.key, 0) %}
-        <tr>
-          <td>
+        <tr{% if not field.is_active %} class="is-muted-row"{% endif %}>
+          <td class="col-order">
             {{ move_buttons('/admin/fields/' ~ field.key ~ '/move', loop.first, loop.last, field.label) }}
           </td>
           <td>
-            <a href="/admin/fields/{{ field.key }}/edit">{{ field.label }}</a>
+            <a class="cat-cell__name" href="/admin/fields/{{ field.key }}/edit">{{ field.label }}</a>
             <div><code>{{ field.key }}</code></div>
           </td>
           <td>{{ field.type_label }}</td>
           <td>
-            {% if not field.categories %}All categories
+            {% if not field.categories %}<span class="type-plain">All categories</span>
             {%- else %}{% for key in field.categories %}{{ category_labels.get(key, key) }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}
           </td>
-          <td>{% if field.required %}<span class="badge ok">Required</span>{% endif %}</td>
+          <td>{% if field.required %}<span class="badge ok">Required</span>{% else %}<span class="type-plain">Optional</span>{% endif %}</td>
           <td>
-            <span class="badge {{ 'quiet' if field.is_active else 'muted' }}">{{ 'Active' if field.is_active else 'Inactive' }}</span>
+            {% if field.is_active %}
+            <span class="type-plain">Active</span>
+            {% else %}
+            <span class="badge muted">Inactive</span>
+            {% endif %}
           </td>
-          <td>{{ used }}</td>
-          <td>
+          <td class="num">{{ used }}</td>
+          <td class="col-actions">
             <div class="row-actions">
               <form method="post" action="/admin/fields/{{ field.key }}/active">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <input type="hidden" name="active" value="{{ '0' if field.is_active else '1' }}">
-                <button type="submit" class="btn secondary small" aria-label="{{ 'Deactivate' if field.is_active else 'Activate' }} {{ field.label }}">{{ 'Deactivate' if field.is_active else 'Activate' }}</button>
+                <button type="submit" class="btn secondary small btn--fixed-act" aria-label="{{ 'Deactivate' if field.is_active else 'Activate' }} {{ field.label }}">{{ 'Deactivate' if field.is_active else 'Activate' }}</button>
               </form>
               {% if used == 0 %}
               {{ delete_button('/admin/fields/' ~ field.key ~ '/delete', 'Delete the custom field ' ~ field.label ~ '?', field.label) }}

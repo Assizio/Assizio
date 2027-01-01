@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import importlib
 
-from app.constants import CONNECTOR_KINDS, OUTBOUND_KINDS
+from app.constants import SYNC_CONNECTOR_KINDS, OUTBOUND_KINDS
 from app.models import Integration
 from app.security import SecretBox
 from app.connectors.base import Connector, ConnectorCapabilities, HttpClient
@@ -17,7 +17,7 @@ from app.connectors.base import Connector, ConnectorCapabilities, HttpClient
 _CLASSES: dict[str, tuple[str, str]] = {
     "intune": ("app.connectors.intune", "IntuneConnector"),
 }
-assert set(_CLASSES) <= set(CONNECTOR_KINDS), "registry and constants.CONNECTOR_KINDS disagree"
+assert set(_CLASSES) <= set(SYNC_CONNECTOR_KINDS), "registry and constants.SYNC_CONNECTOR_KINDS disagree"
 # 3.10.0 (#520 Slice 1B): connections that are not device syncs but still declare a capability manifest. They are kept
 # out of _CLASSES so the device sync ("sync all", the integrations page) never runs them.
 _OTHER_CLASSES: dict[str, tuple[str, str]] = {}
@@ -44,6 +44,24 @@ def _all_other_classes() -> dict[str, tuple[str, str]]:
             merged[spec.kind] = (spec.module, spec.class_name)
     merged.update(_OTHER_CLASSES)
     return merged
+
+
+# Preserve company visibility rules for retained connections after module removal.
+_COMPANY_SNAPSHOTS = {
+    "aws": "aws_snapshot", "okta": "directory_snapshot", "google_workspace": "directory_snapshot",
+    "jamf": "endpoint_snapshot", "fleetdm": "endpoint_snapshot",
+    "crowdstrike": "falcon_snapshot",
+}
+
+
+def snapshot_attr(kind: str) -> str:
+    """Optional materialised snapshot for a device connector, declared by its extension."""
+    from app.platform import extensions
+
+    if kind in _COMPANY_SNAPSHOTS:
+        return _COMPANY_SNAPSHOTS[kind]
+    return next((spec.snapshot_attr for spec in extensions.load().connectors()
+                 if not spec.outbound and spec.kind == kind), "")
 
 
 def get_connector_class(kind: str) -> type[Connector]:
@@ -126,7 +144,7 @@ def available_kinds(entitled_state=None) -> dict[str, bool]:
     from app.platform.services import entitlements
 
     result = {}
-    for kind in CONNECTOR_KINDS:
+    for kind in SYNC_CONNECTOR_KINDS:
         if entitled_state is not None and not entitlements.connector_allowed(entitled_state, kind):
             result[kind] = False
             continue

@@ -109,8 +109,8 @@ def _decision(service, purpose, decisions):
     return "review"
 
 
-def _directory(db, scope, links):
-    for config in configurations(db, scope, links):
+def _directory(db, scope, links, *, include_agents=False):
+    for config in configurations(db, scope, links, include_agents=include_agents):
         service = config.link.service if config.link else None
         fields = dict(company_id=scope.company, supplier_id=service.operator_id if service else None,
                       product=service.product if service else None, title=service.title if service else config.name,
@@ -151,28 +151,19 @@ class EvidenceSet:
                 pages.append(Page(page.company_id, page.integration_id, tuple(records)))
         object.__setattr__(self, "pages", tuple(pages))
 
-    def evidence(self, db, scope, *, delivery="saas"):
+    def evidence(self, db, scope, *, delivery="saas", include_agents=False):
         if delivery not in ("installed", "saas"):
             raise ValueError("Choose installed software or SaaS.")
         if not readable(scope):
             return
         if delivery == "saas":
-            yield from _directory(db, scope, self.directory_links)
+            yield from _directory(db, scope, self.directory_links, include_agents=include_agents)
         if not self.pages:
             return
         review = reconciliation(db, scope)
-        links, decisions = defaultdict(set), defaultdict(set)
-        for link in self.source_links:
-            service = link.service
-            if service.company_id == scope.company:
-                links[link.integration_id, link.product_ref, service.tenant_id, service.workspace_id].add(service)
-        installed = defaultdict(set)
-        for link in self.installed_links:
-            if link.company_id == scope.company:
-                installed[link.integration_id, link.product_ref].add(link)
-        for policy in self.decisions:
-            if policy.company_id == scope.company:
-                decisions[policy.product, policy.purpose].add(policy.outcome)
+        yield from self._project(scope, delivery, review, self._page_records(db, scope, review))
+
+    def _page_records(self, db, scope, review):
         connections = {page.integration_id for page in self.pages if page.company_id == scope.company}
         sources = dict(db.execute(select(Integration.id, Integration.name).where(
             Integration.company_id == scope.company, Integration.id.in_(connections))).all())
@@ -189,26 +180,43 @@ class EvidenceSet:
                     select(record.external_id, record.asset_id, record.asset_id.in_(visible_assets(db, scope)))
                     .where(record.integration_id == connection_id, record.external_id.in_(devices)))}
             for row in rows:
-                if row.delivery != delivery:
-                    continue
                 asset, allowed = assets.get(row.device_ref, (None, False))
                 if not allowed and (asset is not None or not review):
                     continue
-                if delivery == "saas":
-                    candidates = links.get((connection_id, row.product_ref, row.tenant_id, row.workspace_id), set())
-                else:
-                    candidates = installed.get((connection_id, row.product_ref), set())
-                target = next(iter(candidates)) if len(candidates) == 1 else None
-                if not target and not review:
-                    continue
-                service = target if isinstance(target, Service) else None
-                yield OperatorEvidence(
-                    company_id=scope.company, supplier_id=service.operator_id if service else None,
-                    product=target.product if target else None, title=target.title if target else row.product_ref,
-                    asset_id=asset, source=sources[connection_id], integration_id=connection_id,
-                    decision=_decision(service, row.purpose, decisions),
-                    imported_at=self.imported.get((connection_id, row.record_id)),
-                    **row.model_dump(exclude={"product_ref", "device_ref", "account_ref"}))
+                yield connection_id, sources[connection_id], asset, row, self.imported.get((connection_id, row.record_id))
+
+    def _project(self, scope, delivery, review, records):
+        """Resolve authorised pages and streamed database rows against the same exact reviewed links."""
+        links, decisions = defaultdict(set), defaultdict(set)
+        for link in self.source_links:
+            service = link.service
+            if service.company_id == scope.company:
+                links[link.integration_id, link.product_ref, service.tenant_id, service.workspace_id].add(service)
+        installed = defaultdict(set)
+        for link in self.installed_links:
+            if link.company_id == scope.company:
+                installed[link.integration_id, link.product_ref].add(link)
+        for policy in self.decisions:
+            if policy.company_id == scope.company:
+                decisions[policy.product, policy.purpose].add(policy.outcome)
+        for connection_id, source, asset, row, imported_at in records:
+            if row.delivery != delivery:
+                continue
+            if delivery == "saas":
+                candidates = links.get((connection_id, row.product_ref, row.tenant_id, row.workspace_id), set())
+            else:
+                candidates = installed.get((connection_id, row.product_ref), set())
+            target = next(iter(candidates)) if len(candidates) == 1 else None
+            if not target and not review:
+                continue
+            service = target if isinstance(target, Service) else None
+            yield OperatorEvidence(
+                company_id=scope.company, supplier_id=service.operator_id if service else None,
+                product=target.product if target else None, title=target.title if target else row.product_ref,
+                asset_id=asset, source=source, integration_id=connection_id,
+                decision=_decision(service, row.purpose, decisions),
+                imported_at=imported_at,
+                **row.model_dump(exclude={"product_ref", "device_ref", "account_ref"}))
 
     def operator_evidence(self, db, scope, *, supplier_id, product=None, tenant_id=None, workspace_id=None):
         if type(supplier_id) is not int or supplier_id <= 0:

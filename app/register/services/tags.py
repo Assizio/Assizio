@@ -22,9 +22,10 @@ would break a rule.
 from __future__ import annotations
 
 from collections import defaultdict
+from itertools import batched
 from typing import Any, cast
 
-from sqlalchemy import Table, delete, event, insert, select, text, update
+from sqlalchemy import Table, bindparam, delete, event, insert, select, text, update
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 from starlette.datastructures import QueryParams
@@ -32,7 +33,7 @@ from starlette.datastructures import QueryParams
 from app import __version__
 from app.models import AccessLimit, Asset, AssetTag, AuditEvent, SignInAccount, Tag, TagRule, Team, User, utcnow
 from app.platform import extensions
-from app.platform.services import access, app_settings, audit, companies
+from app.platform.services import access, app_settings, audit, companies, webhook_events
 from app.platform.services.lock_ids import TAG_RULES_START_LOCK_ID
 from app.register.services import asset_filters, categories, custom_fields, filter_ops
 
@@ -219,18 +220,27 @@ def _write_hand(db: Session, asset_id: int, wanted: list[int]) -> None:
 def refresh_copies(db: Session, asset_ids) -> None:
     """Rewrite assets.tags for these assets from their tag rows (sorted names, None when there are none)."""
     ids = sorted(set(asset_ids))
-    if not ids:
-        return
-    names: dict[int, set[str]] = defaultdict(set)
-    for asset_id, name in db.execute(select(_TAGS.c.asset_id, Tag.name).join(Tag, Tag.id == _TAGS.c.tag_id)
-                                     .where(_TAGS.c.asset_id.in_(ids))):
-        names[asset_id].add(name)
-    loaded = {obj.id: obj for obj in db.identity_map.values() if isinstance(obj, Asset)}
-    for asset_id in ids:
-        copy = sorted(names.get(asset_id, ()), key=str.lower) or None
-        db.execute(update(cast(Table, Asset.__table__)).where(Asset.__table__.c.id == asset_id).values(tags=copy))
-        if asset_id in loaded:
-            set_committed_value(loaded[asset_id], "tags", copy)
+    assets = cast(Table, Asset.__table__)
+    for batch in batched(ids, 1000):
+        rows = db.execute(select(assets.c.id, assets.c.company_id, assets.c.tags).where(
+            assets.c.id.in_(batch)).order_by(assets.c.id).with_for_update())
+        names: dict[int, set[str]] = defaultdict(set)
+        for asset_id, name in db.execute(select(_TAGS.c.asset_id, Tag.name).join(Tag, Tag.id == _TAGS.c.tag_id)
+                                         .where(_TAGS.c.asset_id.in_(batch))):
+            names[asset_id].add(name)
+        originals, edits = [], []
+        for asset_id, company_id, previous in rows:
+            copy = sorted(names.get(asset_id, ()), key=str.lower) or None
+            if previous != copy:
+                originals.append((company_id, asset_id, previous))
+                edits.append({"asset_key": asset_id, "new_tags": copy})
+            loaded = db.identity_map.get(db.identity_key(Asset, asset_id))
+            if loaded is not None:
+                set_committed_value(loaded, "tags", copy)
+        if edits:
+            db.execute(update(assets).where(assets.c.id == bindparam("asset_key"))
+                       .values(tags=bindparam("new_tags")), edits)
+            webhook_events.asset_edits(db, "tags", originals)
 
 
 # ------------------------------------------------------------------ rules

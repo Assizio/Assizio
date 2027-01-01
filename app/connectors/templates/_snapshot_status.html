@@ -1,0 +1,8 @@
+{% from "_settings_summary.html" import setting_row %}
+{% set state, caption = {
+    "ok": ("ok", "Complete"), "partial": ("warn", "Partial"),
+    "error": ("bad", "Failed"), "running": ("warn", "Running")
+  }.get(latest_run_status, ("", "No runs yet" if not latest_run_status else "Unavailable")) %}
+{% set badge %}<span class="badge {{ state }}">{{ caption }}</span>{% endset %}
+{{ setting_row("Run status", badge) }}
+{% if integration and not integration.enabled %}{{ setting_row("Connection", "Disabled") }}{% endif %}

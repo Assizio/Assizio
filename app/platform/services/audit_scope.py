@@ -79,11 +79,34 @@ def _coverage_policy_exceptions(mine: int) -> Select[int]:
     return fn(mine) if callable(fn) else select(literal(None, Integer)).where(false())
 
 
+def _exposure_ids(mine: int, kind: str):
+    from app.platform import extensions
+
+    provider = extensions.load().capability("exposures.audit_ids")
+    return provider(mine, kind) if callable(provider) else select(literal(None, Integer)).where(false())
+
+
 def _offboarding_cases(mine: int) -> Select[int]:
     """Tracked offboarding cases held by company ``mine``; fail closed when Identity is absent."""
     from app.platform import extensions
 
     fn = extensions.load().capability("identity.offboarding_case_ids_for")
+    return fn(mine) if callable(fn) else select(literal(None, Integer)).where(false())
+
+
+def _identities(mine: int) -> Select[int]:
+    """Directory identities held by company ``mine``; fail closed when Identity is absent."""
+    from app.platform import extensions
+
+    fn = extensions.load().capability("identity.ids_for")
+    return fn(mine) if callable(fn) else select(literal(None, Integer)).where(false())
+
+
+def _certifications(mine: int) -> Select[int]:
+    """Certification campaigns held by company ``mine``; fail closed when Identity is absent."""
+    from app.platform import extensions
+
+    fn = extensions.load().capability("identity.certification_ids_for")
     return fn(mine) if callable(fn) else select(literal(None, Integer)).where(false())
 
 
@@ -120,8 +143,12 @@ def _records(mine: int, first: bool) -> dict[str, Select[int]]:
         "assistant": _assistants(people),
         "saved_query": _saved_queries(mine),
         "coverage_policy": _coverage_policies(mine),
+        "exposure_definition": _exposure_ids(mine, "definition"),
+        "exposure_exception": _exposure_ids(mine, "exception"),
         "coverage_policy_exception": _coverage_policy_exceptions(mine),
         "offboarding_case": _offboarding_cases(mine),
+        "identity": _identities(mine),
+        "certification_campaign": _certifications(mine),
         "webhook_subscription": _webhook_subscriptions(mine),
         "webhook_delivery": _webhook_deliveries(mine),
         "entity_link": select(EntityLink.id).where(EntityLink.company_id == mine),
@@ -158,9 +185,11 @@ def _visible(mine: int, first: bool) -> ColumnElement[bool]:
     # One account under two type names: its deletion is recorded as "person".
     cases.append(and_(kind == "user", tuple_(literal("person"), ident).in_(gone)))
     feeds = select(RelationshipFeed.id).where(RelationshipFeed.company_id == mine)
-    special = ("company", "team", "relationship_feed", *NAMED_IN_CHANGES, *NAMED_IN_SUMMARY)
+    company_events = ("entra_saas_policy", "entra_saas_approval")
+    special = (*company_events, "company", "team", "relationship_feed", *NAMED_IN_CHANGES, *NAMED_IN_SUMMARY)
     cases += [
         kind.not_in([*held, *special]),
+        and_(kind.in_(company_events), ident == mine),
         and_(kind == "company", or_(ident.is_(None), ident == mine)),
         and_(kind == "team", or_(func.lower(AuditEvent.actor).in_(ours),
                                  and_(AuditEvent.actor.not_like("%@%"), AuditEvent.summary.not_like("%@%")))),

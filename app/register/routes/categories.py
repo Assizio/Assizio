@@ -113,9 +113,11 @@ def _list_page(request: Request, db: Session, errors: list[str] | None = None,
         values = {"label": submitted.get("label", ""), "tag_prefix": submitted.get("tag_prefix", ""),
                   "key": submitted.get("key", ""), "subtypes": submitted.get("subtypes", ""),
                   "hidden_fields": hidden or [], "icon": category_icons.stored(submitted.get("icon"))}
+    reg = categories.registry(db)
     return render(
         request, "admin_categories.html", nav="categories",
-        entries=categories.registry(db).entries,
+        entries=reg.entries,
+        category_symbols={key: category_icons.symbol(entry.icon) for key, entry in reg.entries.items()},
         counts=categories.usage_counts(db),
         field_choices=_field_choices(),
         icon_choices=category_icons.choices(),

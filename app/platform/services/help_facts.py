@@ -153,6 +153,13 @@ GROUP_SOURCES = "sources"
 GROUP_FEATURES = "features"
 SCHEDULE_TEXT: dict[str, tuple[str, str]] = {
     # Checks and reminders: they work on what the register already holds.
+    "exposure-checks": (GROUP_OWN, "Exposure checks assess the latest available evidence and shared asset queries "
+                                   "selected in Findings."),
+    "identity-risk-evaluate": (GROUP_OWN, "Identity risk scores refresh and the register checks for credentials "
+                                          "expiring within 30, 60 or 90 days."),
+    "certifications-due": (GROUP_OWN, "Quarterly and annual certification campaigns launch when due."),
+    "webhooks-deliver": (GROUP_FEATURES, "The register sends any webhook events and retries that are due."),
+    "webhooks-housekeeping": (GROUP_OWN, "Webhook delivery logs older than 30 days are removed."),
     "coverage-alerts": (GROUP_OWN, "Coverage policy notifications go to the people, teams, and addresses each policy names."),
     "owner-confirmations": (GROUP_OWN, "Recent connector sightings count as owner confirmations, for the organisations "
                                        "that chose that."),

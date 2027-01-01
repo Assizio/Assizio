@@ -2,7 +2,10 @@
 app/platform/services/pseudonymise.py)."""
 from __future__ import annotations
 
-from sqlalchemy import and_, false, func, or_, select, update
+import re
+
+from sqlalchemy import and_, case, cast, false, func, or_, select, update
+from sqlalchemy.dialects.postgresql import JSONPATH
 
 from app.models import (
     AssetCheckout, AssetConfirmation, CheckoutTerms, Comment, CommentMention, Notification, NotificationPreference,
@@ -89,12 +92,80 @@ def _link_where(i: Ident):
                i.json_contains_email(EntityLink.metadata_json))
 
 
-def _freshservice_where(i: Ident):
-    reviews = func.jsonb_array_elements(FreshserviceReference.detail["reviews"]).table_valued("value")
+_REQUEST_KINDS = ("request", "software_decision")
+
+
+def _freshservice_addresses(i: Ident):
+    # Use the same whole-address boundaries in PostgreSQL and Python, including tagged local parts.
+    atom = r"[\w!#$%&*+/=?^`{|}~@-]"
+    prefix = rf"(?<!{atom})(?<!{atom}[.'])"
+    return [rf"{prefix}{re.escape(e)}(?![\w@-]|\.\w)" for e in i.emails]
+
+
+def _freshservice_roles(i: Ident):
+    # Legacy references may hold one review object, a list or no reviews. PostgreSQL rejects
+    # scalars and JSON null in jsonb_array_elements, which would block the whole privacy request.
+    raw = FreshserviceReference.detail["reviews"]
+    normalised = case((func.jsonb_typeof(raw) == "array", raw),
+                      (func.jsonb_typeof(raw) == "object", func.jsonb_build_array(raw)),
+                      else_=func.jsonb_build_array())
+    reviews = func.jsonb_array_elements(normalised).table_valued("value")
     reviewer = func.jsonb_extract_path_text(reviews.c.value, "reviewer")
-    named = select(1).select_from(reviews).where(i.name_match(reviewer)).exists()
-    return or_(and_(FreshserviceReference.kind.in_(("request", "software_decision")), named),
-               i.json_contains_email(FreshserviceReference.detail))
+    mine = or_(i.name_match(reviewer), func.lower(func.btrim(reviewer)).in_(i.emails + i.object_ids))
+    reviewed = select(1).select_from(reviews).where(mine).exists()
+
+    # Match the decoded values, never keys, JSON punctuation or another person's longer address.
+    strings = func.jsonb_path_query_array(FreshserviceReference.detail,
+                                          cast('strict $.** ? (@.type() == "string")', JSONPATH))
+    values = func.jsonb_array_elements_text(strings).table_valued("value")
+    mentions = or_(func.lower(func.btrim(values.c.value)).in_(i.object_ids),
+                   *(values.c.value.regexp_match(p, flags="i") for p in _freshservice_addresses(i)))
+    return {
+        "reviewer": and_(FreshserviceReference.kind.in_(_REQUEST_KINDS), reviewed),
+        "mentioned": select(1).select_from(values).where(mentions).exists(),
+    }
+
+
+def _freshservice_where(i: Ident):
+    return or_(*_freshservice_roles(i).values())
+
+
+def _freshservice_scrub(db, i: Ident) -> int:
+    patterns = [re.compile(p, re.I) for p in _freshservice_addresses(i)]
+    names = {n.lower() for n in i.names} if i.name_safe else set()
+
+    def scrub(value):
+        if isinstance(value, str):
+            if value.strip().lower() in i.object_ids:
+                return i.ref
+            for pattern in patterns:
+                value = pattern.sub(i.token_email, value)
+        elif isinstance(value, list):
+            return [scrub(v) for v in value]
+        elif isinstance(value, dict):
+            return {k: scrub(v) for k, v in value.items()}
+        return value
+
+    model = FreshserviceReference
+    rows = db.execute(select(model.id, model.kind, model.detail, model.updated_at)
+                      .where(_freshservice_where(i)).order_by(model.id).with_for_update())
+    changes = []
+    for key, kind, detail, at in rows:
+        new = scrub(detail)
+        # A reviewer named "Approved" must never rewrite the decision or another reviewer's name.
+        if kind in _REQUEST_KINDS and isinstance(new, dict):
+            reviews = new.get("reviews")
+            for review in reviews if isinstance(reviews, list) else [reviews]:
+                if not isinstance(review, dict):
+                    continue
+                reviewer = review.get("reviewer")
+                if isinstance(reviewer, str) and reviewer.strip().lower() in names:
+                    review["reviewer"] = i.token_name
+        if new != detail:
+            changes.append({"id": key, "detail": new, "updated_at": at})
+    if changes:
+        db.execute(update(model), changes)
+    return len(changes)
 
 
 KINDS: tuple[Kind, ...] = (
@@ -150,9 +221,10 @@ KINDS: tuple[Kind, ...] = (
          "Acceptance addresses and manual verification reasons on links",
          "Identifying text replaced with tokens. Links and their status retained"),
     Kind("freshservice_references", "Freshservice reviews", FreshserviceReference, _freshservice_where,
-         replace(FreshserviceReference, _freshservice_where, tied_json=["detail"]),
+         _freshservice_scrub,
          "Reviewers and addresses in software request details",
-         "Identifying text replaced with tokens. Request links and decisions retained"),
+         "Identifying text replaced with tokens. Request links and decisions retained",
+         ("id", "kind", "external_id", "local_id", "updated_at"), derived_columns=_freshservice_roles),
     Kind("checkout_terms", "Check-out terms authorship", CheckoutTerms, lambda i: i.email_match(CheckoutTerms.created_by),
          replace(CheckoutTerms, emails=["created_by"]), "Their address as who saved a version of the terms",
          "Replaced by their token address; the terms text is never touched", ("id", "created_at", "created_by")),

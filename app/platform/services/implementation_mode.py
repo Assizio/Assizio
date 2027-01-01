@@ -24,6 +24,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app import constants
+from app.collaboration.services import suggestion_actions
 from app.connectors.services import sightings
 from app.models import (
     Asset,
@@ -310,10 +311,24 @@ def exit_mode(db: Session, company_id: int, actor: str, now: datetime | None = N
     )
 
 
+def _visible_setup_rows(db: Session, user: User | None, rows: list[Suggestion]) -> list[Suggestion]:
+    """A stored exposure can be out of scope even while its case is still pending."""
+    from app.collaboration.services import inbox_view, suggestion_rules
+
+    scoped = [row for row in rows if row.rule_key == suggestion_actions.EXPOSURE_RULE
+              or (row.rule_key in suggestion_rules.DIRECTORY_PERSON_RULES and (row.subject_key or "").startswith("person:"))
+              or (row.subject_key or "").startswith(("account:", "app:"))]
+    if not scoped:
+        return rows
+    allowed = set(inbox_view._visible(db, user, scoped)) if user is not None else set()
+    withheld = set(scoped) - allowed
+    return [row for row in rows if row not in withheld]
+
+
 def baseline_findings(
     db: Session,
     company_id: int,
-    actor: str,
+    actor: User | str,
     *,
     today: date | None = None,
     now: datetime | None = None,
@@ -347,8 +362,18 @@ def baseline_findings(
         )
         .all()
     )
+    user = actor if isinstance(actor, User) else None
+    if isinstance(actor, User):
+        actor = actor.email
     inbox_baselined = 0
-    for row in inbox_rows:
+    for row in _visible_setup_rows(db, user, inbox_rows):
+        if row.rule_key == suggestion_actions.EXPOSURE_RULE:
+            if user is None:
+                continue
+            try:
+                suggestion_actions._may_change(db, user, row)
+            except suggestion_actions.SuggestionActionError:
+                continue
         row.status = "dismissed"
         row.snoozed_until = None
         row.dismiss_reason = BASELINE_REASON
@@ -394,7 +419,8 @@ def baseline_findings(
     }
 
 
-def readiness(db: Session, company_id: int, *, today: date | None = None, now: datetime | None = None) -> Readiness:
+def readiness(db: Session, company_id: int, *, today: date | None = None, now: datetime | None = None,
+              user: User | None = None, _open_count: int | None = None) -> Readiness:
     """Compute the 4-step Go-Live Readiness Checklist for ``company_id``."""
     from app.collaboration.services import confirmations
 
@@ -508,16 +534,7 @@ def readiness(db: Session, company_id: int, *, today: date | None = None, now: d
         mail_detail = "Live operations active. Scheduled digests and weekly suggestion pings run on their configured schedules."
 
     # Step 4: Historical Day-1 findings (unified stored deterministic Suggestion rows)
-    open_inbox = (
-        db.scalar(
-            select(func.count(Suggestion.id)).where(
-                Suggestion.company_id == company_id,
-                Suggestion.tier == "deterministic",
-                _open_finding_clause(today),
-            )
-        )
-        or 0
-    )
+    open_inbox = _open_count if _open_count is not None else len(_open_setup_findings(db, company_id, user, today))
     open_legacy = 0
     total_open = open_inbox
     if total_open == 0:
@@ -696,17 +713,7 @@ def rule_label(rule_key: str) -> str:
     return _RULE_LABELS.get(rule_key, rule_key.replace("_", " ").capitalize())
 
 
-def finding_groups(
-    db: Session,
-    company_id: int,
-    *,
-    today: date | None = None,
-    now: datetime | None = None,
-) -> list[FindingGroup]:
-    """Group open deterministic Governance Inbox findings by ``rule_key``, prioritising critical/high."""
-    from app.collaboration.services import suggestion_rules
-
-    today = today or today_utc()
+def _open_setup_findings(db: Session, company_id: int, user: User | None, today: date) -> list[Suggestion]:
     rows = list(
         db.scalars(
             select(Suggestion)
@@ -718,6 +725,24 @@ def finding_groups(
             .order_by(Suggestion.id.asc())
         ).all()
     )
+    return _visible_setup_rows(db, user, rows)
+
+
+def finding_groups(
+    db: Session,
+    company_id: int,
+    *,
+    today: date | None = None,
+    now: datetime | None = None,
+    user: User | None = None,
+) -> list[FindingGroup]:
+    """Group open deterministic Governance Inbox findings by ``rule_key``, prioritising critical/high."""
+    return _group_findings(db, company_id, _open_setup_findings(db, company_id, user, today or today_utc()))
+
+
+def _group_findings(db: Session, company_id: int, rows: list[Suggestion]) -> list[FindingGroup]:
+    from app.collaboration.services import suggestion_rules
+
     rows = [
         r
         for r in rows
@@ -796,7 +821,7 @@ def apply_group_disposition(
     Writes directly into Wave 17's stored Governance Inbox cases (``Suggestion`` + ``CaseEvent``)
     so no finding disappears silently without a recorded owner, deferral date, or risk justification.
     """
-    from app.collaboration.services import operational_cases, records, suggestion_actions
+    from app.collaboration.services import operational_cases, records
 
     today = today or today_utc()
     now = now or utcnow()
@@ -879,11 +904,23 @@ def apply_group_disposition(
     )
     if clean_sev != "all":
         stmt = stmt.where(Suggestion.severity == clean_sev)
-    rows = list(db.scalars(stmt).all())
+    rows = _visible_setup_rows(db, actor, list(db.scalars(stmt).all()))
     if not rows:
         raise SetupModeError("No open findings match that group anymore.")
 
     # Pre-validate permissions, operational case support, and authorised owners for EVERY row before mutating any row.
+    exposure_owners = None
+    if clean_rule == suggestion_actions.EXPOSURE_RULE and disposition in ("investigate_now", "assign_team"):
+        candidates = [actor] if disposition == "investigate_now" else (
+            [explicit_assignee] if explicit_assignee is not None else team_members
+        )
+        exposure_owners = operational_cases.exposure_owner_cases(db, company_id, candidates, rows)
+
+    def can_own(candidate: User, case: Suggestion) -> bool:
+        if exposure_owners is not None:
+            return case.id in exposure_owners.get(candidate.id, set())
+        return operational_cases.is_authorised_owner(db, candidate, case)
+
     planned_owners: dict[int, User] = {}
     for row in rows:
         is_op = operational_cases.operational(row)
@@ -896,17 +933,17 @@ def apply_group_disposition(
         except suggestion_actions.SuggestionActionError as exc:
             raise SetupModeError(str(exc)) from None
         if disposition == "investigate_now" and row.case_owner_id is None:
-            if not operational_cases.is_authorised_owner(db, actor, row):
+            if not can_own(actor, row):
                 raise SetupModeError("You do not have permission to take ownership of all findings in this group.")
             planned_owners[row.id] = actor
         elif disposition == "assign_team":
             chosen: User | None = None
             if explicit_assignee is not None:
-                if operational_cases.is_authorised_owner(db, explicit_assignee, row):
+                if can_own(explicit_assignee, row):
                     chosen = explicit_assignee
             else:
                 for cand in team_members:
-                    if operational_cases.is_authorised_owner(db, cand, row):
+                    if can_own(cand, row):
                         chosen = cand
                         break
             if chosen is None:
@@ -1015,6 +1052,8 @@ def go_live_preview(
     *,
     today: date | None = None,
     now: datetime | None = None,
+    user: User | None = None,
+    _open_count: int | None = None,
 ) -> GoLivePreview:
     """Dry-run summary of exact operational notifications and recipients that will activate on Go Live."""
     today = today or today_utc()
@@ -1067,16 +1106,7 @@ def go_live_preview(
     )
 
     # 2. Weekly governance inbox pings (matches suggestions.weekly: all active non-staff users)
-    open_findings = (
-        db.scalar(
-            select(func.count(Suggestion.id)).where(
-                Suggestion.company_id == company_id,
-                Suggestion.tier == "deterministic",
-                _open_finding_clause(today),
-            )
-        )
-        or 0
-    )
+    open_findings = _open_count if _open_count is not None else len(_open_setup_findings(db, company_id, user, today))
     ping_users = list(
         db.scalars(
             select(User)
@@ -1224,11 +1254,13 @@ def guided_setup(
     *,
     today: date | None = None,
     now: datetime | None = None,
+    user: User | None = None,
 ) -> GuidedSetup:
     """Compute the 7-stage Guided Setup Mode view, per-group finding matrix, and Go-Live Preview."""
     today = today or today_utc()
     now = now or utcnow()
-    base = readiness(db, company_id, today=today, now=now)
+    rows = _open_setup_findings(db, company_id, user, today)
+    base = readiness(db, company_id, today=today, now=now, user=user, _open_count=len(rows))
 
     saved_rows = {
         row.stage_key: row
@@ -1254,7 +1286,7 @@ def guided_setup(
         )
         is not None
     )
-    groups = tuple(finding_groups(db, company_id, today=today, now=now))
+    groups = tuple(_group_findings(db, company_id, rows))
     high_priority = sum(g.critical_count + g.high_count for g in groups)
     recent_decisions = tuple(
         db.scalars(
@@ -1264,7 +1296,7 @@ def guided_setup(
             .limit(12)
         ).all()
     )
-    preview = go_live_preview(db, company_id, today=today, now=now)
+    preview = go_live_preview(db, company_id, today=today, now=now, user=user, _open_count=len(rows))
     has_intel = entitlements.active_can_read(entitlements.INTELLIGENCE)
 
     owner_pct = round((base.owned_assets / base.active_assets) * 100) if base.active_assets else 0

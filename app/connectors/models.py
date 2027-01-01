@@ -43,7 +43,7 @@ class Integration(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     # 2.47.0 (migration 0035): more than one connection per kind, each named and in one company.
-    kind: Mapped[str] = mapped_column(String(20), index=True)  # constants.CONNECTOR_KINDS and the outbound kinds
+    kind: Mapped[str] = mapped_column(String(20), index=True)  # constants.SYNC_CONNECTOR_KINDS and the outbound kinds
     name: Mapped[str] = mapped_column(String(100))
     name_key: Mapped[str] = mapped_column(String(100), unique=True)  # lower(trim(name))
     company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="RESTRICT"), index=True)
@@ -141,6 +141,8 @@ class SourceRecord(Base):
 class DeviceSecurity(Base):
     """The latest vulnerability and end-of-life counts for one device from one tool (2.11.0, migration 0014).
 
+    Sensor integrations record the state and last complete contact only. All their
+    vulnerability and support counts remain NULL. Sensor facts live in the optional extension.
     Written only by app/connectors/services/device_security.py during a successful sync of that tool: Tenable
     fills the severities, Defender the end-of-support and weakness counts. ``synced_at`` is when that
     sync ran, and the device page shows it. Counts only: the detail stays in the tool.
@@ -287,7 +289,9 @@ class DeviceSoftwarePostureHistory(Base):
 # The names a connection takes when nobody named it: the first of each kind keeps the plain name, so an upgraded
 # register reads as before; a second gets "<name> 2" and so on until someone renames it.
 CONNECTION_NAMES = {"defender": "Defender", "intune": "Intune", "tenable": "Tenable", "snow": "Snow",
-                    "vcenter": "vCenter", "configmgr": "Configuration Manager", "azure": "Azure",
+                    "vcenter": "vCenter", "configmgr": "Configuration Manager", "azure": "Azure", "aws": "AWS",
+                    "jamf": "Jamf Pro", "fleetdm": "FleetDM", "crowdstrike": "CrowdStrike Falcon",
+                    "okta": "Okta", "google_workspace": "Google Workspace",
                     "freshservice": "Freshservice"}
 
 

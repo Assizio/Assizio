@@ -116,6 +116,12 @@ canonical_example: {{ protection_body() }}
   {%- endfor %}
 </ul>
 {%- endif %}
+{%- for row in falcon_observations %}
+<details class="cert-wrap">
+  <summary>Falcon sensor{% if not row.current %} · Earlier observation{% endif %}</summary>
+  {% include "_falcon_observation.html" %}
+</details>
+{%- endfor %}
 {%- if vt %}
 <p class="ov-line">Vulnerabilities (Tenable)
   {%- if (vt.counts.critical or 0) > 0 %} <span class="badge bad">Critical {{ vt.counts.critical }}</span>{% endif %}

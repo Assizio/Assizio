@@ -189,7 +189,7 @@ def test_an_area_page_works_with_plain_links_and_no_script_or_inline_style(admin
     html = _page(admin_client, "/assets/area/identities").text
     _back_link(one(document_fromstring(html).find_class("page-head"), "page head"))
     if entitlements.current(admin_client.app).can_read("identity"):
-        _area_link(html, "/directory", "Microsoft 365")
+        _area_link(html, "/directory", "Directory")
     else:  # #1006: the public Core has no such page
         assert not document_fromstring(html).xpath("//a[starts-with(@href, '/directory')]")
     for banned in ('style="', " onclick=", " onchange="):

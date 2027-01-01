@@ -22,7 +22,10 @@ from sqlalchemy.orm import Session
 from app import constants
 from app.collaboration.services import suggestion_actions, suggestions
 from app.collaboration.services.suggestion_inbox import SEVERITY_ORDER, as_dict
-from app.collaboration.services.suggestion_rules import rule_label, source_module
+from app.collaboration.services.suggestion_rules import (
+    directory_people, directory_subject_companies, rule_label, source_module,
+)
+from app.ids import MAX_ID
 from app.models import Asset, BusinessApplication, BusinessApplicationAsset, Suggestion, Team, User
 from app.platform.services import access, entitlements
 
@@ -43,7 +46,7 @@ FIELD_LABEL = {"owner_team": "Owner team", "owner_id": "Owner", "criticality": "
 EVIDENCE_SKIP = {"internal_url", "explorer_url", "explore_page_url", "external_links", "entity_label", "signal_keys",
                  "field_confidence", "current", "accepted", "legacy_dismissal_id", "migrated_from_dismissal_id",
                  "page_url", "model_discarded", "feed_completeness_note", "auto_close_blocked", "step",
-                 "service_desk_template"}
+                 "service_desk_template", "directory_tenants", "directory_assets"}
 
 RECHECK_OUTCOME_LABEL = {
     "still_open": "Still open",
@@ -76,6 +79,20 @@ def observed_target(row):
     return target if type(target) is int and 0 < target <= 2147483647 else None
 
 
+def visible_exposure_cases(db: Session, user: User, links: dict[int, Any]) -> set[int]:
+    """Map stored case IDs to live finding access, for both Inbox rows and assistant results."""
+    from app.platform import extensions
+
+    valid = {case: key for case, key in links.items() if type(key) is int and 0 < key <= MAX_ID}
+    if not valid or not entitlements.active_can_read(entitlements.INTELLIGENCE):
+        return set()
+    visible_exposures = extensions.load().capability("exposures.visible")
+    if not callable(visible_exposures):
+        return set()
+    allowed = visible_exposures(db, user, set(valid.values()))
+    return {case for case, key in valid.items() if key in allowed}
+
+
 def _visible(db: Session, user: User, rows: list[Suggestion]) -> list[Suggestion]:
     from app.platform.services import entity_hydrators, permissions
     from app.register.services.search_scope import scope_for
@@ -90,6 +107,16 @@ def _visible(db: Session, user: User, rows: list[Suggestion]) -> list[Suggestion
         return []
     rows = [r for r in rows if r.company_id == user.company_id
             and (not (module := source_module(r.rule_key, r.tier)) or entitlements.active_can_read(module))]
+    people = directory_people(db, ((r.id, r.rule_key, r.subject_key, r.evidence_json or {}) for r in rows))
+    if people:
+        rows = [r for r in rows if people.get(r.id, r.company_id) == r.company_id]
+    accounts = directory_subject_companies(db, (r.subject_key for r in rows))
+    if accounts:
+        rows = [r for r in rows if accounts.get(r.subject_key, r.company_id) == r.company_id]
+    links = {r.id: (r.evidence_json or {}).get("exposure_id") for r in rows if r.rule_key == suggestion_actions.EXPOSURE_RULE}
+    if links:
+        allowed = visible_exposure_cases(db, user, links)
+        rows = [r for r in rows if r.id not in links or r.id in allowed]
     asset_ids = {r.entity_id for r in rows if r.entity_type in ("asset", "certificate") and r.entity_id is not None}
     targets = {r.id: observed_target(r) for r in rows if r.rule_key == suggestion_actions.OBSERVED_RULE}
     asset_ids.update(i for i in targets.values() if i is not None)
@@ -103,7 +130,7 @@ def _visible(db: Session, user: User, rows: list[Suggestion]) -> list[Suggestion
         if r.id in targets and targets[r.id] not in shown_assets:
             continue
         if r.entity_type is None:
-            if source_module(r.rule_key, r.tier) == entitlements.IDENTITY:
+            if r.rule_key == suggestion_actions.EXPOSURE_RULE or source_module(r.rule_key, r.tier) == entitlements.IDENTITY:
                 if limit is None and see_identity:
                     out.append(r)
             elif limit is None and permissions.can(db, user, "assets", "view"):

@@ -98,15 +98,19 @@ def test_home_never_shows_a_tile_whose_report_does_not_open(monkeypatch, kind):
 
 def test_core_offers_no_tile_channel_or_email_that_only_the_alerts_and_reports_use(db):
     from app.platform.routes import mail_admin
+    from app.platform.services.entitlements import IDENTITY
 
     with entitlements.bind(_state()):
         assert not {"trend", "report"} & {tile["kind"] for key in dashboards.READY for tile in dashboards.ready_tiles(db, key)}
         assert not notifications.ALERT_KINDS & set(notifications.offered_kinds())
+        assert not notifications.IDENTITY_KINDS & set(notifications.offered_kinds())
         assert not any(mail_admin._offered(key) for key in mail_admin.ALERT_EMAILS)
         assert mail_admin._offered("invitation")
     with entitlements.bind(_state(INTELLIGENCE)):
-        assert notifications.offered_kinds() == list(notifications.KINDS)
+        assert not notifications.IDENTITY_KINDS & set(notifications.offered_kinds())
         assert all(mail_admin._offered(key) for key in mail_admin.ALERT_EMAILS)
+    with entitlements.bind(_state(INTELLIGENCE, IDENTITY)):
+        assert notifications.offered_kinds() == list(notifications.KINDS)
 
 
 def test_saving_the_channels_core_offers_keeps_the_ones_it_does_not(db):

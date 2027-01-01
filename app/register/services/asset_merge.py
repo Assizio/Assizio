@@ -384,6 +384,11 @@ def _move_suggestions(db: Session, source: Asset, target: Asset, actor: str) -> 
                                  Suggestion.status.in_(SUGGESTION_OPEN_STATUSES)))}
     moved = resolved = 0
     for row in _suggestion_rows(db, source.id):
+        if row.rule_key == "security_exposure":
+            # Distinct findings on a device have distinct approvals and resolution evidence.
+            row.entity_type, row.entity_id = target_type, target.id
+            moved += 1
+            continue
         fingerprint = suggestion_rules.fingerprint(row.rule_key, target_type, target.id, row.subject_key)
         if row.status in SUGGESTION_OPEN_STATUSES:
             if (row.company_id, fingerprint) in open_here:
@@ -487,7 +492,7 @@ def separation(db, asset, user):
     return {"reason": f"Same {key}, {mismatch}.", "other": other}
 
 
-def source_keys(db, source, target):
+def _source_keys(db, source, target):
     from app.constants import MATCHED_ON_LABELS
     from app.models import Integration, SourceRecord as Record
 
@@ -500,10 +505,19 @@ def source_keys(db, source, target):
             for ident, name, external, key, stamp in records.order_by(Record.synced_at.desc(), Record.id).limit(51)]
 
 
+def source_keys(db, source, target):
+    """Keep full source identifiers in the revision check only."""
+    from app.connectors.services.asset_matching import falcon_reference
+
+    return [(tag, tool, falcon_reference(target.company_id, f"crowdstrike:{external}")
+             if tool == "crowdstrike" else external, key, stamp)
+            for tag, tool, external, key, stamp in _source_keys(db, source, target)]
+
+
 def revision(db, source, target, plan):
     from app.register.services.register_conflicts import asset_etag
 
-    inputs = [asset_etag(source), asset_etag(target), plan.counts, source_keys(db, source, target)]
+    inputs = [asset_etag(source), asset_etag(target), plan.counts, _source_keys(db, source, target)]
     return hashlib.sha256(json.dumps(inputs, sort_keys=True, default=str).encode()).hexdigest()
 
 
@@ -536,6 +550,11 @@ def merge(db: Session, source: Asset, target: Asset, user: User, *, expected: st
             graph_moved, graph_dropped = _move_entity_links(db, source, target)
             if graph_moved:
                 moved["Relationship graph links"] = graph_moved
+            from app.platform import extensions
+
+            move_findings = extensions.load().capability("exposures.move_asset")
+            if callable(move_findings):
+                move_findings(db, source, target)
             suggestions_moved, suggestions_resolved = _move_suggestions(db, source, target, user.email)
             if suggestions_moved:
                 moved["Suggestions"] = suggestions_moved

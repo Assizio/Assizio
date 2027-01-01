@@ -683,6 +683,27 @@ def end_session(db: Session, request: Request) -> None:
     db.commit()
 
 
+def consume_review_export(db: Session, binding: str) -> bool:
+    """Atomically retire an Entra export confirmation across all web workers before issuing evidence.
+
+    An export is a short-lived, single-use grant within the browser session. Its prefix cannot occur
+    in a URL-safe browser session ID. Keep only the binding digest for the five-minute confirmation
+    period plus another five minutes for clock skew. As with password checks, call before writing.
+    """
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+    sid = "review:" + base64.urlsafe_b64encode(bytes.fromhex(binding)).decode("ascii")
+    now = utcnow()
+    db.query(EndedSession).filter(EndedSession.expires_at < now, EndedSession.sid.startswith("review:")).delete(
+        synchronize_session=False)
+    accepted = db.scalar(
+        pg_insert(EndedSession).values(sid=sid, expires_at=now + timedelta(minutes=10))
+        .on_conflict_do_nothing(index_elements=[EndedSession.sid]).returning(EndedSession.sid)
+    )
+    db.commit()
+    return accepted is not None
+
+
 def session_expired(db: Session, request: Request) -> bool:
     """True when this session was signed out, or is older than the absolute limit (#341).
 

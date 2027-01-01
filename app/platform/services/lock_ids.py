@@ -67,3 +67,6 @@ DEMO_LOAD_LOCK_ID = 2_740_001_004
 
 # Unified Governance Inbox daily/manual evaluation (Wave 17, Item 15): one full sweep at a time.
 SUGGESTIONS_EVALUATE_LOCK_ID = 2_750_000_017
+
+# Daily Identity Risk time-decay recomputation and credential resiliency alerts (Wave 24, #967).
+IDENTITY_RISK_LOCK_ID = 2_760_000_024

@@ -223,10 +223,10 @@ def run_sync(target: str, app) -> int:
     try:
         if target == "all":
             requested = [
-                kind for kind in constants.CONNECTOR_KINDS
+                kind for kind in constants.SYNC_CONNECTOR_KINDS
                 if entitlements.connector_allowed(state, kind, write=True)
             ]
-        elif target in constants.CONNECTOR_KINDS:
+        elif target in constants.SYNC_CONNECTOR_KINDS:
             if not entitlements.connector_allowed(state, target, write=True):
                 req = entitlements.connector_entitlement(target)
                 print(f"{target}: requires an active {entitlements.requirement_label(req)} licence")

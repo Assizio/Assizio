@@ -1,5 +1,77 @@
 [
   {
+    "version": "5.0.0",
+    "date": "2027-01-01",
+    "summary": "Review who has access, connect six more sources and follow security findings from detection to a verified change.",
+    "admin": [
+      "Check who can edit assets and suppliers before making company-wide software corrections. API write permissions still cover assets only.",
+      "Check the permissions in Help before enabling new connections or optional imports. Automatic collector updates remain off.",
+      "If you use webhooks, check how you handle asset changes from imports and manual finding decisions. A snoozed finding can return."
+    ],
+    "changed": [
+      "In Identity, check renewal alerts at 30, 60 and 90 days, including SAML signing certificates. See what contributes to an identity’s risk score. Run access reviews, collect decisions and export the evidence. My items counts all certification decisions awaiting your response.",
+      "In Identity, review AI agents, sponsors, permissions and available activity. With both modules and unrestricted access you can also review MCP connections.",
+      "In Intelligence, import EC2 instances and optional IAM details, or connect Okta, Google Workspace, Jamf Pro, FleetDM and CrowdStrike Falcon. Check which parts of each import succeeded and when.",
+      "With Identity and Intelligence, review managed cloud applications and compare confirmed software matches across sources.",
+      "In Intelligence, review vulnerabilities in Exposures and assign follow-up work in Governance under Suggestions. Administrators can record time-limited exceptions in Exposures and set response times or promote shared queries in Findings.",
+      "Preview how many products and devices a software name correction affects. With unrestricted permission to edit assets and suppliers, you can group titles or publishers for installed software and undo a correction later.",
+      "Receive a notice when your request has been sent to all recipients or a colleague closes it, according to your notification preferences.",
+      "Record why a ticket update failed and keep the last saved link and reference.",
+      "Find related articles in Help and browse planned work by theme on the roadmap."
+    ],
+    "fixed": [
+      "Incomplete directory or mailbox checks leave access removal open for verification. Prior readings stay visible when a connection cannot confirm current protection.",
+      "Contract lists load more efficiently.",
+      "An incomplete Intune app import preserves earlier software links.",
+      "Privacy exports and erasure distinguish similar addresses and preserve other reviewers’ records. Notification delivery respects access to the register."
+    ],
+    "core": {
+      "summary": "Group duplicate software records, follow requests through to closure and keep earlier evidence when an import is incomplete.",
+      "admin": [
+        "Check who can edit assets and suppliers before making company-wide software corrections. API write permissions still cover assets only."
+      ],
+      "changed": [
+        "Preview how many products and devices a software name correction affects. With unrestricted permission to edit assets and suppliers, you can group titles or publishers for installed software and undo a correction later.",
+        "Receive a notice when your request has been sent to all recipients or a colleague closes it, according to your notification preferences.",
+        "Record why a ticket update failed and keep the last saved link and reference.",
+        "Find related articles in Help and browse planned work by theme on the roadmap."
+      ],
+      "fixed": [
+        "Contract lists load more efficiently.",
+        "An incomplete Intune app import preserves earlier software links.",
+        "Privacy exports and erasure distinguish similar addresses and preserve other reviewers’ records. Notification delivery respects access to the register."
+      ]
+    }
+  },
+  {
+    "version": "4.24.0",
+    "date": "2026-12-31",
+    "summary": "Track expiring application credentials across 30, 60, and 90 day horizons on the new Credential resiliency calendar, and inspect every point of an explainable 0 to 100 identity risk score with toxic combination warnings.",
+    "admin": [
+      "Upgrading from 4.23.0 adds the Credential resiliency calendar, explainable identity risk scoring, SAML signing certificate tracking, and deduplicated expiry alerts for Assizio Identity with no new connector permissions required.",
+      "Scheduled 90, 60, 30 day, and expired credential alerts respect Setup mode automatically and resume cleanly once your register goes live."
+    ],
+    "changed": [
+      "Added the Credential resiliency calendar under Inventory and Microsoft 365, unifying Entra client secrets, app certificates, SAML SSO signing certificates, API keys, federated OIDC credentials, and expiring Assizio API tokens for built in administrators.",
+      "Added iCalendar and CSV exports from the Credential resiliency calendar with zero secret material or credential hints in exported files.",
+      "Added an explainable 0 to 100 identity risk score with five named toxic combinations, clickable breakdown drawers with ISO 27001 and NIS2 control references, daily time decay recalculation, and Governance Inbox findings."
+    ],
+    "fixed": [],
+    "core": {
+      "summary": "Added a reusable explainable risk scoring foundation, accessible slide over breakdown styles, and stricter notification permission checks.",
+      "admin": [
+        "No setup or permission changes are required when upgrading Assizio Core from 4.23.0."
+      ],
+      "changed": [
+        "Added a deterministic 0 to 100 risk assessment foundation with contributing factors and compliance control mappings.",
+        "Added accessible slide over drawer styles and progressive enhancement scripts with full no JavaScript fallbacks."
+      ],
+      "fixed": [
+        "Tightened notification access checks so application alerts enforce view permissions and tag limits consistently."
+      ]
+    }
+  },
+  {
     "version": "4.23.0",
     "date": "2026-12-31",
     "summary": "Expanded REST API v1 with signed cursor pagination, People, Governance Inbox, and Non-Human Identity endpoints, plus HMAC-signed outbound webhooks for Assizio Intelligence.",

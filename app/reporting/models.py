@@ -149,20 +149,6 @@ class AssetDailyFact(Base):
     seen_mask: Mapped[int | None] = mapped_column(Integer, default=None)  # a bit per tool, daily_facts.TOOL_BITS
 
 
-class LicenceDailyFact(Base):
-    """Licences to reclaim per Microsoft 365 product per day (2.48.0, migration 0036).
-
-    Unused since 3.6.0 (issue #418): nothing writes or reads it any more. It stays declared only so the schema matches
-    the models; the table is dropped in the release after 3.6.0.
-    """
-
-    __tablename__ = "licence_daily_facts"
-
-    day: Mapped[date] = mapped_column(Date, primary_key=True)
-    product_id: Mapped[int] = mapped_column(ForeignKey("licence_products.id", ondelete="CASCADE"), primary_key=True)
-    to_reclaim: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
-
-
 class Dashboard(Base):
     """A dashboard (2.48.0, migration 0036, issue #93): the organisation's default has no owner (at most one), each
     person at most one copy. ``tiles`` is a list read through services/dashboards.clean."""

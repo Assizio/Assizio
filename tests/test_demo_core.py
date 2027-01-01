@@ -6,9 +6,9 @@ from dataclasses import replace
 from datetime import date
 
 import pytest
-from sqlalchemy import create_engine, func, select, text
+from sqlalchemy import create_engine, func, select, table, text
 
-from app import cli
+from app import cli, migrate
 from app.db import Base
 from app.main import create_app
 from app.models import (
@@ -24,6 +24,8 @@ from app.models import (
     SavedFilter,
     SoftwareDecision,
     SoftwareObservation,
+    StockTake,
+    StockTakeResult,
     Suggestion,
     Supplier,
     User,
@@ -51,15 +53,15 @@ IDENTITY_TABLES = (
 def filled(db, tables) -> dict[str, int]:
     """The tables among ``tables`` that hold rows, with how many (skipping EE tables absent in Core-only exports)."""
     counts = {
-        name: db.scalar(select(func.count()).select_from(Base.metadata.tables[name]))
+        name: db.scalar(select(func.count()).select_from(Base.metadata.tables.get(name, table(name))))
         for name in tables
-        if name in Base.metadata.tables
+        if name in Base.metadata.tables or name in migrate.RETIRED_TABLES_PENDING_DROP
     }
     return {name: count for name, count in counts.items() if count}
 
 
 def everything(db) -> dict[str, int]:
-    return filled(db, Base.metadata.tables)
+    return filled(db, set(Base.metadata.tables) | migrate.RETIRED_TABLES_PENDING_DROP)
 
 
 @pytest.fixture(params=["without ee", "without a licence", "expired licence"])
@@ -96,6 +98,12 @@ def test_the_demo_loads_on_core_without_a_single_paid_row(core_app, capsys):
         assert db.query(Contract).count() == 24 and db.query(BusinessApplication).count() == 12
         assert db.query(CustomField).count() == 3 and db.query(SavedFilter).count() >= 5
         assert db.query(AssetLink).count() > 0 and db.query(LicenceHolder).count() > 60
+        take = db.query(StockTake).one()
+        missing = db.query(StockTakeResult).filter_by(stock_take_id=take.id, outcome="missing").all()
+        marked = db.query(Asset).filter(Asset.missing_since.is_not(None)).all()
+        assert len(missing) == 2 and {a.id for a in marked} == {r.asset_id for r in missing}
+        assert all(a.company_id == take.company_id and a.missing_stock_take_id == take.id
+                   and a.missing_since == take.finished_at.date() for a in marked)
         assert db.query(Suggestion).count() > 0
         # Software: what Intune's discovered apps show, and decisions on those products alone.
         titles = {t for (t,) in db.query(SoftwareObservation.title).distinct()}

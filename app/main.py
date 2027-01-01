@@ -202,6 +202,9 @@ def create_app(settings: Settings | None = None, *, entitlements: Any = None) ->
     session_info = install_graph(settings.graph_live_links) if callable(install_graph) else {}
     # 3.11.0: when Intelligence is loaded, sessions queue a register link rebuild after commits to register records.
     session_factory = make_session_factory(engine, session_info)
+    install_webhooks = ext_registry.capability("webhooks.install")
+    if callable(install_webhooks):
+        install_webhooks(session_factory)
     from app.platform.services.health import wait_for_database
 
     wait_for_database(engine)  # 2.50.0 (#110): a short retry while the database starts

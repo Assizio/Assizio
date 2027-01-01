@@ -45,7 +45,8 @@ SEEN_ANY_PARAM = "seen_by_any"  # 2.39.0
 # Short names for page headings and filter labels (app/reporting/routes/reports.py keeps the same set).
 TOOL_LABELS = {
     "defender": "Defender", "intune": "Intune", "tenable": "Tenable", "snow": "Snow", "vcenter": "vCenter",
-    "configmgr": "Configuration Manager", "azure": "Azure",
+    "configmgr": "Configuration Manager", "azure": "Azure", "aws": "AWS",
+    "jamf": "Jamf Pro", "fleetdm": "FleetDM", "crowdstrike": "CrowdStrike Falcon",
 }
 
 STATE_SEEN = "seen"            # listed by a sync within the tool's period

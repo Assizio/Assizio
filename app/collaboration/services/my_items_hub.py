@@ -103,6 +103,7 @@ class ActionQueue:
     badge_tone: str = "warn"
     purpose: str = ""
     items: tuple[ActionItem, ...] = ()
+    total: int | None = None  # Count before a provider caps its visible slice.
 
 
 @dataclass(frozen=True)
@@ -173,6 +174,7 @@ def _sanitize_queue(
         badge_tone=queue.badge_tone if queue.badge_tone in {"bad", "warn", "info", "ok", "muted"} else "warn",
         purpose=queue.purpose,
         items=tuple(safe_items),
+        total=queue.total if type(queue.total) is int and queue.total >= len(safe_items) else None,
     )
 
 

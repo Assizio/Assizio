@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Asset and identity intelligence with an open-source core</strong><br>
-  Reconcile every device, software title, cloud resource, contract and identity into one live register. Trace dependencies, spot coverage gaps and keep compliance evidence current.
+  Find a device, follow its owner and see what needs attention. Bring hardware, software, people and contracts into a register you can run on your own server.
 </p>
 
 <p align="center">
@@ -29,19 +29,20 @@
 
 ## Why asset intelligence?
 
-Most IT and security teams have plenty of tools, and each one knows part of the story. Intune knows your managed laptops, Entra ID knows your accounts, Defender and Tenable know your risks, and spreadsheets hold your warranties and contracts. That leaves nobody able to answer a question like this quickly:
+A colleague leaves on Friday. On Monday, a laptop is still checked out to them, a software renewal is due and nobody is sure who owns the application. Where do you start?
 
-> *"Which devices are missing endpoint protection, who actually owns them, what business service breaks if this server goes down, and does a recent leaver still hold a laptop or admin role?"*
+In Assizio Core, open the person’s record, follow the laptop to its check-out history and check the owner of the software contract. Record the return and leave an audit trail for the next review.
 
-Assizio puts those records in one place, on your own server:
+| What you need | Where to start in Core |
+| --- | --- |
+| A reliable inventory | Reconcile Microsoft Intune devices, Entra ID people and spreadsheet imports with the assets you already track. |
+| An answer from the owner | Owners confirm assets in **My items**. Track overdue responses in **Owner confirmations**. |
+| Evidence for a review | Export asset details and review each asset’s lifecycle history. Prepare the ISO/IEC 27002 inventory and check the tamper-evident audit log. |
 
-- **One reconciled register.** Assizio Core pulls in records from Microsoft Entra ID, Microsoft Intune and spreadsheets. Assizio Intelligence and Assizio Identity add security, cloud, virtualisation and directory tools.
-- **Governance and audit evidence.** Track hardware and software lifecycles, owner confirmations, equipment loans, WEEE disposal batches and ISO/IEC 27002:2022 control evidence. GDPR person export and erasure are built in, and the audit log is hash-chained so that tampering shows.
-- **An accessible interface.** Pages are rendered on the server, with light and dark themes, comfortable and compact densities, keyboard navigation (`Ctrl+K`), WCAG 2.2 AA accessibility and a strict Content Security Policy.
-- **Self-hosted and private.** Assizio runs under Docker Compose with a read-only container filesystem and includes no in-app usage telemetry.
+[Try a fictional company locally](#try-it-in-a-few-minutes) · [Follow a laptop through the register](docs/HARBOURSIDE.md) · [Compare editions](#core-vs-intelligence-vs-identity)
 
 > [!NOTE]
-> **Assizio Core 4.23.0** is free and open source under Apache 2.0. You build it locally from source with Docker Compose; a signed public Core Docker image is planned for a later release. The commercial modules, Assizio Intelligence and Assizio Identity, are delivered separately. For availability and pricing, email `licensing@assizio.com`.
+> **Assizio Core 5.0.0** is free and open source under Apache 2.0. You build it locally from source with Docker Compose. A signed public Core Docker image is planned for a later release. The commercial modules, Assizio Intelligence and Assizio Identity, are delivered separately. For availability and pricing, email `licensing@assizio.com`.
 
 ## How Assizio works
 
@@ -49,8 +50,8 @@ Assizio puts those records in one place, on your own server:
 flowchart LR
   subgraph Sources["Connected Systems & Imports"]
     C1["Core (Apache 2.0)<br/>Entra ID People · Intune Devices<br/>M365 Licences · CSV & REST API v1"]
-    C2["Intelligence (Paid)<br/>Defender · Tenable · Azure<br/>vCenter · ConfigMgr · Snow<br/>Freshservice · On-Site Collector"]
-    C3["Identity (Paid)<br/>Entra Directory & Apps<br/>Exchange Mailboxes · SharePoint"]
+    C2["Intelligence (Paid)<br/>Defender · Tenable · Falcon<br/>Jamf Pro · FleetDM · AWS · Azure<br/>Okta · Google Workspace"]
+    C3["Identity (Paid)<br/>Entra Directory & Apps<br/>Mailboxes · SharePoint<br/>Workloads · AI agents"]
   end
 
   subgraph Engine["Assizio Reconciled Register"]
@@ -59,8 +60,8 @@ flowchart LR
 
   subgraph Outcomes["Operational & Security Outcomes"]
     O1["IT Operations (Core)<br/>Owner Confirmations · Check-outs<br/>Moves · Repairs · Disposals · Renewals"]
-    O2["Asset Intelligence (Intelligence)<br/>Coverage Matrix · Blast Radius<br/>Compound Risk Cases · Trends"]
-    O3["Governance & AI (Core + Paid)<br/>ISO 27001 Register · Access Reviews<br/>Leavers · REST API · MCP Hub"]
+    O2["Asset Intelligence (Intelligence)<br/>Coverage Matrix · Blast Radius<br/>Exposures · Trends"]
+    O3["Governance & AI (Core + Paid)<br/>ISO 27002 inventory · Access Reviews<br/>Leavers · REST API · MCP Hub"]
   end
 
   C1 --> R
@@ -79,41 +80,59 @@ These screenshots show Assizio's built-in Harbourside demo dataset. Features mar
 
 Home puts overdue warranties, reviews and renewals in one prioritised queue, next to category breakdowns and live connector health.
 
-<img alt="Assizio Home overview showing needs attention queue, renewals, category breakdown and live data sources" src="docs/assets/screenshots/home-light.webp">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/home-dark.webp">
+  <img alt="Assizio Home overview showing needs attention queue, renewals, category breakdown and live data sources" src="docs/assets/screenshots/home-light.webp">
+</picture>
 
 ### 2. Asset record, lifecycle and sightings *(Core + Intelligence sightings and security)*
 
 Open any laptop, server, software title or cloud resource to see its lifecycle timeline, ownership, custom fields, check-out history and any Entra leaver warning. Intelligence adds sightings from your other tools, vulnerability summaries and end-of-support software.
 
-<img alt="Laptop record showing lifecycle timeline, tool sightings, ownership details and a leaver warning" src="docs/assets/screenshots/laptop-light.webp">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/laptop-dark.webp">
+  <img alt="Laptop record showing lifecycle timeline, tool sightings, ownership details and a leaver warning" src="docs/assets/screenshots/laptop-light.webp">
+</picture>
 
 ### 3. Inventory differences and coverage gaps *(Intelligence)*
 
 Compare what Defender, Intune, Tenable, vCenter and Azure each see in a single heat-map matrix. Click any count to open the matching asset list, or export it to CSV.
 
-<img alt="Inventory differences coverage matrix comparing Defender, Intune, Tenable, vCenter and Azure" src="docs/assets/screenshots/inventory-differences-light.webp">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/inventory-differences-dark.webp">
+  <img alt="Inventory differences coverage matrix comparing Defender, Intune, Tenable, vCenter and Azure" src="docs/assets/screenshots/inventory-differences-light.webp">
+</picture>
 
 ### 4. Explorer and blast-radius simulation *(Intelligence)*
 
 Map upstream and downstream dependencies across servers, applications, teams, contracts and stores of personal data. **Simulate Blast Radius** on any record counts the critical apps, personal-data assets and teams affected, and the contract value at risk.
 
-<img alt="Interactive Explorer graph simulating blast radius for WMS-APP-01 showing impacted apps, PII assets, teams and contract value" src="docs/assets/screenshots/blast-radius-light.webp">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/blast-radius-dark.webp">
+  <img alt="Interactive Explorer graph simulating blast radius for WMS-APP-01 showing impacted apps, PII assets, teams and contract value" src="docs/assets/screenshots/blast-radius-light.webp">
+</picture>
 
 ### 5. Compound risk and governance suggestions *(Core governance + Intelligence and Identity signals)*
 
 Suggestions groups related findings into cases you can act on. Examples include a personal-data server with critical vulnerabilities and end-of-support software, coverage drift, a certificate about to expire on a critical path, or a leaver who still has access.
 
-<img alt="Suggestions governance inbox highlighting compound risks and actionable cases" src="docs/assets/screenshots/connected-risks-light.webp">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/connected-risks-dark.webp">
+  <img alt="Suggestions governance inbox highlighting compound risks and actionable cases" src="docs/assets/screenshots/connected-risks-light.webp">
+</picture>
 
 ### 6. Identities, apps and AI agents *(Identity)*
 
 Human accounts, enterprise apps, AI agents, service accounts and privileged directory roles share one filterable workspace, which shows what drives each risk, who owns the identity and whether it is dormant.
 
-<img alt="Unified Microsoft 365 and Identity workspace showing KPI risk strip, human accounts, enterprise apps and AI agents" src="docs/assets/screenshots/identities-light.webp">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/identities-dark.webp">
+  <img alt="Unified Microsoft 365 and Identity workspace showing KPI risk strip, human accounts, enterprise apps and AI agents" src="docs/assets/screenshots/identities-light.webp">
+</picture>
 
 ## What you get in Assizio Core
 
-Assizio Core is a complete, production-ready register of IT assets, applications and contracts under Apache 2.0. It needs no licence key, has no user limit and never expires.
+Assizio Core is a self-hosted register of IT assets, applications and contracts under Apache 2.0. It needs no licence key, has no user limit and never expires.
 
 | Area | Included free in Assizio Core |
 | --- | --- |
@@ -123,14 +142,14 @@ Assizio Core is a complete, production-ready register of IT assets, applications
 | Governance & compliance | Unified Governance Inbox (with Compact triage and Three-Valued Evidence States), pre-installation Software Catalogue decisions, ISO/IEC 27002:2022 control mapping and printable Annex A 5.9 register, tamper-evident hash-chained audit log, basic Access Reviews, and built-in GDPR personal data export and erasure. |
 | Sign-in & access control | Local passwords with authenticator-app TOTP MFA and recovery codes, single or multi-tenant Microsoft Entra ID SSO, and Viewer, Editor, Admin and Staff (*My items*) roles. |
 | Connectors & automation | Microsoft Entra ID people import, Microsoft Intune managed devices, basic Microsoft 365 licences, CSV import and export, REST API v1, global search (`Ctrl+K`), email notifications and service desk hand-off. |
-| Hardened operations | Fast PostgreSQL 18 search and filtering, read-only container root filesystems, hash-verified dependency locks, zero telemetry, and automatic upgrades. |
+| Hardened operations | Fast PostgreSQL 18 search and filtering, read-only container root filesystems, hash-verified dependency locks, zero telemetry, and automatic database migrations on startup. |
 
 ## Try it in a few minutes
 
 You'll need Linux with Docker Engine 28.0.0 or later and the Docker Compose plugin.
 
 ```bash
-git clone --branch v4.23.0 https://github.com/assizio/assizio.git
+git clone --branch v5.0.0 https://github.com/assizio/assizio.git
 cd assizio
 ./install.sh --admin-email admin@example.org --plain-http --demo
 ```
@@ -145,7 +164,7 @@ Assizio Core opens with the fictional [Harbourside demo](docs/HARBOURSIDE.md) co
 ### Use it for real
 
 ```bash
-git clone --branch v4.23.0 https://github.com/assizio/assizio.git
+git clone --branch v5.0.0 https://github.com/assizio/assizio.git
 cd assizio
 ./install.sh --admin-email you@yourcompany.com
 ```
@@ -166,7 +185,7 @@ The [Deployment Guide](docs/DEPLOY.md) covers proxy headers, backups and bringin
 ```bash
 cd assizio
 git fetch --tags origin
-git checkout v4.23.0   # use the release you want
+git checkout v5.0.0   # use the release you want
 docker compose up -d --build --wait
 ```
 
@@ -174,7 +193,7 @@ Your data and `.env` stay as they are, and updates apply automatically on startu
 
 ## Core vs Intelligence vs Identity
 
-Core is free forever under Apache 2.0. Assizio Intelligence and Assizio Identity are paid modules that work on the same register: Intelligence adds security telemetry and dependency mapping, and Identity adds identity governance.
+Core is free under Apache 2.0. The two commercial modules extend the same register. The table describes the product family. Check your installed version and licence for availability.
 
 | Capability | Core (Apache 2.0) | Intelligence (Paid) | Identity (Paid) |
 | --- | :---: | :---: | :---: |
@@ -188,12 +207,17 @@ Core is free forever under Apache 2.0. Assizio Intelligence and Assizio Identity
 | Tamper-evident hash-chained audit log, basic Access Reviews & basic tag management | ✓ | ✓ | ✓ |
 | Entra ID people import, Microsoft Intune & basic M365 licences | ✓ | ✓ | ✓ |
 | Defender, Tenable, vCenter, ConfigMgr, Azure, Snow, Freshservice & On-Site Collector | | ✓ | |
+| AWS EC2 and optional IAM evidence, Okta, Google Workspace, Jamf Pro, FleetDM and CrowdStrike Falcon | | ✓ | |
+| Exposures, individual Tenable and optional Defender vulnerability findings, exceptions and follow-up | | ✓ | |
 | Business services, interactive Explorer blast-radius map, observed connections & software sources | | ✓ | |
 | Inventory differences matrix, ISO 27001 audit pack, coverage & staleness alerts, report builder & trends | | ✓ | |
 | Custom roles, tag-based access restrictions, service accounts & AI/MCP Hub | | ✓ | |
 | Entra ID directory, enterprise apps, service accounts & AI agent governance workspace | | | ✓ |
+| Recurring certification campaigns, reviewer decisions and follow-up verification | | | ✓ |
 | Exchange Online mailbox delegation, SharePoint sites & Leavers report | | | ✓ |
 | Per-person access blast-radius view, dormant admin, risky app & guest privilege checks | | | ✓ |
+
+[Compare source permissions and limits](docs/CONNECTORS.md). Reviewing imported workloads and assistant grants can require both commercial modules. Read-only imports leave changes to the source system with its administrator.
 
 For commercial licensing, evaluation, or roadmap enquiries, email `licensing@assizio.com`.
 
@@ -214,14 +238,14 @@ No. You can enter records by hand, import spreadsheets or use REST API v1, and s
 <details>
 <summary><strong>Does Assizio scan my network?</strong></summary>
 
-No. Assizio connects read-only to the management and security systems you authorise. Core Microsoft 365 connectors (Intune, Entra ID people, M365 licences) are live-verified against Microsoft 365 Business Premium; see [Connectors](docs/CONNECTORS.md) for exact permissions and verification status per source.
+No. Assizio connects read-only to the management and security systems you authorise. Core Microsoft 365 connectors (Intune, Entra ID people, M365 licences) are live-verified against Microsoft 365 Business Premium. See [Connectors](docs/CONNECTORS.md) for exact permissions and verification status per source.
 </details>
 
 <details>
 <summary><strong>What data leaves my server?</strong></summary>
 
 Your register stays in your own PostgreSQL database. Assizio makes outbound connections only for integrations you configure:
-- Microsoft sign-in and imports contact Microsoft Graph; email notifications use your configured mail service.
+- Microsoft sign-in and imports contact Microsoft Graph. Email notifications use your configured mail service.
 - Assizio includes no in-app usage telemetry, problem-reporting backend, or vendor phone-home endpoint.
 </details>
 
@@ -243,7 +267,7 @@ Your register stays in your own PostgreSQL database. Assizio makes outbound conn
 
 Assizio Core is built with FastAPI, SQLAlchemy 2, server-rendered Jinja2 and PostgreSQL 18 (`JSONB` with GIN indexes). The front end uses plain JavaScript for progressive enhancement, with no SPA framework.
 
-To run the Core test suite locally, you need a disposable PostgreSQL test server and a login that can create databases:
+For local Core tests, use Python 3.13, Node.js and up-to-date WeasyPrint libraries with the [Pango security fixes](THIRD-PARTY-NOTICES.md#pango). The container build includes both fixes. Use a disposable PostgreSQL test server with a login that can create databases. Browser tests also need Playwright and Chromium.
 
 ```bash
 python3 -m venv .venv

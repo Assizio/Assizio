@@ -164,7 +164,8 @@ def _coverage_gap_clause(today: date) -> ColumnElement[bool]:
     """Active device missing a recent sighting from at least one enabled connector for its company (excluding active policy exceptions)."""
     from datetime import datetime, time, timedelta
     from sqlalchemy import and_, exists, or_
-    from app.connectors.services import sightings
+    from app.connectors.services import asset_matching, sightings
+    from app.reporting.services import applicability
     from app.models import Integration, SourceRecord, today_utc, utcnow
     from app.platform import extensions
 
@@ -196,6 +197,8 @@ def _coverage_gap_clause(today: date) -> ColumnElement[bool]:
             Integration.kind.in_(constants.CONNECTOR_KINDS),
             or_(Integration.company_id == Asset.company_id, Integration.company_id.is_(None)),
             ~recent_sighting,
+            *(or_(Integration.kind != kind, ~applicability.endpoint_excluded(kind))
+              for kind in asset_matching.ENDPOINT_SOURCES),
             *not_exempted_parts,
         )
         .correlate(Asset)

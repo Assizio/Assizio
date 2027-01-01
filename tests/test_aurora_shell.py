@@ -81,7 +81,7 @@ RAIL_FOOT = ["Settings", "Help"]
 SETTINGS = (
     {
         "People and access": ["People and sign-in", "API tokens", "Service accounts", "Outbound webhooks", "AI assistants"],
-        "Data sources": ["Relationship evidence", "Field priorities", "Connectors", "Mailbox settings"],
+        "Data sources": ["Relationship evidence", "Field priorities", "Findings", "Connectors", "Mailbox settings"],
         "Register set-up": ["Categories and fields", "Classification", "Tags and limits", "Locations", "Ownership and check-out", "Service desk", "Setup mode", "Modules and modes"],
         "Alerts": ["Email and notifications", "Alerts"],
         "Appearance": ["Branding", "Home dashboard"],

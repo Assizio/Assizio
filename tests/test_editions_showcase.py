@@ -65,6 +65,9 @@ def test_connectors_page_shows_unentitled_addon_groups_only(admin_client, monkey
     assert resp.status_code == 200
     assert "Available with Assizio Intelligence and Identity" in resp.text
     assert "Microsoft Defender for Endpoint" in resp.text
+    assert "CrowdStrike Falcon" in resp.text and 'href="/integrations/crowdstrike"' not in resp.text
+    assert "Jamf Pro" in resp.text and "FleetDM" in resp.text
+    assert 'href="/integrations/jamf"' not in resp.text and 'href="/integrations/fleetdm"' not in resp.text
     assert "Microsoft 365 Directory" in resp.text
     assert 'href="/editions"' in resp.text
 
@@ -123,3 +126,11 @@ def test_non_admin_editions_keeps_help_breadcrumb(app, db):
     assert resp.status_code == 200
     assert 'aria-current="page">Editions and add-ons<' in resp.text
     assert 'href="/help"' in resp.text
+
+
+def test_intelligence_connector_counts_match_listed_sources():
+    group = next(g for g in editions_catalog.ADDON_CONNECTOR_GROUPS if g.module_key == entitlements.INTELLIGENCE)
+    card = next(c for c in editions_catalog.ADDON_MODULES if c.key == group.module_key)
+    assert {"AWS", "Okta", "Google Workspace", "CrowdStrike Falcon"} <= {item.name for item in group.items}
+    assert group.count_label == f"{len(group.items)} sources"
+    assert group.count_label in card.included_summary

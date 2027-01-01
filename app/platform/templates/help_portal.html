@@ -19,6 +19,17 @@
 </div>
 {% endcall %}
 
+{% if entitled("identity") %}
+<h2>Review access</h2>
+<p>When someone assigns you a review, find <em>Access reviews</em> in My items. The earliest due date comes first. Choose <em>Review access</em> and check what the account or app can do. Ask an administrator about missing details before deciding.</p>
+<ul>
+  <li><em>Certify</em> if the current access is still needed.</li>
+  <li><em>Scope down</em> to request fewer permissions. If you need a new client secret instead, choose <em>Client secret rotation</em> where offered.</li>
+  <li><em>Decommission</em> to request that the account be disabled.</li>
+</ul>
+<p>Give a reason without including credentials, confirm your identity and choose <em>Record decision</em>. Your decision leaves access unchanged. An administrator must carry out any requested change.</p>
+{% endif %}
+
 <h2>Confirming your assets</h2>
 <p>Assets you own fall due for confirmation from time to time. Each due asset in your list has a <em>Confirm</em> button, and <em>Confirm all due</em> confirms every asset that is due or due soon in one go. Your organisation sets how often assets fall due.</p>
 

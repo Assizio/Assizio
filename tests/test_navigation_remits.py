@@ -21,18 +21,19 @@ TASKS = {
     "inventory": {
         "record-list": {
             "/assets", "/assets/area/hardware", "/software", "/assets/area/cloud", "/assets/area/identities",
-            "/assets/area/data", "/assets/area/other", "/licences", "/directory", "/mailboxes", "/sharepoint",
+            "/assets/area/data", "/assets/area/other", "/licences", "/directory", "/mailboxes", "/directory/ai", "/sharepoint",
             "/business-apps", "/services", "/people", "/teams", "/suppliers", "/contracts", "/discovered",
             "/locations", "/disposals", "/repairs", "/moves",
         },
-        "report": {"/reports/leavers", "/renewals", "/reports/checkouts",
+        "report": {"/reports/leavers", "/renewals", "/reports/checkouts", "/directory/credentials",
                    "/integrations/vcenter/missing", "/integrations/configmgr/missing", "/integrations/azure/missing"},
         "ingestion": {"/connections/sync"},  # #276 delegated action only. No source configuration.
     },
     "graph": {"report": {"/explore"}},
     "governance": {
         "report": {"/reports/coverage-gaps", "/reports/service-gaps", "/reports/coverage", "/reports/software"},
-        "policy": {"/reconciliation", "/reports/coverage-policies", "/reports/confirmations", "/suggestions", "/software/evidence/review"},
+        "policy": {"/reconciliation", "/reports/coverage-policies", "/reports/confirmations", "/reports/certifications",
+                   "/exposures", "/suggestions", "/software/evidence/review"},
     },
     "intelligence": {"report": {"/reports/query", "/reports/builder", "/reports/trends", "/export/register", "/reports/first-discovery", "/audit"}},
     "help": {
@@ -48,7 +49,7 @@ TASKS = {
     },
     "Data sources": {
         "configuration": {"/admin/relationship-evidence", "/integrations", "/freshservice", "/admin/field-priorities",
-                          "/admin/observed-connections", "/admin/software-sources", "/mailboxes/settings"},
+                          "/admin/findings", "/admin/observed-connections", "/admin/software-sources", "/mailboxes/settings"},
     },
     "Register set-up": {
         "configuration": {"/admin/categories", "/admin/fields", "/admin/service-desk", "/admin/setup", "/admin/modules", "/editions"},
@@ -87,7 +88,14 @@ TABS = {
 }
 
 
-CHILDREN = {"/licences": "software", "/directory": "identities", "/mailboxes": "identities", "/sharepoint": "data"}
+CHILDREN = {
+    "/licences": "software",
+    "/directory": "identities",
+    "/directory/credentials": "identities",
+    "/mailboxes": "identities",
+    "/directory/ai": "identities",
+    "/sharepoint": "data",
+}
 
 
 ACTIONS = {"/assets/new", "/contracts/new", "/import/assets"}

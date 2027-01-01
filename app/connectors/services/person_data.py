@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from sqlalchemy import or_
 
+from app.connectors.services import directory_privacy
 from app.models import (
     CollectorUploadPage,
     IntegrationRun,
@@ -42,6 +43,7 @@ def _software_decision_history_where(i: Ident):
 
 
 KINDS: tuple[Kind, ...] = (
+    *directory_privacy.KINDS,
     Kind("software_mappings", "Software identity reviews", SoftwareMapping,
          lambda i: i.email_match(SoftwareMapping.actor),
          replace(SoftwareMapping, emails=["actor"]),

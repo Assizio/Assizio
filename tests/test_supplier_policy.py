@@ -45,6 +45,19 @@ def save(db, scope, mode, outcome="", names=(), *, context="internal", delivery=
                          version=current.version, mode=mode, outcome=outcome, products=chosen, apply=True, **kwargs)
 
 
+@pytest.mark.parametrize("standing, expected", [("approved", "approved"), ("denied", "review")])
+def test_renewed_catalogue_decision_does_not_renew_other_products(db, standing, expected):
+    connection, scope, _ = mapped(db, ["Word", "Excel"])
+    save(db, scope, "standing", standing)
+    key = cat.product_key("Microsoft", "Word")
+    cat.decide(db, scope, key, "approved", actor="Reviewer")
+    feed(db, connection, titles("Word", "Excel") + titles("Word", "Excel", publisher="MS"))
+    cat.change(db, scope, "publisher", "MS", "Microsoft", actor="IT", apply=True)
+    assert profile(db, scope).counts["review"] == 2
+    cat.decide(db, scope, key, "approved", actor="Reviewer")
+    assert {item.title: item.outcome for item in profile(db, scope).products} == {"Word": expected, "Excel": "review"}
+
+
 def test_overrides_standing_revision_and_acknowledgement(db):
     connection, scope, vendor = mapped(db)
     save(db, scope, "product", "denied", ["Clipchamp"])

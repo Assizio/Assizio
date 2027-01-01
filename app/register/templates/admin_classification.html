@@ -1,10 +1,13 @@
 {% extends "base.html" %}
 {% from "_macros.html" import page_head, move_buttons, delete_button with context %}
+{% from "_page_intro.html" import page_intro %}
 {% block title %}Classification levels &middot; {{ branding.product_name }}{% endblock %}
 {% block content %}
 {{ page_head("Classification levels", purpose="The sensitivity levels people pick for an asset, least sensitive first.") }}
 
-<p class="help">Levels are listed least sensitive first. Assets store the level's name, so renaming a level relabels every asset that carries it. The order is used in lists, filters and the dashboard. An inactive level stays on the assets that have it but is no longer offered for new choices.</p>
+{% call page_intro("How classification levels work", "Listed least sensitive first; renaming relabels matching assets") %}
+<p>Levels are listed least sensitive first. Assets store the level's name, so renaming a level relabels every asset that carries it. The order is used in lists, filters and the dashboard. An inactive level stays on the assets that have it but is no longer offered for new choices.</p>
+{% endcall %}
 
 {% if errors %}
 <div class="errors" role="alert">
@@ -18,40 +21,44 @@
 
 <div class="card">
   <div class="table-wrap">
-    <table>
+    <table class="settings-table--compact">
       <thead>
         <tr>
-          <th scope="col">Order</th>
+          <th scope="col" class="col-order">Order</th>
           <th scope="col">Name</th>
           <th scope="col">Description</th>
           <th scope="col">Status</th>
-          <th scope="col">Assets</th>
-          <th scope="col">Actions</th>
+          <th scope="col" class="num">Assets</th>
+          <th scope="col" class="col-actions">Actions</th>
         </tr>
       </thead>
       <tbody>
         {% for level in levels %}
         {% set used = counts.get(level.name, 0) %}
-        <tr>
-          <td>
+        <tr{% if not level.is_active %} class="is-muted-row"{% endif %}>
+          <td class="col-order">
             {{ move_buttons('/admin/classification/' ~ level.id ~ '/move', loop.first, loop.last, level.name) }}
           </td>
-          <td><a href="/admin/classification/{{ level.id }}/edit">{{ level.name }}</a></td>
+          <td><a class="cat-cell__name" href="/admin/classification/{{ level.id }}/edit">{{ level.name }}</a></td>
           <td>{{ level.description }}</td>
           <td>
-            <span class="badge {{ 'quiet' if level.is_active else 'muted' }}">{{ 'Active' if level.is_active else 'Inactive' }}</span>
+            {% if level.is_active %}
+            <span class="type-plain">Active</span>
+            {% else %}
+            <span class="badge muted">Inactive</span>
+            {% endif %}
           </td>
-          <td>
+          <td class="num">
             {% if used %}
             <a href="/assets?classification={{ level.name | urlencode }}">{{ used }}</a>
-            {% else %}0{% endif %}
+            {% else %}<span class="muted">0</span>{% endif %}
           </td>
-          <td>
+          <td class="col-actions">
             <div class="row-actions">
               <form method="post" action="/admin/classification/{{ level.id }}/active">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <input type="hidden" name="active" value="{{ '0' if level.is_active else '1' }}">
-                <button type="submit" class="btn secondary small" aria-label="{{ 'Deactivate' if level.is_active else 'Activate' }} {{ level.name }}">{{ 'Deactivate' if level.is_active else 'Activate' }}</button>
+                <button type="submit" class="btn secondary small btn--fixed-act" aria-label="{{ 'Deactivate' if level.is_active else 'Activate' }} {{ level.name }}">{{ 'Deactivate' if level.is_active else 'Activate' }}</button>
               </form>
               {% if used == 0 %}
               {{ delete_button('/admin/classification/' ~ level.id ~ '/delete', 'Delete the classification level ' ~ level.name ~ '?', level.name) }}

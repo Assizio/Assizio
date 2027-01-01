@@ -95,6 +95,7 @@ _RULES: list[tuple[frozenset[str] | None, str, tuple]] = [
     # Unified Governance Inbox (Wave 17, Item 15): every finding is one stored case. Reading needs view on assets
     # (identity findings also check identity.can_view); actions check visibility, edit rights, and module write access.
     (frozenset({"GET"}), r"/suggestions", _area("assets", "view")),
+    (frozenset({"GET"}), r"/exposures", _area("assets", "view")),
     (frozenset({"POST"}), r"/suggestions/refresh", _area("assets", "edit")),
     (frozenset({"GET"}), r"/suggestions/inbox", _area("assets", "view")),
     (frozenset({"GET"}), r"/suggestions/inbox/\{suggestion_id\}/\{form_name\}", SIGNED_IN),
@@ -122,6 +123,7 @@ _RULES: list[tuple[frozenset[str] | None, str, tuple]] = [
     (frozenset({"POST"}), r"/reports/coverage-policies(/\{policy_id\}(/notify|/exceptions(/\{exception_id\}/revoke)?)?)?", _area("assets", "edit")),
     (frozenset({"POST"}), r"/reports/first-discovery/snapshot", BUILT_IN),
     (frozenset({"POST"}), r"/reports/leavers/\{person_id\}/case/(start|\{case_id\}/(actions/\{action_id\}/(handover|ticket|exception|reopen)|verify|complete|evidence-pack))", _area("assets", "edit")),
+    (None, r"/reports/certifications(/.*)?", BUILT_IN),
     (None, r"/reports(/.*)?", _action("see_reports")),
     (frozenset({"POST"}), r"/api/v1/queries/run", _action("see_reports")),
     (frozenset(READ_METHODS), r"/api/v1/coverage-policies(/\{policy_id\})?", _action("see_reports")),
@@ -150,6 +152,7 @@ _RULES: list[tuple[frozenset[str] | None, str, tuple]] = [
     (None, r"/explore/(publisher|product)/.*", _area("suppliers", "view")),
     (None, r"/software/evidence/review", BUILT_IN),
     (None, r"/admin/software-sources(/.*)?", BUILT_IN),
+    (None, r"/admin/saas/entra", BUILT_IN),
     (None, r"/admin/observed-connections(/.*)?", BUILT_IN),
     (None, r"/(api/v1/)?software(\.csv|/.*)?", _area("assets")),
     (None, r"/search/assets", _area("assets", "view")),

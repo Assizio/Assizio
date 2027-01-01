@@ -1,6 +1,9 @@
 """Software catalogue and versioned read API."""
 from dataclasses import asdict
 from urllib.parse import urlencode
+from typing import Literal
+
+from itsdangerous import BadData, URLSafeTimedSerializer
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
@@ -12,7 +15,7 @@ from app.deps import api_user, form_fields, get_db, user_dep
 from app.models import User
 from app.platform.services import permissions
 from app.platform.services.api_v1 import Error, Page, bounds, page_response
-from app.register.services import software_links, software_query, software_views
+from app.register.services import software_corrections, software_links, software_query, software_views
 from app.security import require_csrf
 
 router = APIRouter()
@@ -260,6 +263,51 @@ def create_pre_install_decision(
 def product_page(product: str, request: Request, db: Session = Depends(get_db),
                  user: User = Depends(user_dep("viewer"))):
     return software_views.page(request, db, user, detail=product)
+
+
+@router.post("/software/{product}/correction/{step}")
+def correct_name(product: str, step: Literal["preview", "apply"], request: Request,
+                 db: Session = Depends(get_db), user: User = Depends(user_dep("editor", unlimited=True)),
+                 _csrf: object = Depends(require_csrf), form: dict[str, str] = Depends(form_fields)):
+    from app.platform.services.form_errors import FieldError
+
+    scope = software_query.reader(db, user, request.query_params)
+    context = software_views.product_context(request.query_params)
+    if context["delivery"] != "installed" or not software_corrections.permitted(db, scope, user):
+        raise HTTPException(403, "Company-wide permission to review installed software is required.")
+    signer = URLSafeTimedSerializer(request.app.state.settings.secret_key, salt="software-correction")
+    identity = [user.id, scope.company, product]
+    expected = None
+    if step == "apply":
+        try:
+            bound, proposal, expected = signer.loads(form.get("preview", ""), max_age=1800)
+        except BadData:
+            raise HTTPException(400, "The preview is invalid or has expired. Preview again.") from None
+        if bound != identity:
+            raise HTTPException(403, "Preview this product with your own account.")
+    else:
+        proposal = [form.get("kind", ""), form.get("name", "").strip(), form.get("undo", "")]
+    values = dict(kind=proposal[0], name=proposal[1])
+    try:
+        result = software_corrections.review(db, scope, user, product, proposal, expected=expected)
+    except PermissionError:
+        raise HTTPException(403, "Company-wide reconciliation access is required.") from None
+    except (software_corrections.Changed, ValueError) as exc:
+        db.rollback()
+        if expected is not None or isinstance(exc, software_corrections.Changed):
+            raise HTTPException(409, "This correction has changed. Review the current evidence and preview again.") from None
+        values["errors"] = [FieldError(str(exc), "name")]
+    else:
+        if step == "apply":
+            db.commit()
+            request.session["flash"] = "Name correction undone." if result["undo"] else "Name correction applied."
+            query = urlencode({"company_id": scope.company, "context": context["context"]})
+            if result["undo"]:
+                # Removing an alias can split the last observation off this URL.
+                return RedirectResponse(f"/software?{query}", status_code=303)
+            return RedirectResponse(f"/software/{product}?{query}#corrections", status_code=303)
+        values.update(result=result, token=signer.dumps((identity, proposal, result["version"])))
+    return software_views.page(request, db, user, detail=product, correction=values)
 
 
 @router.post("/software/{product}/decision")

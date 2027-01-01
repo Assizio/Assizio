@@ -3,7 +3,9 @@
 {% from "_macros.html" import page_head, move_buttons, delete_button, form_errors, field_error, invalid with context %}
 {% block title %}Categories &middot; {{ branding.product_name }}{% endblock %}
 {% block content %}
-{{ page_head("Categories", purpose="The groups every asset is filed under, with their tag prefixes and the fields they use.") }}
+{% call page_head("Categories", purpose="The groups every asset is filed under, with their tag prefixes and the fields they use.") %}
+  <a class="btn" href="#add-category">Add category</a>
+{% endcall %}
 
 {% from "_page_intro.html" import page_intro %}
 {% call page_intro("What categories can change", "Built-in ones can be renamed and hidden, never deleted", "/help/categories") %}
@@ -15,50 +17,72 @@
 <div class="card">
   {% if entries %}
   <div class="table-wrap">
-    <table>
+    <table class="settings-table--compact">
       <thead>
         <tr>
           <th scope="col">Category</th>
           <th scope="col">Tag prefix</th>
           <th scope="col">Subtypes</th>
-          <th scope="col">Status</th>
-          <th scope="col">Assets</th>
-          <th scope="col">Actions</th>
+          <th scope="col">Type</th>
+          <th scope="col" class="num">Assets</th>
+          <th scope="col" class="col-order">Order</th>
+          <th scope="col" class="col-actions">Actions</th>
         </tr>
       </thead>
       <tbody>
         {% for key, entry in entries.items() %}
         {% set used = counts.get(key, 0) %}
-        <tr>
+        {% set sym = category_symbols.get(key, 'i-tag') %}
+        <tr{% if not entry.is_active %} class="is-muted-row"{% endif %}>
           <td class="c-title">
-            <a href="/admin/categories/{{ key }}/edit">{{ entry.label }}</a>
-            <span class="badge {{ 'muted' if entry.built_in else 'info' }}">{{ 'Built-in' if entry.built_in else 'Custom' }}</span>
+            <div class="cat-cell">
+              <span class="cat-cell__ico" aria-hidden="true"><svg class="i"><use href="/static/icons/sprite.svg#{{ sym }}"></use></svg></span>
+              <a class="cat-cell__name" href="/admin/categories/{{ key }}/edit">{{ entry.label }}</a>
+            </div>
           </td>
-          <td>{{ entry.tag_prefix }}</td>
+          <td><span class="prefix-chip">{{ entry.tag_prefix }}</span></td>
           <td>
-            {% if entry.subtypes|length > 3 %}{{ entry.subtypes|length }} suggestions
-            {%- elif entry.subtypes %}{{ entry.subtypes[:3]|join(', ') }}
-            {%- else %}Not set{% endif %}
+            {% if entry.subtypes %}
+            {% set shown_subtypes = entry.subtypes[:2] %}
+            <div class="subtype-pills">
+              {% for st in shown_subtypes %}
+              <span class="subtype-pill">{{ st }}</span>
+              {% endfor %}
+              {% if entry.subtypes|length > 2 %}
+              <span class="subtype-pill subtype-pill--more">+{{ entry.subtypes|length - 2 }}</span>
+              {% endif %}
+            </div>
+            {% else %}
+            <span class="type-plain">Not set</span>
+            {% endif %}
           </td>
           <td>
-            <span class="badge {{ 'quiet' if entry.is_active else 'muted' }}">{{ 'Available' if entry.is_active else 'Hidden' }}</span>
+            {% if not entry.is_active %}
+            <span class="badge muted">Hidden</span>
+            {% elif not entry.built_in %}
+            <span class="badge info">Custom</span>
+            {% else %}
+            <span class="type-plain">Built-in</span>
+            {% endif %}
           </td>
-          <td>
+          <td class="num">
             {% if used %}
             <a href="/assets?category={{ key | urlencode }}">{{ used }}</a>
-            {% else %}0{% endif %}
+            {% else %}<span class="muted">0</span>{% endif %}
           </td>
-          <td>
+          <td class="col-order">
+            {{ move_buttons('/admin/categories/' ~ key ~ '/move', loop.first, loop.last, entry.label) }}
+          </td>
+          <td class="col-actions">
             <div class="row-actions">
-              {{ move_buttons('/admin/categories/' ~ key ~ '/move', loop.first, loop.last, entry.label) }}
-              <form method="post" action="/admin/categories/{{ key }}/active">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                <input type="hidden" name="active" value="{{ '0' if entry.is_active else '1' }}">
-                <button type="submit" class="btn ghost small">{{ 'Hide' if entry.is_active else 'Restore' }}<span class="visually-hidden"> {{ entry.label }}</span></button>
-              </form>
               {% if not entry.built_in and used == 0 %}
               {{ delete_button('/admin/categories/' ~ key ~ '/delete', 'Delete the category ' ~ entry.label ~ '?', entry.label) }}
               {% endif %}
+              <form method="post" action="/admin/categories/{{ key }}/active">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="active" value="{{ '0' if entry.is_active else '1' }}">
+                <button type="submit" class="btn secondary small btn--fixed-act">{{ 'Hide' if entry.is_active else 'Restore' }}<span class="visually-hidden"> {{ entry.label }}</span></button>
+              </form>
             </div>
           </td>
         </tr>
@@ -71,7 +95,7 @@
   {% endif %}
 </div>
 
-<form method="post" action="/admin/categories">
+<form id="add-category" method="post" action="/admin/categories">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <fieldset>
     <legend>Add a custom category</legend>

@@ -482,23 +482,23 @@ canonical_example: {{ delete_button(delete_url, "Delete this item?", row.name) }
 </form>
 {%- endmacro %}
 
-{# Up and down arrows next to each other; the first row has no up and the last no down, and a gap keeps the other
-   arrow in its column. #}
+{# Up and down arrows joined in a segmented pair (Aurora R4): boundary rows render a disabled button
+   instead of an empty hole so every row's Order controls lock onto exact vertical rails. #}
 {# @component
 when_to_use: Reorder a row with up and down buttons. Import with context for CSRF.
 not_for: Changing the sort order of a report.
 canonical_example: {{ move_buttons(move_url, loop.first, loop.last, row.name) }}
 #}{% macro move_buttons(action, is_first, is_last, name) -%}
-<div class="row-actions">
+<div class="order-pair" role="group" aria-label="Reorder {{ name }}">
   {% for direction, shown in (("up", not is_first), ("down", not is_last)) %}
   {% if shown %}
   <form method="post" action="{{ action }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="direction" value="{{ direction }}">
-    <button type="submit" class="btn secondary small icon-action" title="Move {{ direction }}">{{ icon("arrow-" ~ direction) }}<span class="visually-hidden">Move {{ name }} {{ direction }}</span></button>
+    <button type="submit" class="btn secondary small icon-action order-pair__btn" title="Move {{ direction }}">{{ icon("arrow-" ~ direction) }}<span class="visually-hidden">Move {{ name }} {{ direction }}</span></button>
   </form>
   {% else %}
-  <span class="icon-action-gap" aria-hidden="true"></span>
+  <button type="button" class="btn secondary small icon-action order-pair__btn is-boundary" disabled aria-disabled="true" title="Already {{ 'first' if direction == 'up' else 'last' }}">{{ icon("arrow-" ~ direction) }}<span class="visually-hidden">{{ name }} is already {{ 'first' if direction == 'up' else 'last' }}</span></button>
   {% endif %}
   {% endfor %}
 </div>

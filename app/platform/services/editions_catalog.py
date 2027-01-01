@@ -79,11 +79,11 @@ ADDON_MODULES: tuple[AddonModuleCard, ...] = (
                 "ISO 27001 audit pack, custom report builder, daily trend graphs, multi-company support, tag-based access limits, and MCP assistant access.",
             ),
         ),
-        included_summary="Included connectors and capabilities (8 sources)",
+        included_summary="Included connectors and capabilities (14 sources)",
         included_details=(
-            "Microsoft Defender for Endpoint, Tenable Vulnerability Management, Microsoft Azure, VMware vCenter, "
-            "Microsoft Configuration Manager, Snow License Manager, Freshservice contracts, On-Site Collector, "
-            "business services, observed server connections, coverage and staleness alerts, custom roles, and service accounts."
+            "Microsoft Defender for Endpoint, Tenable Vulnerability Management, Microsoft Azure, AWS, VMware vCenter, "
+            "Microsoft Configuration Manager, Snow License Manager, Freshservice contracts, On-Site Collector, Okta, Google Workspace, "
+            "Jamf Pro, FleetDM, CrowdStrike Falcon, business services, observed server connections, coverage and staleness alerts, custom roles, and service accounts."
         ),
         preview_label="Explorer blast-radius simulation",
         preview_light="img/editions/blast-radius-light.webp",
@@ -134,7 +134,7 @@ ADDON_CONNECTOR_GROUPS: tuple[AddonConnectorGroup, ...] = (
         module_key=entitlements.INTELLIGENCE,
         module_name="Assizio Intelligence",
         accent_tone="intelligence",
-        count_label="8 sources",
+        count_label="14 sources",
         items=(
             AddonConnectorItem(
                 name="Microsoft Defender for Endpoint",
@@ -155,6 +155,24 @@ ADDON_CONNECTOR_GROUPS: tuple[AddonConnectorGroup, ...] = (
                 details="Uses read-only Azure Resource Graph queries to inventory cloud infrastructure, private endpoints, and service links.",
             ),
             AddonConnectorItem(
+                name="AWS",
+                icon="cloud",
+                brings="EC2 instances and optional IAM roles, users and access key ages.",
+                details="Checks the AWS account and inventories selected regions with read-only AWS APIs.",
+            ),
+            AddonConnectorItem(
+                name="Okta",
+                icon="people",
+                brings="People, groups, applications, OAuth grants and signing key dates.",
+                details="Review directly reported assignments and use later account states to verify offboarding.",
+            ),
+            AddonConnectorItem(
+                name="Google Workspace",
+                icon="people",
+                brings="People, groups, administrative roles and optional OAuth grants.",
+                details="Reads directory evidence from a verified customer. Reading OAuth grants requires separate permission.",
+            ),
+            AddonConnectorItem(
                 name="VMware vCenter",
                 icon="vm",
                 brings="Virtual machines, clusters, and power states.",
@@ -171,6 +189,24 @@ ADDON_CONNECTOR_GROUPS: tuple[AddonConnectorGroup, ...] = (
                 icon="licence",
                 brings="On-premises software and hardware inventory.",
                 details="Reads inventory from Snow License Manager APIs to enrich device sightings and software reconciliation.",
+            ),
+            AddonConnectorItem(
+                name="CrowdStrike Falcon",
+                icon="shield",
+                brings="Device inventory, sensor contact and prevention policy status.",
+                details="Reads devices and their reported prevention policy status for one Falcon customer.",
+            ),
+            AddonConnectorItem(
+                name="Jamf Pro",
+                icon="desktop",
+                brings="Mac hardware, macOS versions, FileVault and applications.",
+                details="Reads Jamf Pro cloud computer inventory for device coverage and software checks.",
+            ),
+            AddonConnectorItem(
+                name="FleetDM",
+                icon="desktop",
+                brings="Mac and Linux hardware, disk encryption and software.",
+                details="Reads Fleet cloud hosts and their software lists for device coverage and software checks.",
             ),
             AddonConnectorItem(
                 name="Freshservice contracts",

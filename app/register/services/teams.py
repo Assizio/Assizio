@@ -28,18 +28,21 @@ import io
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from itertools import batched
 from typing import Any
 
 from cryptography.fernet import InvalidToken
-from sqlalchemy import func, select, text
+from sqlalchemy import and_, func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.connectors import entra
 from app.connectors.base import ConnectorError, HttpClient, strip_nul
 from app import constants
-from app.models import AccessLimit, AppSetting, Asset, SignInAccount, Tag, Team, TeamMember, User, utcnow
-from app.platform.services import access, app_settings, audit
+from app.models import (
+    AccessLimit, AppSetting, Asset, Company, CompanyTenant, SignInAccount, Tag, Team, TeamMember, User, utcnow,
+)
+from app.platform.services import access, app_settings, audit, webhook_events
 from app.register.services import entra_states as leavers
 from app.collaboration.services import notify_sources  # #268
 from app.register.services.assets import form_bool
@@ -127,8 +130,18 @@ def rename(db: Session, team: Team, name: str, actor: str, actor_user: User | No
     old_key, old_name = team.name_key, team.name
     try:
         with db.begin_nested():  # a team created with this name meanwhile: refused, nothing moved (2.12.0)
-            moved = (db.query(Asset).filter(func.lower(func.btrim(Asset.owner_group)) == old_key)
-                     .update({Asset.owner_group: name}, synchronize_session=False))
+            # Preserve the actual old spelling, including spaces and case. UPDATE FROM
+            # a locked CTE also works on PostgreSQL 17 without RETURNING OLD.
+            owned = (select(Asset.id, Asset.owner_group).where(
+                func.lower(func.btrim(Asset.owner_group)) == old_key, Asset.owner_group != name)
+                .order_by(Asset.id).with_for_update().cte("owned"))
+            rows = db.execute(update(Asset).where(Asset.id == owned.c.id).values(owner_group=name)
+                              .returning(Asset.company_id, Asset.id, owned.c.owner_group)
+                              .execution_options(synchronize_session="fetch"))
+            moved = 0
+            for batch in batched(rows, 1000):
+                moved += len(batch)
+                webhook_events.asset_edits(db, "owner_group", [(company, aid, old) for company, aid, old in batch])
             team.name, team.name_key = name, name.lower()
             db.flush()
     except IntegrityError:
@@ -506,6 +519,53 @@ def import_tenants(db: Session) -> list[str]:
     from app.platform.services.companies import listed_tenants
 
     return list(dict.fromkeys([config.tenant_id, *listed_tenants(db)]))
+
+
+def directory_bindings():
+    """Current Directory tenant/company pairs, with the same default as Microsoft 365 listings.
+
+    Only the configured home tenant may use the first company without an explicit mapping.
+    Read the setting and overrides in the same statement, including after a Graph request.
+    """
+    listed = select(CompanyTenant.tenant_id, CompanyTenant.company_id)
+    home = func.lower(AppSetting.value["tenant_id"].as_string())
+    first = select(func.min(Company.id)).scalar_subquery()
+    primary = select(home, first).where(
+        AppSetting.key == DIRECTORY_KEY, home.regexp_match(_GUID_RE.pattern),
+        ~select(CompanyTenant.id).where(CompanyTenant.tenant_id == home).exists(),
+    )
+    return listed.union_all(primary).subquery()
+
+
+def import_tenant_companies(db: Session, tenants: list[str]) -> dict[str, int]:
+    """Capture the actual import scope before the read. An unlisted tenant has no default owner."""
+    bindings = directory_bindings()
+    return dict(db.execute(select(bindings).where(bindings.c.tenant_id.in_(tenants))).all())
+
+
+def directory_tenants(company_id: int):
+    bindings = directory_bindings()
+    return select(bindings.c.tenant_id).where(bindings.c.company_id == company_id)
+
+
+def review_directory_tenant(tenant_column, company_id: int):
+    """A directory account has no company of its own. Never inherit another tenant's retained snapshot.
+
+    Before directory settings existed a standalone register could have unlisted accounts.
+    Retain those only while both the single company and absence of bindings still hold.
+    """
+    bindings = directory_bindings()
+    listed = select(bindings.c.tenant_id).where(bindings.c.company_id == company_id)
+    legacy = select(func.min(Company.id)).correlate(None).having(func.count(Company.id) == 1).scalar_subquery()
+    return or_(
+        func.lower(tenant_column).in_(listed),
+        and_(~select(bindings.c.tenant_id).exists(), legacy == company_id),
+    )
+
+
+def directory_company(db: Session, tenant: str) -> int | None:
+    bindings = directory_bindings()
+    return db.scalar(select(bindings.c.company_id).where(bindings.c.tenant_id == tenant))
 
 
 def tenant_message(tenant: str, home: str, message: str) -> str:

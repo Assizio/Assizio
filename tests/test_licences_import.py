@@ -262,6 +262,32 @@ def test_incomplete_assignments_preserve_the_tenant_snapshot(db, settings, assig
     assert snapshot(db) == before
 
 
+@pytest.mark.parametrize("fault", [
+    "non-object", "partial", "count", "no-link", "duplicate", "contradiction", "truncated-assignment",
+])
+def test_untrustworthy_licence_pages_never_confirm_removal(db, settings, fault):
+    _configure(db, settings)
+    graph = standard_graph()
+    assert run_import(db, settings, graph).ok
+    before = snapshot(db)
+    users = graph.data[entra.USERS_PATH]
+    if fault == "non-object":
+        users[0] = None
+    elif fault == "duplicate":
+        users[0] = users[1]
+    elif fault == "contradiction":
+        graph.data[entra.SKUS_PATH].pop(0)
+    elif fault == "truncated-assignment":
+        users[0]["assignedLicenses"][0]["truncated"] = True
+    else:
+        marker = {"partial": {"partial": True}, "count": {"@odata.count": len(users)},
+                  "no-link": {"@odata.nextLink": ""}}[fault]
+        graph.data[entra.USERS_PATH] = {"value": users[1:], **marker}
+    assert not run_import(db, settings, graph).ok
+    assert licences.last_import(db)["ok"] is False
+    assert snapshot(db) == before
+
+
 def test_complete_assignments_can_clear_and_replace_holdings(db, settings):
     _configure(db, settings)
     graph = standard_graph()
@@ -390,17 +416,18 @@ def test_the_cli_runs_the_import(app, db, settings, capsys):
 def test_one_tenant_failing_makes_the_whole_licence_import_fail(db, settings, monkeypatch):
     """#452: one tenant failing outright must make import_licences return ok=False."""
     _configure(db, settings)
-    monkeypatch.setattr(licences.teams, "import_tenants", lambda db: ["t-good", "t-bad"])
+    monkeypatch.setattr(licences.teams, "import_tenants", lambda db: [TENANT, "t-bad"])
     monkeypatch.setattr(
         licences, "_import_tenant",
-        lambda db, key, actor, factory, config, tenant_id, now: licences.ImportResult(
-            tenant_id == "t-good", "ok" if tenant_id == "t-good" else "refused", products=2 if tenant_id == "t-good" else 0
+        lambda db, key, actor, factory, config, tenant_id, now, owner: licences.ImportResult(
+            tenant_id == TENANT, "ok" if tenant_id == TENANT else "refused", products=2 if tenant_id == TENANT else 0
         ),
     )
     result = licences.import_licences(db, settings.encryption_key, ACTOR, now=NOW)
     assert result.ok is False and result.products == 2
-    monkeypatch.setattr(licences.teams, "import_tenants", lambda db: ["t-good"])
+    monkeypatch.setattr(licences.teams, "import_tenants", lambda db: [TENANT])
     assert licences.import_licences(db, settings.encryption_key, ACTOR, now=NOW).ok is True
+    assert licences.last_import(db)["tenant_companies"] == {TENANT: licences.teams.directory_company(db, TENANT)}
     monkeypatch.setattr(licences.teams, "import_tenants", lambda db: [])
     assert licences.import_licences(db, settings.encryption_key, ACTOR, now=NOW).ok is False
 

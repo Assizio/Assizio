@@ -562,12 +562,18 @@
 {% if records %}
 {% for record in records %}
 <div class="card">
+  {% if record.source == "crowdstrike" %}
+  <h2>CrowdStrike Falcon</h2>
+  {% else %}
   <h2>{{ record.source }} &middot; {{ record.external_id }}</h2>
+  {% endif %}
   <dl class="facts">
     <dt>Source</dt>
     <dd>{{ record.source }}</dd>
+    {% if record.source != "crowdstrike" %}
     <dt>External ID</dt>
     <dd>{{ record.external_id }}</dd>
+    {% endif %}
     {% if matched_on_labels.get(record.matched_on) %}
     <dt>Matched on</dt>
     <dd>{{ matched_on_labels[record.matched_on] }}</dd>
@@ -609,10 +615,13 @@
     <dt>{{ label }}</dt>
     <dd>{{ value }}</dd>
     {% endfor %}
+    {# Falcon's qualified sensor key contains customer IDs. The scoped Overview supplies posture. #}
+    {% if record.source != "crowdstrike" %}
     {% for key, value in (record.payload or {}).items() %}
     <dt>{{ key }}</dt>
     <dd>{{ value }}</dd>
     {% endfor %}
+    {% endif %}
   </dl>
 </div>
 {% endfor %}

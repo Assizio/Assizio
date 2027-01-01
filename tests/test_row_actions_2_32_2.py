@@ -60,24 +60,26 @@ def _assert_move(row, direction):
     name = one(row.xpath(".//a[starts-with(@href, '/admin/classification/')]"), "classification")
     assert name.get("href").endswith("/edit") and text(name)
     url = name.get("href").removesuffix("/edit") + "/move"
-    form = one(row.xpath(".//form[@action=$url and @method='post']", url=url), "move form")
-    field = one(row.xpath(".//input[@name='direction']"), "move direction")
-    assert field.get("value") == direction and field in form.iter("input")
+    pair = one(row.xpath(".//div[contains(@class,'order-pair')]"), "order pair")
+    form = one(pair.xpath("./form[@action=$url and @method='post']", url=url), "move form")
+    field = one(form.xpath(".//input[@name='direction']"), "move direction")
+    assert field.get("value") == direction
     button = one(form.xpath(".//button[@type='submit']"), "move button")
     _assert_icon(button, f"Move {direction}", f"arrow-{direction}", f"Move {text(name)} {direction}")
-    arrows = [href for href in row.xpath(".//@href") if "#i-arrow-" in href]
-    assert arrows == [f"/static/icons/sprite.svg#i-arrow-{direction}"]
-    gap = one([n for n in row.iter("*") if "icon-action-gap" in n.classes], "missing arrow")
+    # R4: boundary rows keep both arrows rendered in the joined .order-pair with the boundary arrow disabled.
+    arrows = [href for href in pair.xpath(".//@href") if "#i-arrow-" in href]
+    assert arrows == ["/static/icons/sprite.svg#i-arrow-up", "/static/icons/sprite.svg#i-arrow-down"]
+    boundary = one(pair.xpath("./button[@type='button'][@disabled]"), "disabled boundary arrow")
+    assert "is-boundary" in boundary.classes and boundary.get("aria-disabled") == "true"
     siblings = "preceding-sibling::*" if direction == "down" else "following-sibling::*"
-    assert gap in form.xpath(siblings)
+    assert boundary in form.xpath(siblings)
 
 
 def test_classification_order_is_two_arrows_side_by_side(admin_client):
     page = admin_client.get("/admin/classification").text
     doc = document_fromstring(page)
     assert not any(text(button).endswith(("Move up", "Move down")) for button in doc.iter("button"))
-    levels = [row for row in doc.xpath("//tbody/tr") if row.xpath(".//form[contains(@action, '/move')]")
-              or any("icon-action-gap" in n.classes for n in row.iter("*"))]
+    levels = [row for row in doc.xpath("//tbody/tr") if row.xpath(".//div[contains(@class, 'order-pair')]")]
     assert len(levels) >= 2
     _assert_move(levels[0], "down")
     _assert_move(levels[-1], "up")

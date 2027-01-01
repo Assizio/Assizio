@@ -4,11 +4,20 @@
 {% block title %}{{ label }} &middot; Connectors &middot; {{ branding.product_name }}{% endblock %}
 
 {% block content %}
-{% call page_head(label, suffix="configuration") %}
-    <a class="btn secondary" href="/integrations">All connectors</a>
+{% set split = source_purpose is defined %}
+{% call page_head(label, suffix="" if split else "configuration", purpose=source_purpose if split else none) %}
+    {% if split and integration %}
+      <form method="post" action="{{ base }}/test">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="btn secondary" type="submit">Test connection</button>
+      </form>
+    {% else %}
+      <a class="btn secondary" href="/integrations">All connectors</a>
+    {% endif %}
   {% endcall %}
 
 {{ form_errors(errors, field_ids) }}
+{% if split %}<div class="cert-layout cert-console">{% endif %}
 
 <form method="post" action="{{ form_action }}" class="form-sheet"{% if secrets_mode == 'collector' and integration is not none %} data-collector-key="{{ collector_key }}" data-collector-kid="{{ collector_kid }}" data-connection-id="{{ integration.id }}"{% endif %}>
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -16,8 +25,9 @@
   <div class="errors" data-collector-problem hidden role="alert" tabindex="-1"></div>
   {% endif %}
   <fieldset>
-  <legend>Connection</legend>
-  <p class="form-purpose">What this connection is called and the company its new assets and people go to. Names are unique, so a further connection of this kind is called by the next free number until it is renamed.</p>
+  <legend>{{ "Connection details" if split else "Connection" }}</legend>
+  {% if split %}<p class="form-purpose">Choose a unique name for this company’s connection.</p>
+  {% else %}<p class="form-purpose">What this connection is called and the company its new assets and people go to. Names are unique, so a further connection of this kind is called by the next free number until it is renamed.</p>{% endif %}
   <div class="form-grid">
     <div>
       <label for="field-name">Name *</label>
@@ -60,6 +70,9 @@
   <fieldset>
   <legend>Settings</legend>
   <p class="form-purpose">How the register connects to {{ label }}. A saved secret is never shown again.</p>
+  {% if split and integration %}
+  <p class="help">Leave a saved credential blank to keep it. To remove access, clear all credentials together.</p>
+  {% endif %}
   {% if secrets_mode == 'later' %}
   <p class="help">Save first, then type the passwords. This connection has no id yet, and each password is encrypted to it.</p>
   {% endif %}
@@ -73,7 +86,7 @@
         <span class="badge {{ 'ok' if secret_state.get(spec.key) else 'muted' }}">
           {{ 'Set' if secret_state.get(spec.key) else 'Not set' }}
         </span>
-        <label for="clear-{{ spec.key }}"><input type="checkbox" id="clear-{{ spec.key }}" name="clear_{{ spec.key }}" value="1"> Clear</label>
+        <label for="clear-{{ spec.key }}"><input type="checkbox" id="clear-{{ spec.key }}" name="clear_{{ spec.key }}" aria-label="Clear {{ spec.label }}" value="1"> Clear</label>
       </div>
       {% elif spec.secret and secrets_mode == 'waiting' %}
       <p class="help">{{ collector.name }} has not registered yet, so its passwords cannot be typed here. Register it first, then type them.</p>
@@ -83,13 +96,14 @@
         <span class="badge {{ 'ok' if secret_state.get(spec.key) else 'muted' }}">
           {{ 'Saved' if secret_state.get(spec.key) else 'Not set' }}
         </span>
-        <label for="clear-{{ spec.key }}"><input type="checkbox" id="clear-{{ spec.key }}" name="clear_{{ spec.key }}" value="1"> Clear</label>
+        <label for="clear-{{ spec.key }}"><input type="checkbox" id="clear-{{ spec.key }}" name="clear_{{ spec.key }}" aria-label="Clear {{ spec.label }}" value="1"> Clear</label>
       </div>
       {% elif spec.choices %}
       <select id="field-{{ spec.key }}" name="{{ spec.key }}"{{ invalid(errors, spec.key) }}>
-        <option value=""></option>
+        {% set labels = {"yes": "Yes", "no": "No", "api_token": "API token", "private_key_jwt": "Private key JWT"} %}
+        <option value="">{% if spec.required %}Choose an option{% elif (split or kind == "defender") and spec.choices[0] in labels %}Default ({{ labels[spec.choices[0]] }}){% else %}Use default{% endif %}</option>
         {% for choice in spec.choices %}
-        <option value="{{ choice }}" {% if values.get(spec.key) == choice %}selected{% endif %}>{{ choice }}</option>
+        <option value="{{ choice }}" {% if values.get(spec.key) == choice %}selected{% endif %}>{{ labels.get(choice, choice) if split or kind == "defender" else choice }}</option>
         {% endfor %}
       </select>
       {% elif spec.multiline %}
@@ -121,8 +135,17 @@
   <p class="help"><strong>Observed connections, last daily run{% if observed_run.at %} ({{ observed_run.at }} UTC){% endif %}:</strong> {{ observed_run.message }} {% if observed_run.state not in ('ok',) %}<span class="badge warn">Not observing</span>{% endif %}{% if entitled("intelligence") %} Settings and the noise list are under <a href="/admin/observed-connections">Observed connections</a>.{% endif %}</p>
   {% endif %}
   </fieldset>
-  <p class="actions form-actions"><button type="submit" class="btn">Save changes</button></p>
+  <p class="actions form-actions"><button type="submit" class="btn">Save changes</button>{% if split %}<a class="btn secondary" href="/integrations">Cancel</a>{% endif %}</p>
 </form>
+{% if split %}
+  <aside class="cert-stack connection-health" aria-label="Connection health">
+    {% if kind == "aws" %}{% include "_aws_health.html" %}
+    {% elif kind == "crowdstrike" %}{% include "_falcon_health.html" %}
+    {% elif kind in ("jamf", "fleetdm") %}{% include "_endpoint_health.html" %}
+    {% elif kind in ("okta", "google_workspace") %}{% include "_directory_health.html" %}{% endif %}
+  </aside>
+</div>
+{% endif %}
 
 {% if integration is not none %}
 {% if integration.kind in ('snow', 'configmgr') and request.state.user.company_id == integration.company_id %}
@@ -149,6 +172,7 @@
 </div>
 {% endif %}
 <div class="grid cols-2">
+  {% if not split %}
   <div class="card">
     <h2>Test connection</h2>
     {% if collector is not none %}
@@ -161,20 +185,21 @@
       <button type="submit" class="btn secondary">Test</button>
     </form>
   </div>
+  {% endif %}
   <div class="card">
     <h2>Sync</h2>
     <p class="help">
       {% if collector is not none %}
       {{ collector.name }} runs this connection. Sync now asks it to sync at its next contact; the result appears on the runs page.
       {% else %}
-      A sync runs in the background; its result appears on the runs page.
+      A sync runs in the background. Check Runs for the result.
       {% endif %}
-      The connector must be enabled.
+      {% if not integration.enabled %}Enable this connection before starting a sync.{% endif %}
     </p>
-    <p>
+    <div class="actions">
       <form method="post" action="{{ base }}/sync">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <button type="submit" class="btn secondary">Sync now</button>
+        <button type="submit" class="btn secondary"{% if not integration.enabled %} disabled{% endif %}>Sync now</button>
       </form>
       <form method="post" action="{{ base }}/toggle">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -185,7 +210,7 @@
       {% if integration.company_id == request.state.user.company_id %}
       <a class="btn secondary" href="{{ base }}/runs">Runs</a>
       {% endif %}
-    </p>
+    </div>
   </div>
 </div>
 {% endif %}

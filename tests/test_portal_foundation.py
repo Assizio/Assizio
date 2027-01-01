@@ -27,6 +27,9 @@ from app.platform.services import portal, sso
 # Every route a staff account may reach. Adding one here is a decision: the portal shows only the person's own
 # items, so a route on this list must check that itself.
 STAFF_ROUTES = {
+    # DDR-049. Assignment, subject and company are rechecked for every personal access review.
+    ("GET", "/reports/certifications/{campaign_id}/items/{item_id}"),
+    ("POST", "/reports/certifications/{campaign_id}/items/{item_id}"),
     ("GET", "/"),                                   # redirects staff to /my-assets
     ("POST", "/list-views"),  # only the person’s own portal, notifications and search
     ("GET", "/list-views/manage"),
@@ -132,7 +135,8 @@ def test_only_the_listed_routes_are_open_to_staff(app):
         expected = {
             (m, p)
             for m, p in expected
-            if p not in ("/my-assets/nhi-ownership/{suggestion_id}", "/my-assets/offboarding-handover/{action_id}")
+            if not p.startswith("/reports/certifications/")
+            and p not in ("/my-assets/nhi-ownership/{suggestion_id}", "/my-assets/offboarding-handover/{action_id}")
         }
     reachable = _staff_reachable(app)
     assert reachable == expected, (

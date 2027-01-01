@@ -36,7 +36,9 @@ CONNECTOR_PAGES: dict[str, dict] = {
             "seen, its health and onboarding status, risk score, exposure level and Entra device ID. Defender does not "
             "report a serial number, so devices are matched on the Entra device ID first. The connector also reads each "
             "device's installed software, and counts the software past end of support and the software reaching it "
-            "soon for the trend graphs. Two things are optional. Switch on Observe server connections and a daily "
+            "soon for the trend graphs. To see individual vulnerabilities in Governance, Exposures, switch on "
+            "Collect individual CVEs from Defender TVM. This is off by default. Separately, if you switch on "
+            "Observe server connections, a daily "
             "job reads which servers connected to which over the last 14 days, and sends what it finds to "
             "Suggestions for a person to accept or dismiss."
         ),
@@ -46,6 +48,8 @@ CONNECTOR_PAGES: dict[str, dict] = {
             "The directory (tenant) ID, the application (client) ID and a client secret. The secret is encrypted and "
             "never shown again.",
             "Microsoft limits Defender to 100 calls a minute for machines and 30 a minute for software.",
+            "For individual CVEs, grant the Defender for Endpoint application permission Vulnerability.Read.All "
+            "with admin consent. Device and software inventory can run without it.",
             "Only for Observe server connections: one more Microsoft Graph application permission on the same app "
             "registration, ThreatHunting.Read.All, with admin consent. It reads every advanced hunting table, but the "
             "register asks only for server network connections, once a day, and keeps totals for each day, never the "
@@ -54,7 +58,8 @@ CONNECTOR_PAGES: dict[str, dict] = {
         ],
         "test": (
             "Save the settings, then choose Test. The register requests a token and then reads one device, and the "
-            "message says that Defender for Endpoint is reachable, or what failed."
+            "message says that Defender for Endpoint is reachable, or what failed. To check TVM access, enable the "
+            "connection, choose Sync now and review the latest run."
         ),
         "fails": [
             "Check that Machine.Read.All and Software.Read.All are granted with admin consent on the app registration.",
@@ -62,6 +67,8 @@ CONNECTOR_PAGES: dict[str, dict] = {
             "recommends less than 12, so enter a new one before the old one expires.",
             "If the software counts cannot be collected, the devices still update and the run says so. The previous "
             "counts are kept, with their own time.",
+            "If TVM access is denied, check the permission and consent. For a rate limit, retry later. "
+            "A partial read cannot close a finding. Check for a later complete assessment of that device.",
             "Each run appears in the connection's run history, under Runs in its row menu on the Connectors page, "
             "and in the audit log.",
         ],
@@ -105,9 +112,10 @@ CONNECTOR_PAGES: dict[str, dict] = {
         "reads": (
             "Scanned hosts, including network devices without an agent: host names, IP and MAC addresses, the operating "
             "system, the serial number of a network device, up to 20 tags, and the last time the asset was seen. Web "
-            "applications are skipped. Each sync also exports the open and reopened vulnerabilities that Tenable found or "
-            "fixed in the last 30 days, and counts them per device by severity: critical, high, medium and low. "
-            "Informational findings are left out."
+            "applications are skipped. Tenable exports vulnerabilities found or fixed in the last 30 days. "
+            "Device counts include open and reopened vulnerabilities from low to critical severity. "
+            "Governance, Exposures lists individual CVEs. A plugin can report several CVEs or none, "
+            "so the number of findings can differ from the device counts."
         ),
         "needs": [
             "API keys (an access key and a secret key) for a user with the Basic role or higher, or with the privilege "
@@ -117,14 +125,18 @@ CONNECTOR_PAGES: dict[str, dict] = {
         ],
         "test": (
             "Save the settings, then choose Test. The register makes one call to Tenable's asset list and reports that "
-            "Tenable is connected, with the number of assets when Tenable returns it."
+            "Tenable is connected, with the number of assets when Tenable returns it. Enable the connection "
+            "and choose Sync now to test both exports. Compare a device with a recent scan in Tenable."
         ),
         "fails": [
             "A sync waits for Tenable's asset export to finish, which can take several minutes. The run fails if Tenable "
             "reports the export as failed or cancelled.",
             "If the keys belong to a user with the Read-Only role, the export is refused. Give the user the Basic role "
             "or higher, with Can View on the assets.",
-            "If the vulnerability counts cannot be collected, the devices still update and the run says so.",
+            "If the counts are incomplete, check the date of the earlier measurement and the latest run. "
+            "Device inventory can still update.",
+            "An open CVE needs a dated fix from Tenable to clear. A finding stays open if it drops out of "
+            "the export window without that evidence.",
         ],
         "microsoft": False,
     },
@@ -268,6 +280,139 @@ CONNECTOR_PAGES: dict[str, dict] = {
         ],
         "microsoft": True,
     },
+    "jamf": {
+        "title": "Jamf Pro",
+        "index": "Mac hardware, macOS versions, FileVault status and applications.",
+        "intro": "Read one Jamf Pro cloud tenant. Use a separate connection for each tenant.",
+        "reads": "The register reads Mac inventory, the last contact, FileVault status and installed applications. "
+                 "It does not ask for recovery keys. A mixed or missing FileVault status leaves encryption unknown.",
+        "needs": [
+            "Enter the tenant address, for example https://example.jamfcloud.com.",
+            "Create a dedicated API client with Read Computers permission. Enter its client ID and client secret. "
+            "The register encrypts both values.",
+        ],
+        "test": "Save the connection and choose Test connection to check access to the computer list. "
+                "Enable it and choose Sync now. Under Latest sync, check Devices with software inventory. "
+                "Expand a Mac under Device evidence to compare its encryption and software dates with Jamf Pro.",
+        "fails": [
+            "Check the address, API client permissions and secret. Enter new credentials if you change the address.",
+            "For incomplete results, check the last inventory date in Jamf Pro. An empty application list "
+            "cannot confirm that software was removed.",
+        ],
+    },
+    "fleetdm": {
+        "title": "FleetDM",
+        "index": "Mac and Linux hardware, operating systems, disk encryption and software.",
+        "intro": "Read one Fleet cloud tenant. Use a separate connection for each tenant.",
+        "reads": "The register reads Mac and Linux host details, hardware identifiers, disk encryption and software. "
+                 "It skips unsupported platforms. Key escrow alone cannot confirm that a disk is encrypted.",
+        "needs": [
+            "Enter the tenant address, for example https://example.fleetdm.com.",
+            "Enter a dedicated read-only API token with access to hosts and software. The register encrypts the token.",
+        ],
+        "test": "Save the connection and choose Test connection to check the host list. "
+                "Enable it and choose Sync now. Compare Devices with software inventory with the Mac and Linux "
+                "totals under Latest sync. Expand a host under Device evidence to check the observation dates.",
+        "fails": [
+            "Check the address, API token and access to individual host details.",
+            "Each sync checks software for the first 5,000 supported hosts in ID order. Later hosts contribute "
+            "inventory and available encryption evidence. The first failed detail request stops further software "
+            "checks for this run. Check the token permissions and try again after any rate limit clears.",
+            "If host details omit software or return an empty list, earlier observations remain on record.",
+        ],
+    },
+    "crowdstrike": {
+        "title": "CrowdStrike Falcon",
+        "index": "Device inventory, sensor contact and prevention policy status.",
+        "intro": "Use a separate connection for each Falcon customer and region.",
+        "reads": "The register reads device details, sensor version, last contact, sensor functionality and "
+                 "whether the device applied its prevention policy. It takes no action on hosts.",
+        "needs": [
+            "Choose us-1, us-2 or eu-1 and enter the 32 hexadecimal characters of the customer ID without the checksum.",
+            "Create a dedicated API client with Hosts read permission only. Enter its client ID and secret.",
+        ],
+        "test": "Save and choose Test connection to check one device against the customer ID. "
+                "Enable the connection and choose Sync now. Under Latest sync, check Recent contact, Prevention "
+                "policy applied and Reduced functionality separately. Open Device evidence to compare dates.",
+        "fails": [
+            "Check the cloud region, customer ID, client credentials and access to at least one host.",
+            "An empty list or missing host details leaves earlier evidence in place.",
+            "A partial sync can leave contact or policy status unknown. Check each observation date.",
+            "For a coverage gap, check the sensor in Falcon. Recent contact alone cannot establish that the "
+            "prevention policy was applied or that the sensor is working fully.",
+        ],
+    },
+    "okta": {
+        "title": "Okta",
+        "index": "Accounts, direct group memberships, app access and signing keys.",
+        "intro": "Read one Okta organisation. Add a separate connection for another directory.",
+        "reads": "The register reads users, including deprovisioned accounts. Groups and applications are on by "
+                 "default. The application read covers assignments, OAuth grants and signing key dates. "
+                 "Factor checks are off by default. Enrolment for an active user cannot establish enforcement.",
+        "needs": [
+            "Enter the HTTPS tenant URL on okta.com, oktapreview.com or okta-emea.com and the organisation ID beginning with 00o.",
+            "Use a dedicated, read-only administrator token or supply service app JSON with client_id, key_id "
+            "and a PKCS#8 RSA private_key.",
+            "Grant okta.orgs.read and okta.users.read. For groups or apps, add okta.groups.read or okta.apps.read.",
+        ],
+        "test": "Choose Test connection to check the organisation and sample the account list. Enable the "
+                "connection, choose Sync now and compare the account and app access totals under Latest sync.",
+        "fails": ["Check the organisation ID and tenant URL. For another organisation, add a connection. "
+                  "Enter fresh credentials when changing authentication.",
+                  "Check optional permissions and rate limits for any incomplete reads. Okta admin roles show "
+                  "as unavailable. A missing account cannot confirm a departure."],
+    },
+    "google_workspace": {
+        "title": "Google Workspace",
+        "index": "Accounts, direct group memberships, administrator roles and OAuth app access.",
+        "intro": "Read one Google Workspace customer. Add a separate connection for each customer.",
+        "reads": "The register reads accounts and reported MFA flags. It includes groups and admin role assignments "
+                 "by default. You can also request OAuth grants. A grant gives no information about the app’s secrets.",
+        "needs": [
+            "Enter the customer ID beginning with C, the service account JSON key and the delegated administrator email.",
+            "Set up domain-wide delegation. Add each scope name to https://www.googleapis.com/auth/admin.directory. "
+            "including the final dot in the prefix. Start with customer.readonly and user.readonly.",
+            "For groups, grant group.readonly and group.member.readonly. For roles, grant rolemanagement.readonly.",
+            "OAuth grants are off by default. Google requires the broader user.security permission to list grants. "
+            "Enable this only if approved. Assizio reads directory data and makes no changes in Google.",
+        ],
+        "test": "Choose Test connection to check the customer and sample the account list. Enable the connection "
+                "and choose Sync now. Under Latest sync, check each requested section, including Admin roles.",
+        "fails": ["Check the customer ID, delegation and administrator permissions. Use a separate connection "
+                  "for another customer.",
+                  "If an optional read fails, check its granted scopes. Earlier evidence remains available. "
+                  "A missing entry cannot confirm that access ended."],
+    },
+    "aws": {
+        "title": "Amazon Web Services",
+        "index": "EC2 instances in selected regions and optional IAM roles, users and access key ages.",
+        "intro": "The connector reads one AWS account. Add a separate connection for each account.",
+        "reads": (
+            "EC2 instance IDs, regions, availability zones, sizes, power states and network addresses. "
+            "The optional IAM read adds roles, users, access key status and key age. "
+            "A key's age is measured at the observation date. Its last use, policies and effective permissions "
+            "remain unknown."
+        ),
+        "needs": [
+            "Enter commercial AWS regions separated by commas. Supply the expected 12-digit account ID to "
+            "check the account before reading inventory. Use a separate connection for another account.",
+            "Use a dedicated read-only access key ID and secret access key. Add a session token for temporary "
+            "credentials. Replace them before they expire. Clear the session token when changing back to "
+            "a long-term key.",
+            "Allow the connector to reach AWS STS in the first region and grant ec2:DescribeInstances in each region.",
+            "For IAM, also grant iam:ListRoles, iam:ListUsers and iam:ListAccessKeys.",
+        ],
+        "test": "Choose Test connection to check the account and sample each region. With IAM on, the test also "
+                "samples roles, users and, if a user is available, access keys. Enable the connection, choose "
+                "Sync now and check the account and EC2 totals under Latest sync. Check IAM evidence separately.",
+        "fails": [
+            "If a region fails or no instances are returned across all regions, check permissions and region names. "
+            "The previous inventory is kept.",
+            "If an IAM read fails, check the run notes for missing information. The register keeps earlier "
+            "observations for those items. Earlier evidence can also mean that credentials were cleared, the "
+            "connection is disabled or the latest run has yet to finish.",
+        ],
+    },
     "azure": {
         "title": "Microsoft Azure",
         "index": "Azure virtual machines and Arc-enabled servers, with addresses, size, power state and tags.",
@@ -406,6 +551,10 @@ CONNECTOR_PAGES: dict[str, dict] = {
             "It reports an error when nothing could be read.",
             "Without AuditLog.Read.All, or without a P1 or P2 licence, last sign-in times are skipped and the page says "
             "which. Sign-in is then shown as not known, never as never signed in.",
+            "If access evidence is incomplete, restore the missing permission and run the import again. "
+            "A certification that needs proof of a change stays open until the import confirms it.",
+            "If a linked account or app is missing from Suggestions, check that the tenant and its linked person "
+            "or asset belong to the same company.",
         ],
         "microsoft": True,
     },

@@ -1,19 +1,25 @@
 {% extends "help_page.html" %}
 {% block article %}
 {% from "_macros.html" import loop_figure, callout %}
-<p>Connectors copy device data from the tools that already see {{ branding.organisation_or_default }}'s estate, so the register finds devices nobody added by hand. Admins set them up under Settings, <a href="/integrations">Connectors</a>; they run on a schedule or with Sync now.</p>
+<p>Connectors bring evidence into the register from the tools that already see {{ branding.organisation_or_default }}'s estate, so the register finds devices nobody added by hand. Admins set them up under Settings, <a href="/integrations">Connectors</a>. They run on a schedule or with Sync now.</p>
 
 <div class="table-wrap">
 <table>
   <thead><tr><th scope="col">Connector</th><th scope="col">Brings in</th><th scope="col">Optional, off until you switch it on</th></tr></thead>
   <tbody>
-    {% if "defender" in connector_pages %}<tr><td>Microsoft Defender for Endpoint</td><td>Onboarded devices, operating system, IP addresses, installed software</td><td>Observe server connections: a daily read of which servers connect to which, sent to Suggestions for review</td></tr>{% endif %}
+    {% if "defender" in connector_pages %}<tr><td>Microsoft Defender for Endpoint</td><td>Onboarded devices, operating system, IP addresses, installed software</td><td>Observe server connections for review in Suggestions. Collect individual CVEs from Defender TVM for Exposures.</td></tr>{% endif %}
     <tr><td>Microsoft Intune</td><td>Managed devices, serial number, model, primary user</td><td>Import discovered apps: the applications Intune has found on each device</td></tr>
-    {% if "tenable" in connector_pages %}<tr><td>Tenable Vulnerability Management</td><td>Scanned assets, including network devices without an agent</td><td>None</td></tr>{% endif %}
+    {% if "tenable" in connector_pages %}<tr><td>Tenable Vulnerability Management</td><td>Scanned assets, including network devices without an agent, vulnerability counts and individual CVEs</td><td>None</td></tr>{% endif %}
     {% if "snow" in connector_pages %}<tr><td>Snow License Manager</td><td>Computers and optional installed applications from Snow</td><td>Read applications: the installed applications of each computer, or a file import of an Applications per computer report</td></tr>{% endif %}
     {% if "vcenter" in connector_pages %}<tr><td>VMware vCenter Server</td><td>Virtual machines with power state, processors and memory, and the ESXi hosts they run on</td><td>None</td></tr>{% endif %}
     {% if "configmgr" in connector_pages %}<tr><td>Microsoft Configuration Manager</td><td>Devices with the Configuration Manager client, including servers Intune does not manage, with client version, activity and serial number</td><td>Read installed applications: the software inventory of each device, or a file import of an installed applications report</td></tr>{% endif %}
-    {% if "azure" in connector_pages %}<tr><td>Microsoft Azure</td><td>Virtual machines and Arc-enabled servers from the organisation's Azure subscriptions, with size, power state, location and tags</td><td>None</td></tr>{% endif %}
+    {% if "jamf" in connector_pages %}<tr><td>Jamf Pro</td><td>Mac hardware, macOS versions, FileVault status and installed applications</td><td>None</td></tr>{% endif %}
+    {% if "fleetdm" in connector_pages %}<tr><td>FleetDM</td><td>Mac and Linux hardware, operating systems, disk encryption and installed software</td><td>None</td></tr>{% endif %}
+    {% if "crowdstrike" in connector_pages %}<tr><td>CrowdStrike Falcon</td><td>Device inventory, sensor contact and prevention policy status</td><td>None</td></tr>{% endif %}
+    {% if "okta" in connector_pages %}<tr><td>Okta</td><td>Accounts, direct group memberships, app access and signing key dates</td><td>MFA enrolment</td></tr>{% endif %}
+    {% if "google_workspace" in connector_pages %}<tr><td>Google Workspace</td><td>Accounts, direct group memberships and administrator roles</td><td>OAuth grants</td></tr>{% endif %}
+    {% if "aws" in connector_pages %}<tr><td>Amazon Web Services</td><td>EC2 instances in selected AWS regions, with size, power state and network addresses</td><td>IAM roles, users and access key ages</td></tr>{% endif %}
+    {% if "azure" in connector_pages %}<tr><td>Microsoft Azure</td><td>Virtual machines and Arc-enabled servers from the organisation's Azure subscriptions, with size, power state, location and tags</td><td>Import cloud resources such as resource groups, App Services, databases, Key Vaults and storage accounts</td></tr>{% endif %}
   </tbody>
 </table>
 </div>
@@ -22,7 +28,7 @@
 <h2>Setting up a connector</h2>
 <ol class="steps">
   <li><div>Under Settings, <a href="/integrations">Connectors</a>, choose <em>Add connector</em> and then the connector under Set up a connector, or choose Set up on its card under Available to set up. Fill in its settings and choose Save changes.</div></li>
-  <li><div>Under Test connection, choose Test. The result says what the register could reach, or which step failed and why.</div></li>
+  <li><div>Choose <em>Test</em>{% if entitled("intelligence") %} or <em>Test connection</em>{% endif %} to check access with the saved credentials. Check the first sync separately for any optional reads.</div></li>
   <li><div>Choose Enable. A connector that is not enabled never syncs.</div></li>
   <li><div>Under Sync, choose Sync now for the first run. After that the connector runs on the schedule.</div></li>
 </ol>
@@ -61,9 +67,19 @@
 <h2>More than one connection</h2>
 <p>A connector of the same kind can be added more than once, for example one connection for each Microsoft tenant your organisation lists. Choose <em>Add connector</em> at the top of the Connectors page, then the connector under <em>Add another connection</em>. Each connection has its own name. A new connection is called by the next free number until it is renamed, and no two connections can share a name.</p>
 <p>Each connection syncs on its own, with its own Sync now and its own run history. A connection that fails or is still waiting for consent does not stop the others.</p>
-<p>Two connections that find the same device share one asset.</p>
+<p>Connections can share an asset when the device identifiers agree within the same company. Check conflicting identifiers before merging records.</p>
+{% if entitled("intelligence") %}
+<h2>Read the latest sync</h2>
+<p>For AWS, Okta, Google Workspace, Jamf Pro, FleetDM and CrowdStrike Falcon, open the connection and compare <em>Latest sync</em> with <em>Last observation</em>. A test checks access. Only a sync updates the evidence.</p>
+<ul>
+  <li><em>Earlier evidence</em> comes from a previous run. Check that the connection is enabled, credentials are present and the latest run has finished.</li>
+  <li><em>Partial</em> means some information is missing. Check the affected section and the individual observation dates. Restore the required access or wait for a rate limit to clear, then sync again.</li>
+  <li>Keep credentials in the designated fields. Leave a saved credential blank to retain it. To remove access, disable the connection and clear all its credentials together. Revoke access at the provider too.</li>
+</ul>
+<p>Use separate connections for different accounts, customers or tenants. Check the company before the first sync. A full Okta or Google Workspace sync can create a person for a new, unique address. This grants no sign-in access. A matching email address alone cannot link an existing person.</p>
+{% endif %}
 
-{% if entitled("intelligence") or entitled("identity") %}
+{% if entitled("intelligence") %}
 <h2>On-site collector</h2>
 <p>Some systems can be reached only from inside your network. For those, an admin adds an on-site collector under <a href="/integrations#collectors">On-site collectors</a> on the Connectors page, gives it the registration code once, and runs it on a machine inside the network. The collector only connects out to the register; the register never connects in.</p>
 <p>A connection that a collector runs says Runs on, with the collector's name, under its name in the table. Passwords for a connection on a collector are typed on its settings page after it is saved. They are encrypted in the browser to that collector, so the register cannot read them, and only the collector can open them. Sync now asks the collector to sync at its next contact, and Test runs on the collector.</p>
@@ -77,7 +93,8 @@
 {% endif %}
 
 <h2>How matching works</h2>
-<p>Each device is matched to an existing asset by Entra device ID, then serial number, then MAC address, then host name. A connector only refreshes operating system and IP details and fills empty fields. It never overwrites what a person typed. When a device matches more than one asset, the sync creates a new asset with a note rather than guess, so someone can merge them by hand.</p>
+<p>The register checks for a previous link on the same connection first. It then checks available identifiers within the company in this order. It looks at the Entra device ID, BIOS UUID, cloud instance ID, endpoint agent ID and serial number. Some sources also use the MAC address and short host name.{% if entitled("intelligence") %} AWS, Jamf Pro, FleetDM and Falcon skip these last two checks because networks can reuse the same names and addresses.{% endif %}</p>
+<p>If several assets match, check Discovered for a separate record. A conflicting identifier on a device already linked can stop the import. Check both records before deciding whether to merge them.</p>
 
 <h2>Discovered assets</h2>
 <p>Devices with no match arrive under <a href="/discovered">Discovered</a> with no owner. For each one, either accept it, choosing its owner and classification in the small panel that opens, or retire it. Tick several rows to accept or retire them together from the bar that appears. If it duplicates an asset already in the register, retire it and add a note naming the original.</p>
@@ -122,10 +139,11 @@
 <h2>Vulnerability and end-of-life counts</h2>
 <p>Each Tenable sync also exports the open and reopened vulnerabilities (Tenable returns those it found or fixed in the last 30 days) and counts them per device by severity: critical, high, medium and low. Informational findings are left out. Each Defender sync counts installed software past end of support, and software reaching it soon, from the software inventory it already reads. Both use the permissions the connectors already have, so nothing new needs to be granted. A sync that cannot collect the counts still updates the devices and says so on its run; the previous counts are kept, with their own time.</p>
 <p>The Overview tab of each device shows the counts with the time of the sync that produced them and a link to open the tool, where you search for the device for the detail. The counts are kept every sync for trends later.</p>
-<p>From 3.10.0 installed software on a device is a summary, not a list. The Overview tab's Endpoint software and posture card shows, for each tool that reports installed software, how many titles are installed, how many are past end of support (EOS), how many the register has refused through a denied software request (Unapproved), and at most ten of the riskiest titles with the reason for each. Links open the device's full software in each tool that sees it. A device the tool stopped listing keeps its last summary, marked Stale. Business applications, the systems the organisation runs and owns, are a separate register under Inventory, Business apps.</p>
+<p>For individual CVEs, see Governance, Exposures. <a href="/help/connectors/tenable">Tenable</a> supplies them as part of the normal export. <a href="/help/connectors/defender">Defender TVM</a> needs an extra permission and a separate opt-in. Check the source and the affected device before investigating a difference in counts.</p>
+<p>The Overview tab's Endpoint software and posture card shows, for each tool that reports installed software, how many titles are installed, how many are past end of support (EOS), how many the register has refused through a denied software request (Unapproved), and at most ten of the riskiest titles with the reason for each. Where available, follow the link to inspect the software in the reporting tool. A device the tool stopped listing keeps its last summary, marked Stale. Business applications, the systems the organisation runs and owns, are a separate register under Inventory, Business apps.</p>
 
 <h2>Security reports</h2>
-<p>Two read-only reports sit under Governance. <a href="/reports/coverage">Device activity</a> compares every active device with the connectors that are switched on using the last 30 days of reported activity from midnight UTC. Where a record has no activity date, its import date counts instead. An import cannot confirm activity. A bar for each switched-on tool shows its share: Defender and Intune against a 90% target, the other tools as a share of all active devices, with no target. A device is flagged when it is missing from Defender, missing from Intune, seen by Tenable only, or seen by no connector at all. Intune is only expected on user endpoints, so servers and virtual machines are not flagged for it; Defender is not expected on network kit and peripherals, which cannot run an agent. <a href="/reports/software">Unapproved software</a> lists software a connector discovered that has no approved software request behind it and has not been accepted into the register, with titles matching a denied request first. Editors and admins accept or retire each one from that page.</p>
+<p>Under Governance, check these two reports. <a href="/reports/coverage">Device activity</a> compares every active device with the connectors that are switched on using the last 30 days of reported activity from midnight UTC. Where a record has no activity date, its import date counts instead. An import cannot confirm activity. A bar for each switched-on tool shows its share: Defender and Intune against a 90% target, the other tools as a share of all active devices, with no target. A device is flagged when it is missing from Defender, missing from Intune, seen by Tenable only, or seen by no connector at all. Intune is only expected on user endpoints, so servers and virtual machines are not flagged for it; Defender is not expected on network kit and peripherals, which cannot run an agent. <a href="/reports/software">Unapproved software</a> lists software a connector discovered that has no approved software request behind it and has not been accepted into the register, with titles matching a denied request first. Editors and admins accept or retire each one from that page.</p>
 
 <h2>Inventory differences</h2>
 <p>Governance, <a href="/reports/coverage-gaps">Inventory differences</a> compares import listings across all stages for every pair of switched-on tools. It needs at least two connectors on. Each number is how many assets the row's tool sees and the column's tool does not, counted the same way as the Seen by filter. Each number opens the asset list showing those assets, and Download CSV gives the same numbers as a spreadsheet.</p>

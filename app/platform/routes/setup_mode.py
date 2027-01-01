@@ -28,11 +28,19 @@ PAGE = "/admin/setup"
 @router.get(PAGE)
 def setup_mode_page(
     request: Request,
+    stage: str | None = None,
     db: Session = Depends(get_db),
     user: User = Depends(user_dep("admin")),
 ) -> Response:
-    """7-stage Guided Setup Mode, Per-Group Finding Disposition, and Go-Live Preview."""
-    guided = implementation_mode.guided_setup(db, user.company_id)
+    """7-stage Guided Setup Mode split-pane workspace, Per-Group Finding Disposition, and Go-Live Preview."""
+    guided = implementation_mode.guided_setup(db, user.company_id, user=user)
+    stage_map = {s.key: s for s in guided.stages}
+    if stage and stage in stage_map:
+        active_stage = stage_map[stage]
+    else:
+        active_stage = next((s for s in guided.stages if not s.done), guided.stages[-1])
+    active_idx = next(i for i, s in enumerate(guided.stages) if s.key == active_stage.key)
+    next_stage = guided.stages[active_idx + 1] if active_idx + 1 < len(guided.stages) else None
     teams = list(
         db.scalars(
             select(Team).where(records.team_clause(db, user.company_id)).order_by(Team.name.asc())
@@ -45,6 +53,8 @@ def setup_mode_page(
         checklist=guided.readiness,
         guided=guided,
         state=guided.readiness.state,
+        active_stage=active_stage,
+        next_stage=next_stage,
         teams=teams,
         today_iso=today_utc().isoformat(),
     )
@@ -91,14 +101,18 @@ def update_setup_stage(
     """Mark one of the 7 guided setup stages completed, skipped, in progress, or pending."""
     new_status = str(form.get("status") or "").strip().lower()
     note = str(form.get("note") or "").strip()
+    return_stage = str(form.get("return_stage") or "").strip()
     try:
         implementation_mode.set_stage_status(db, user.company_id, stage_key, new_status, user, note=note)
     except implementation_mode.SetupModeError as exc:
         db.rollback()
         request.session["flash"] = str(exc)
-        return RedirectResponse(PAGE, status_code=303)
+        target = f"{PAGE}?stage={return_stage}" if return_stage in implementation_mode.STAGE_KEYS else PAGE
+        return RedirectResponse(target, status_code=303)
     db.commit()
     request.session["flash"] = f"Updated setup stage '{stage_key.replace('_', ' ')}' to {new_status.replace('_', ' ')}."
+    if return_stage in implementation_mode.STAGE_KEYS:
+        return RedirectResponse(f"{PAGE}?stage={return_stage}", status_code=303)
     return RedirectResponse(f"{PAGE}#stage-{stage_key}", status_code=303)
 
 
@@ -138,14 +152,14 @@ def triage_finding_group(
     except implementation_mode.SetupModeError as exc:
         db.rollback()
         request.session["flash"] = str(exc)
-        return RedirectResponse(f"{PAGE}#finding-disposition", status_code=303)
+        return RedirectResponse(f"{PAGE}?stage=govern#finding-disposition", status_code=303)
     db.commit()
     label = disposition.replace("_", " ")
     request.session["flash"] = (
         f"Recorded '{label}' for {decision.affected_count} "
         f"{'finding' if decision.affected_count == 1 else 'findings'} in {implementation_mode.rule_label(decision.rule_key)}."
     )
-    return RedirectResponse(f"{PAGE}#finding-disposition", status_code=303)
+    return RedirectResponse(f"{PAGE}?stage=govern#finding-disposition", status_code=303)
 
 
 @router.post(PAGE + "/grace")
@@ -160,7 +174,7 @@ def apply_setup_grace(
     except implementation_mode.SetupModeError as exc:
         db.rollback()
         request.session["flash"] = str(exc)
-        return RedirectResponse(f"{PAGE}#stage-assign", status_code=303)
+        return RedirectResponse(f"{PAGE}?stage=assign#stage-assign", status_code=303)
     db.commit()
     if count:
         request.session["flash"] = (
@@ -168,7 +182,7 @@ def apply_setup_grace(
         )
     else:
         request.session["flash"] = "No unscheduled owned assets needed initial confirmation grace."
-    return RedirectResponse(f"{PAGE}#stage-assign", status_code=303)
+    return RedirectResponse(f"{PAGE}?stage=assign#stage-assign", status_code=303)
 
 
 @router.post(PAGE + "/baseline")
@@ -178,7 +192,7 @@ def baseline_day1_findings(
     user: User = Depends(user_dep("admin")),
 ) -> Response:
     """Baseline pre-existing Day-1 findings and apply initial confirmation grace before going live."""
-    counts = implementation_mode.baseline_findings(db, user.company_id, user.email)
+    counts = implementation_mode.baseline_findings(db, user.company_id, user)
     db.commit()
     total = counts["total_baselined"]
     grace = counts["grace_applied"]

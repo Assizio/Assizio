@@ -30,7 +30,7 @@ from app.connectors.reconcile import run_is_alive
 from app.deps import form_fields, form_files, form_values, get_db, user_dep
 from app.security import require_csrf
 from app.platform import extensions
-from app.platform.services import audit, companies, jobs, permissions
+from app.platform.services import access, audit, companies, jobs, permissions
 from app.connectors.services import connections
 from app.register.services import classification as classification_service
 from app.connectors.services import source_presence
@@ -185,6 +185,42 @@ def _plain_http_allowed(request: Request) -> bool:
     return bool(request.app.state.settings.allow_http_connectors) and not hosting.hosted()
 
 
+def _connection_evidence(request: Request, db: Session, kind: str, integration: Integration | None) -> dict:
+    """Secondary evidence uses the same live actor and saved connection as the form."""
+    sources = {
+        "aws": ("connectors.aws_iam_summary",
+                "Read EC2 instances and optional IAM roles, users and access key ages for one AWS account."),
+        "jamf": ("connectors.endpoint_summary",
+                 "Read Mac hardware, macOS versions, FileVault status and applications from Jamf Pro."),
+        "fleetdm": ("connectors.endpoint_summary",
+                    "Read hardware, disk encryption and software on Macs and Linux devices in Fleet."),
+        "crowdstrike": ("connectors.falcon_summary",
+                        "Read device inventory, sensor contact and prevention policy status for one Falcon customer."),
+        "okta": ("connectors.directory_summary",
+                 "Read accounts, group memberships and application access from one Okta organisation."),
+        "google_workspace": ("connectors.directory_summary",
+                             "Read accounts, groups, administrator roles and OAuth access from one Google customer."),
+    }
+    if kind not in sources:
+        return {}
+    capability, purpose = sources[kind]
+    page = parse_id(request.query_params.get("page", "1"))
+    if not page or page > 1_000_000 or len(request.query_params.getlist("page")) > 1:
+        raise HTTPException(400, "Choose one valid page.")
+    reader = extensions.load().capability(capability)
+    if not reader:
+        raise HTTPException(404, "Connection evidence unavailable.")
+    try:
+        summary = reader(db, request.state.user, integration.id, page=page) if integration else None
+    except PermissionError:
+        raise HTTPException(403, "Connection evidence unavailable.") from None
+    status = (db.query(IntegrationRun.status).filter_by(integration_id=integration.id)
+              .order_by(IntegrationRun.id.desc()).limit(1).scalar()) if integration else None
+    return dict(latest_run_status=status,
+                source_purpose=purpose,
+                evidence_page=page, source_summary=summary)
+
+
 def _form_context(request: Request, db: Session, kind: str, cls, integration: Integration | None, *, mode: str,
                   values: dict[str, str], errors: list, name: str, company_id: object,
                   runs_value: str = "") -> dict:
@@ -212,7 +248,8 @@ def _form_context(request: Request, db: Session, kind: str, cls, integration: In
         errors = [decrypt_error, *errors]
     action, base = _urls(kind, integration, mode)
     actor = request.state.user
-    first = companies.first_company(db) if actor.is_owner else db.get(Company, actor.company_id)
+    can_choose = actor.is_owner and not registry.snapshot_attr(kind)
+    first = companies.first_company(db) if can_choose else db.get(Company, actor.company_id)
     return {
         "kind": kind,
         "label": cls.label or kind,
@@ -228,8 +265,8 @@ def _form_context(request: Request, db: Session, kind: str, cls, integration: In
         "base": base,
         "connection_name": name,
         "company_value": "" if company_id is None else str(company_id),
-        "companies": companies.all_companies(db) if actor.is_owner else [first],
-        "show_company": actor.is_owner and companies.several(db),
+        "companies": companies.all_companies(db) if can_choose else [first],
+        "show_company": can_choose and companies.several(db),
         "first_company_id": first.id if first is not None else "",
         # 2.55.0: the Runs on choice (collector kinds only) and the encrypted password fields.
         "runs_on": on_collector,
@@ -244,6 +281,7 @@ def _form_context(request: Request, db: Session, kind: str, cls, integration: In
         "collector_kid": saved.key_id if saved is not None else None,
         # 3.13.0 (#185): what the last daily observation of this Defender connection found or why it could not run.
         "observed_run": _observed_run(db, kind, integration),
+        **_connection_evidence(request, db, kind, integration),
     }
 
 
@@ -280,19 +318,31 @@ def _safe_next(raw: str | None) -> str:
 CONNECTOR_BRINGS = {
     "defender": "Onboarded devices, operating system, IP addresses, installed software",
     "intune": "Managed devices, serial number, model, primary user",
-    "tenable": "Scanned assets, including network devices without an agent",
+    "tenable": "Scanned assets, including network devices without an agent, vulnerability counts and individual CVEs",
     "snow": "Computers and optional installed applications from Snow",
     "vcenter": "Virtual machines with power state, processors and memory, and the ESXi hosts they run on",
     "configmgr": ("Devices with the Configuration Manager client, including servers Intune does not manage, "
                   "with client version, activity and serial number"),
     "azure": ("Virtual machines and Arc-enabled servers from the organisation's Azure subscriptions, with size, "
               "power state, location and tags"),
+    "crowdstrike": "Device inventory, sensor contact and prevention policy status",
+    "jamf": "Mac hardware, macOS versions, FileVault status and installed applications",
+    "fleetdm": "Mac and Linux hardware, operating systems, disk encryption and installed software",
+    "okta": "Accounts, direct group memberships, app access and signing key dates",
+    "google_workspace": "Accounts, direct group memberships and administrator roles",
+    "aws": "EC2 instances in selected AWS regions, with size, power state and network addresses",
 }
 
 
+def _require_snapshot_admin(db: Session, user: User, kind: str) -> None:
+    if registry.snapshot_attr(kind) and (user.role != "admin" or access.is_limited(db, user)):
+        raise HTTPException(403, "An unrestricted company administrator is required.")
+
+
 def _first_visible(db: Session, user: User, kind: str) -> Integration | None:
+    _require_snapshot_admin(db, user, kind)
     query = db.query(Integration).filter_by(kind=kind)
-    if not user.is_owner:
+    if not user.is_owner or registry.snapshot_attr(kind):
         query = query.filter_by(company_id=user.company_id)
     return query.order_by(Integration.id).first()
 
@@ -303,8 +353,10 @@ UNAVAILABLE = "This connection is unavailable. Open Settings and choose Connecto
 def _connection_or_404(db: Session, user: User, integration_id: int) -> Integration:
     ident = parse_id(integration_id)
     integration = db.get(Integration, ident) if ident else None
-    if integration is None or (not user.is_owner and integration.company_id != user.company_id):
+    if integration is None or (integration.company_id != user.company_id
+                               and (not user.is_owner or registry.snapshot_attr(integration.kind))):
         raise HTTPException(status_code=404, detail=UNAVAILABLE)
+    _require_snapshot_admin(db, user, integration.kind)
     return integration
 
 
@@ -347,7 +399,7 @@ def integrations_list(request: Request, db: Session = Depends(get_db),
         Collector.id, Collector.company_id, Collector.name).filter(
             Collector.id.in_({row.collector_id for row in page_rows if row.collector_id is not None}))}
     cards = []
-    for kind in constants.CONNECTOR_KINDS:
+    for kind in constants.SYNC_CONNECTOR_KINDS:
         if not entitlements.connector_allowed(entitled_state, kind) and kind not in configured:
             continue
         label = kind
@@ -423,8 +475,10 @@ def connection_syncs(request: Request, db: Session = Depends(get_db),
     availability = registry.available_kinds(entitled_state)
     collector_names = {row.id: row.name for row in db.query(Collector).filter_by(company_id=user.company_id)}
     rows = []
-    for kind in constants.CONNECTOR_KINDS:
+    for kind in constants.SYNC_CONNECTOR_KINDS:
         if not entitlements.connector_allowed(entitled_state, kind):
+            continue
+        if registry.snapshot_attr(kind) and (user.role != "admin" or access.current(db) is not None):
             continue
         label = (registry.get_connector_class(kind).label or kind) if availability.get(kind) else kind
         for row in connections.of_kind(db, kind):
@@ -519,6 +573,7 @@ def azure_missing(request: Request, db: Session = Depends(get_db),
 def _form_page(request: Request, db: Session, kind: str, cls, integration: Integration | None,
                mode: str) -> Response:
     """The configuration form for one connection (or for a connection not made yet, mode ``new``)."""
+    _require_snapshot_admin(db, request.state.user, kind)
     values: dict[str, str] = {}
     if integration is not None:
         values = {spec.key: (integration.settings or {}).get(spec.key) or ""
@@ -559,6 +614,15 @@ def connection_form_page(request: Request, integration_id: int, db: Session = De
 def _again(request: Request, db: Session, kind: str, cls, integration: Integration | None, mode: str,
            form: dict[str, str], errors: list) -> Response:
     """The form again with its errors; nothing has been written. The name and company are the submitted ones."""
+    if _guards_public_fields(kind) and integration is not None and integration.secrets_encrypted:
+        # Earlier field validation may have failed before the stored credentials
+        # were checked. Never echo a password pasted into a public input.
+        try:
+            saved = dict(request.app.state.secret_box.decrypt(integration.secrets_encrypted))
+        except Exception:  # noqa: BLE001 - unreadable values cannot safely be compared
+            form = {}
+        else:
+            errors.extend(_protect_public_fields(cls, form, saved))
     if "name" in form:
         name = form["name"]
     else:
@@ -575,6 +639,26 @@ def _again(request: Request, db: Session, kind: str, cls, integration: Integrati
     return render(request, "integration_form.html", status_code=200, nav="integrations",
                   **_form_context(request, db, kind, cls, integration, mode=mode, values=values, errors=errors,
                                   name=name, company_id=company_id, runs_value=runs_value))
+
+
+def _guards_public_fields(kind: str) -> bool:
+    return kind in ("defender", "tenable") or bool(registry.snapshot_attr(kind))
+
+
+def _protect_public_fields(cls, form: dict[str, str], credentials: dict[str, str]) -> list[FieldError]:
+    """Clear accidental pastes before a public connection field can enter HTML or the audit log."""
+    from app.platform.services.secret_detection import CREDENTIAL_ASSIGNMENT, looks_secret_value
+
+    errors = []
+    secrets = [value.casefold() for value in credentials.values() if isinstance(value, str) and len(value) >= 8]
+    # Client ID, for example, is public on Defender but secret on Falcon and Jamf.
+    for key in ("name", *(spec.key for spec in cls.fields if not spec.secret)):
+        value = form.get(key, "")
+        if value and (CREDENTIAL_ASSIGNMENT.search(value) or looks_secret_value(value)
+                      or any(secret in value.casefold() for secret in secrets)):
+            form[key] = ""
+            errors.append(FieldError("Keep credentials in the password fields.", key))
+    return errors
 
 
 def _lower_first(label: str) -> str:
@@ -644,10 +728,17 @@ def _save(request: Request, db: Session, user: User, kind: str, integration: Int
     A connection on a collector never reads or stores a plain password (design call 11): a posted one is ignored, and
     its encrypted envelopes are checked against the collector's key and merged field by field."""
     cls = _get_kind_or_404(kind, request, write=True)
-    if not user.is_owner:
+    _require_snapshot_admin(db, user, kind)
+    if not user.is_owner or registry.snapshot_attr(kind):
         if "company_id" in form and parse_id(form["company_id"]) != user.company_id:
             raise HTTPException(403, "Choose your own company.")
         form = dict(form, company_id=str(user.company_id))
+    if integration is not None and registry.snapshot_attr(kind):
+        locked = (db.query(Integration).filter_by(id=integration.id, company_id=user.company_id, kind=kind)
+                  .with_for_update().populate_existing().one_or_none())
+        if locked is None:
+            raise HTTPException(404, detail=UNAVAILABLE)
+        integration = locked
     errors: list = []
     new_settings: dict[str, str | None] = {}
     secret_inputs: dict[str, str] = {}
@@ -703,6 +794,8 @@ def _save(request: Request, db: Session, user: User, kind: str, integration: Int
     for spec in cls.fields:
         if spec.secret and spec.key in cleared and secret_inputs.get(spec.key):
             errors.append(FieldError(f"{spec.label}: either tick Clear or enter a new value, not both.", spec.key))
+    if _guards_public_fields(kind):
+        errors.extend(_protect_public_fields(cls, form, secret_inputs))
     if not errors:
         errors.extend(seen_within_problems(new_settings))  # every connector's "seen" period (2.7.0)
     if not errors and not on_collector and new_settings.get("allow_http") == "yes" \
@@ -710,8 +803,37 @@ def _save(request: Request, db: Session, user: User, kind: str, integration: Int
         # #154: the server would force the setting off (registry.build_connector), so the connection would only fail
         # at Test or sync. Say so now. A collector decides for itself, so a connection on one keeps the choice.
         errors.append(FieldError(PLAIN_HTTP_OFF, "allow_http"))
+    if not errors and kind in ("okta", "google_workspace") and integration is not None:
+        tenant_key = "org_id" if kind == "okta" else "customer_id"
+        evidence = _connection_evidence(request, db, kind, integration)["source_summary"]
+        if evidence and new_settings.get(tenant_key) != evidence.tenant_id:
+            errors.append(FieldError("Add a separate connection for another directory.", tenant_key))
+    if not errors and kind == "aws" and integration is not None:
+        evidence = _connection_evidence(request, db, kind, integration)["source_summary"]
+        if evidence:
+            if new_settings.get("account_id") and new_settings["account_id"] != evidence.account_id:
+                errors.append(FieldError("Add a separate connection for another AWS account.", "account_id"))
+            new_settings["account_id"] = evidence.account_id
     if not errors:
         errors.extend(cls.validate_settings(dict(new_settings)))  # the connector's own checks (2.4.0)
+    falcon_changes = []
+    if not errors and kind == "crowdstrike":
+        new_settings["cid"] = str(new_settings["cid"]).lower()
+        if integration is not None:
+            # Keep the region and customer tied to the first inventory even when disabled.
+            saved = integration.settings or {}
+            falcon_changes = [key for key in ("cid", "region") if str(saved.get(key)).lower() != new_settings[key]]
+            if falcon_changes and (integration.first_synced_at is not None
+                                   or _connection_evidence(request, db, kind, integration)["source_summary"] is not None):
+                errors.append(FieldError("Add a separate connection for another Falcon customer or region.",
+                                         falcon_changes[0]))
+    if not errors and kind in ("jamf", "fleetdm") and integration is not None:
+        # Under the connection lock, keep the origin pinned even while the connection is disabled.
+        if connections.target_changed(integration.settings, new_settings):
+            evidence = _connection_evidence(request, db, kind, integration)["source_summary"]
+            if (evidence is not None and connections.target_changed({"base_url": evidence.origin}, new_settings)
+                    or evidence is None and integration.first_synced_at is not None):
+                errors.append(FieldError("Add a separate connection for another tenant.", "base_url"))
     if not errors and "ca_certificate" in new_settings and new_settings["ca_certificate"]:
         from app.connectors.tls import normalise_ca_pem
 
@@ -759,9 +881,20 @@ def _save(request: Request, db: Session, user: User, kind: str, integration: Int
         stored_secrets = {}
         undecryptable = False
 
+    if _guards_public_fields(kind) and stored_secrets:
+        errors.extend(_protect_public_fields(cls, form, stored_secrets))
+        if errors:
+            return _again(request, db, kind, cls, integration, mode, form, errors)
+
     previous_secret_keys = set(stored_secrets)
     old_settings = dict(integration.settings or {}) if integration is not None else {}
     moved_targets = connections.changed_targets(old_settings, new_settings) if integration is not None else []
+    moved_targets.extend(falcon_changes)
+
+    if integration is not None and kind in ("okta", "google_workspace"):
+        for key in ("org_id", "customer_id", "auth_mode"):
+            if (old_settings.get(key) or "") != (new_settings.get(key) or ""):
+                moved_targets.append(key)
 
     # #484 (CONN-001): a password this register holds was given for one address and the server trusted there. A save
     # that changes either keeps no stored password: each one must be typed again (or cleared) in the same save, or
@@ -778,6 +911,19 @@ def _save(request: Request, db: Session, user: User, kind: str, integration: Int
     stored_secrets.update(secrets_being_set)
     for key in cleared:
         stored_secrets.pop(key, None)
+
+    if registry.snapshot_attr(kind) and (integration is None or stored_secrets):
+        # A partially populated encrypted blob would otherwise look configured to the scheduler.
+        # Existing credentials can be replaced individually, or cleared together.
+        errors.extend(FieldError(f"Enter the {_lower_first(spec.label)}.", spec.key)
+                      for spec in cls.fields if spec.secret and spec.required and not stored_secrets.get(spec.key))
+        if not errors and kind == "aws":
+            temporary = stored_secrets["access_key_id"].startswith("ASIA")
+            if temporary != bool(stored_secrets.get("session_token")):
+                errors.append(FieldError("Enter the session token for temporary credentials." if temporary else
+                                         "Clear the session token when using a long-term access key.", "session_token"))
+        if errors:
+            return _again(request, db, kind, cls, integration, mode, form, errors)
 
     created = integration is None
     if integration is None:
@@ -818,6 +964,9 @@ def _save(request: Request, db: Session, user: User, kind: str, integration: Int
     )
 
     changes = audit.diff(old_settings, new_settings)
+    if kind == "crowdstrike" and "cid" in changes:
+        # The audit log is visible to editors who cannot view connector settings.
+        changes["cid"] = ["[hidden]" if old_settings.get("cid") else None, "[updated]"]
     for key in secrets_being_set:
         changes[key] = ["[unreadable]" if undecryptable else "[hidden]", "[updated]"]
     for key in cleared:

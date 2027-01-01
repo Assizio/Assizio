@@ -1,0 +1,70 @@
+{% from "_macros.html" import icon %}
+<details class="setup-finding-item" id="finding-{{ grp.rule_key }}">
+  <summary>
+    <span class="setup-finding-name">
+      <span class="setup-finding-chev" aria-hidden="true">{{ icon("chev-right") }}</span>
+      <span>{{ grp.title }}</span>
+    </span>
+    <span class="setup-finding-num {{ 'setup-finding-num--crit' if grp.critical_count else 'setup-finding-num--zero' }}">{{ grp.critical_count }}</span>
+    <span class="setup-finding-num {{ 'setup-finding-num--high' if grp.high_count else 'setup-finding-num--zero' }}">{{ grp.high_count }}</span>
+    <span class="setup-finding-num {{ 'setup-finding-num--med' if grp.medium_count else 'setup-finding-num--zero' }}">{{ grp.medium_count }}</span>
+    <span class="setup-finding-num setup-finding-num--total">{{ grp.total_count }}</span>
+  </summary>
+  <div class="setup-finding-body">
+    <form method="post" action="/admin/setup/triage" class="triage-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="rule_key" value="{{ grp.rule_key }}">
+      <div class="triage-inline__top">
+        <label class="triage-field">
+          <span>Disposition</span>
+          <select name="disposition" required>
+            {% if grp.rule_key != 'observed_connection' %}
+            <option value="investigate_now">Investigate now (keep open &amp; claim)</option>
+            <option value="assign_team">Assign to team</option>
+            {% endif %}
+            <option value="defer_until">Defer until date (snooze)</option>
+            <option value="accept_risk">Accept risk with justification</option>
+          </select>
+        </label>
+
+        <label class="triage-field">
+          <span>Severity scope</span>
+          <select name="severity">
+            <option value="all">All severities ({{ grp.total_count }})</option>
+            {% if grp.critical_count %}<option value="critical">Critical only ({{ grp.critical_count }})</option>{% endif %}
+            {% if grp.high_count %}<option value="high">High only ({{ grp.high_count }})</option>{% endif %}
+            {% if grp.medium_count %}<option value="medium">Medium only ({{ grp.medium_count }})</option>{% endif %}
+            {% if grp.low_count %}<option value="low">Low only ({{ grp.low_count }})</option>{% endif %}
+            {% if grp.info_count %}<option value="info">Info only ({{ grp.info_count }})</option>{% endif %}
+          </select>
+        </label>
+
+        <label class="triage-field">
+          <span>Team (for Assign to team)</span>
+          <select name="team_id">
+            <option value="">Select a team&hellip;</option>
+            {% for team in teams %}
+            <option value="{{ team.id }}">{{ team.name }}</option>
+            {% endfor %}
+          </select>
+        </label>
+
+        <label class="triage-field">
+          <span>Defer until (for Defer)</span>
+          <input type="date" name="defer_until" min="{{ today_iso }}">
+        </label>
+      </div>
+
+      <div class="triage-inline__bot">
+        <label class="triage-field">
+          <span>Justification / triage note <span class="muted">(min. 10 chars when accepting risk)</span></span>
+          <input type="text" name="justification" maxlength="500" placeholder="Record why this group is being assigned, deferred, or accepted.">
+        </label>
+        <div class="triage-inline__btns">
+          <button type="submit" class="btn small">Apply disposition</button>
+          <a class="setup-next-link" href="{{ grp.drill_href }}">Open in inbox &rarr;</a>
+        </div>
+      </div>
+    </form>
+  </div>
+</details>

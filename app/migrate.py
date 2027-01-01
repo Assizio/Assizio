@@ -253,7 +253,8 @@ def _include_core(obj, name, type_, reflected, compare_to) -> bool:
 # per docs/WORKFLOW.md and dev/check_migrations.py.
 # Wave 16's 5 legacy coverage-alert tables were dropped in Core 0013 (v4.17.0);
 # Wave 17's suggestion_dismissals table was dropped in Core 0014 (v4.18.0).
-RETIRED_TABLES_PENDING_DROP: frozenset[str] = frozenset()
+# Wave 34 removes the model for the retired licence reclaim trend (#418), preserving its stored rows.
+RETIRED_TABLES_PENDING_DROP: frozenset[str] = frozenset({"licence_daily_facts"})
 
 RETIRED_COLUMNS_PENDING_DROP: frozenset[tuple[str, str]] = frozenset()
 

@@ -62,34 +62,36 @@
 <p>Notifications, at the top of every page, counts what needs you: mentions, replies to your comments, new comments on records you follow, your service desk requests, and the alerts that concern you, such as warranties ending, renewals due and owner confirmations. Open it to see the latest, or go to the <a href="/notifications">Notifications</a> page to filter by kind, show unread only and mark them as read. Each one names its record as it is now, and anything you can no longer see drops out.</p>
 <p>Under Account, <a href="/account/notifications">Notifications</a> choose how each kind reaches you: in the register, by email, both, a daily email digest, or off.</p>
 
+<h2>Correct a software name</h2>
+<p>Open the installed product whose name you want to keep. Expand <em>Correct a product or publisher name</em> and enter the other name exactly as it was discovered. Product names must share a publisher, edition and platform. A publisher correction affects all its products in this company. You need unrestricted access and permission to edit both assets and suppliers.</p>
+<p>Preview the affected records before you apply the correction. The original evidence stays available. To separate the names again, choose <em>Preview undo</em>. Review affected decisions again after either change.</p>
+
 <h2>Send records to the service desk</h2>
 <p>In the bar described above, choose Send email. Pick the service desk addresses your Admins have listed, a template or your own words, and whether to send one email for all the records or one for each. Preview shows the email with the records in a table before you send it.</p>
-<p>Each record you sent shows an Open request until someone closes it. Type the service desk's ticket number there when you have it. When the next sync shows the change happened, for example the asset is retired, the request says confirmed by sync and you are told.</p>
+<p>Your service desk notification settings apply when all messages have been sent and when someone else closes the request. Each record you sent shows an Open request until someone closes it. Type the service desk's ticket number there when you have it. When the next sync shows the change happened, for example the asset is retired, the request says confirmed by sync and you are told.</p>
 
 <h2>Suggestions</h2>
 <p>Governance, <a href="/suggestions">Suggestions</a> holds what the register thinks needs attention before it becomes a problem: a device still held by someone who has left, a warranty about to end, a device no tool has seen for a while{% if entitled("identity") %}, software or devices near the end of support, and access to review in Microsoft 365{% else %}, and software or devices near the end of support{% endif %}. Each one says why it was made. The register never acts on its own. The asset page shows its own suggestions at the top, the asset list marks rows that have some, and Home shows the most urgent. Each Monday the notification centre says when there are suggestions to look at.</p>
-<p>Two lists sit under the filters. Choose one with the tabs:</p>
-<ul>
-  <li><em>Cases</em> are findings that carry a decision. A case has an owner, a status, a history of what was done and, when you record one, a service desk ticket. Open <em>Evidence</em> on a case to see the signals and facts behind it.</li>
-  <li><em>Live checks</em> are the fixed checks, worked out each time the page opens. A live check has no history. You can dismiss it or send it to the service desk.</li>
-</ul>
-<p>Both lists come from checks coded in the register.{% if entitled("intelligence") %} When an admin has switched on AI enrichment, a second set of tabs, <em>Rule-based</em> and <em>AI proposals</em>, appears. An AI proposal is a missing value or link that a model suggested from the details of an incomplete record. It shows a confidence percentage and the current and proposed values side by side. A coded check says what it found. An AI proposal says what it guesses, so check each row before accepting it.{% endif %}</p>
+<p>Each finding has a stored case. Choose <em>Detailed list</em> to read cases in order or <em>Compact triage</em> to keep one open beside the queue. Expand <em>Evidence</em> to check the facts, owner, ticket updates and decision history.</p>
+{% if entitled("intelligence") %}
+<p>When an admin switches on AI enrichment, use <em>Rule-based</em> for checks and <em>AI proposals</em> for suggested values or links. Review the confidence and compare the current and proposed values before accepting a change.</p>
+{% endif %}
 <h3>Find and filter</h3>
 <ul>
   <li>The strip of checks shows All checks and each check with its count. Checks with none are folded under a link, such as +3 with none.</li>
-  <li>The <em>Status</em> menu, on Cases, offers Open, Critical risks, Resolved or snoozed, Dismissed, Snoozed and Software usage review. Resolved or snoozed shows decisions from the last 90 days and current snoozes.</li>
-  <li>The <em>Severity</em> menu, on Cases, offers Any severity, Critical, High, Medium, Low and Info.</li>
-  <li>The <em>Owner</em>, <em>Team</em> and <em>Company</em> menus narrow either list. Each choice appears as a filter in the bar above.</li>
+  <li>The <em>Status</em> menu for checks offers Open, Critical risks, Resolved or snoozed, Dismissed, Snoozed and Software usage review. Resolved or snoozed shows decisions from the last 90 days and current snoozes.</li>
+  <li>The <em>Severity</em> menu offers Any severity, Critical, High, Medium, Low and Info.</li>
+  <li>Use <em>Owner</em> or <em>Team</em> to narrow the queue. Choose <em>Feed status</em> to find incomplete or stale data. Check the source and choose <em>Recheck now</em> after a fresh import.</li>
 </ul>
 <h3>Act on a case</h3>
-<p>Viewers, Editors, Admins and custom roles that can view assets can read cases. Staff accounts cannot. Editors and Admins can act on a case when they may change that kind of record. A suggestion about a supplier's data processing agreement needs edit access to suppliers. The actions are:</p>
+<p>Viewers, Editors, Admins and custom roles can read cases within their permissions. Staff accounts cannot. Check the actions available on the case. A suggestion about a supplier's data processing agreement needs edit access to suppliers.</p>
 <ul>
   <li><em>Update case</em> opens a form with an action and a reason: Assign to me, Start investigating, Verify the finding and resolve, or Reopen for a case that was resolved or dismissed.</li>
   <li><em>Accept</em> applies the values a case proposes to the record. <em>Edit and accept</em> lets you choose a different value for each field, or Leave as it is, and untick links you do not want, before you choose Accept these values.{% if entitled("intelligence") %} A case that proposes a dependency between two assets reads <em>Confirm this direction</em> instead. Observed connections prove frequency only, so check that the first asset depends on the second.{% endif %}</li>
-  <li><em>Record ticket update</em> keeps a service desk ticket reference, link, owner, state and last update on the case. It shows for people who may send records. Closing the ticket leaves the case open until the finding has cleared.</li>
+  <li><em>Record ticket update</em> keeps a service desk ticket reference, link, owner, state and last update on the case. It shows for people who may send records. If an update fails, choose <em>Record a failed update</em> and give a short reason. The last saved ticket stays in place. Closing the ticket leaves the case open until the finding has cleared.</li>
   <li><em>Send to the service desk</em> sends an asset's lifecycle check to the service desk in one step, for people who may send records.</li>
-  <li><em>Snooze 30 days</em> hides the case for 30 days.</li>
-  <li><em>Dismiss</em> asks for an optional reason and hides the case for everyone. It comes back only if the risk gets worse. On a live check, Dismiss needs a reason and a time: until something changes, 30 days or 90 days. Choose <em>Dismissed</em> under Status, and then <em>Bring back</em>, to list one again.</li>
+  <li>Snooze a case for 30 or 90 days to defer the reminder.</li>
+  <li><em>Dismiss</em> hides the case and accepts an optional reason. A change in the facts or risk can bring it back. To reconsider a dismissal, filter by <em>Dismissed</em> and look for <em>Reopen</em> under Update case.</li>
   {% if entitled("intelligence") %}<li>On a dependency case, <em>Never suggest this pair</em> stops it being suggested again, and <em>Pin as a verified manual dependency</em> keeps an accepted one, each with a reason.</li>{% endif %}
 </ul>
 {% if entitled("identity") %}
@@ -97,6 +99,13 @@
 {% endif %}
 
 {% if entitled("intelligence") %}
+{% if can("assets") %}
+<h2>Investigate exposures</h2>
+<p>In Governance, <a href="/exposures">Exposures</a>, filter by status and severity. Select a finding, then open <em>Evidence and due date</em>. Check the source, affected record and most recent observation before following up with the owner. Your company, permissions and tag limits determine which records appear.</p>
+<p>For example, an asset can report unencrypted storage, impaired Falcon protection or a vulnerability from Tenable or Defender TVM. A further observation updates the existing finding. An incomplete import or a closed ticket cannot confirm a fix. If the problem returns, the first observation stays on record and a new response period begins.</p>
+<p>An unrestricted company administrator can choose <em>Add exception</em>, give a reason and set the last day in UTC, up to 365 days ahead. Use <em>With an exception</em> to review these findings. When an exception ends, an unresolved finding returns to open work.</p>
+{% endif %}
+
 <h2>Explore relationships</h2>
 <p>Graph, <a href="/explore">Explorer</a> shows what is connected to a record. Open it from the menu and search for a record, or choose <em>Explore relationships</em> on a person's page or an asset's page. For a person it shows the assets they own, look after or use, the contracts they own and the Microsoft 365 licences they hold. For an asset it shows its owner, custodian and assigned user, the contracts that cover it and its links to other assets. Links run both ways, so you can see what depends on an asset as well as what it depends on. Every item shown is one you could open on its own page, so anything your access does not allow you to open is left out.</p>
 <p>An asset's Relationships tab also offers <em>What this depends on</em> and <em>What depends on this</em>. Each lists every record it reaches in that one direction, how each is linked and where that link came from: recorded by a person, imported, observed or inferred, with the dates it was first and last seen. Imported, observed and inferred links not confirmed for over 30 days, and links no longer reported, are marked as older evidence. While Business services are on, What depends on this also lists the services the asset affects, and the record card shows each record's own and effective criticality.</p>
@@ -117,6 +126,32 @@
 {% endif %}
 
 {% if entitled("identity") %}
+<h2>Access certifications</h2>
+<p>When assigned a review, follow the <a href="/help/portal#s-review-access">review steps in My items</a>. A request to change access stays pending until verified. If no automatic verification is available, check with the system owner. The review stays open.</p>
+{% if user.role == "admin" and not access_limited %}
+<ol>
+  <li>Open Governance, <a href="/reports/certifications">Certifications</a> and choose <em>New campaign</em>. Choose a scope, a repeat interval and a due date. Narrow the scope if it exceeds 5,000 items. A saved directory view can include apps and service accounts. Human accounts qualify only if they are privileged.</li>
+  <li>Choose <em>Launch campaign</em>. Check the reviewers, including any unassigned work. A privileged human account needs an independent administrator. Use <em>Reassign</em> if the owner has changed.</li>
+  <li>Carry out agreed changes in the source system. A successful Entra import can verify disabled sign-in, fewer permissions with no new grants, or replacement of all previous client secrets with active new ones. Missing evidence leaves the review open.</li>
+  <li>Open <em>Evidence pack</em> and confirm your identity to <em>Export CSV</em> or <em>Print or save PDF</em>. The pack includes outstanding work. Quarterly and annual campaigns check current scope and owners again. Stopping a schedule keeps existing assignments and evidence.</li>
+</ol>
+{% endif %}
+
+{% if can("apps") %}
+<h2>AI agents and MCP</h2>
+<p>In Inventory, Identities, open <a href="/directory/ai">AI agents &amp; MCP</a>. Select a connection and check its permissions, last activity, authentication and linked business services. The sponsor shown for a directory identity is its recorded owner. Check unassigned or inactive owners, sensitive write permissions and known inactivity over 90 days. Unknown activity cannot establish inactivity.</p>
+{% if entitled("intelligence") and not access_limited %}
+<p>For a visible Model Context Protocol (MCP) grant, review who authorised the assistant and whether it can request changes. Each tool also checks the sponsor’s current permissions.</p>
+{% if user.role == "admin" %}
+<p>Use <em>View observations</em> to compare reported Harmonic activity with matched Microsoft evidence. Aggregate use cannot identify a person or prove consent. A usage report alone cannot be certified.</p>
+{% endif %}
+{% endif %}
+{% if user.role == "admin" and not access_limited %}
+<p><em>Start a review</em> opens a campaign covering all eligible AI connections. Check the scope and due date before launching it.</p>
+{% endif %}
+<p>Under Inventory, Identities, open Credentials to check the 30, 60 and 90 day expiry windows. Review unknown expiry dates with the provider.{% if entitled("intelligence") %} In Directory, check imported AWS workloads, Okta signing keys and Google Workspace grants against their observation dates. An old access key may still be in use.{% endif %}</p>
+{% endif %}
+
 <h2>Account access</h2>
 <p>Editors, Admins and custom roles that can view both people and apps can open Account access from the More menu on a person's page to see what that person's Microsoft 365 accounts can reach: each account and its last sign-in, the assets they own, look after, use or have checked out, their Entra admin roles, the apps they own or are assigned to, the mailboxes they own or can open and who can open theirs, and the SharePoint sites whose Microsoft 365 group they own or belong to. It covers the account they sign in with and any account an admin linked to them by hand.</p>
 <p>Each section says whether it was collected. "None" means the register knows there is nothing; "Not known" means that part has not been read from Microsoft 365, for example last sign-in without AuditLog.Read.All and a Microsoft Entra ID P1 or P2 licence. Admin roles are active assignments only; roles someone is only eligible for are not read. Site access means owning or belonging to the site's Microsoft 365 group: the register does not read per-site permissions or sharing links. The page keeps to your tag limit and changes nothing in Microsoft 365. Assistants connected to the register can ask the same question with the get_person_access tool, with the same rules.</p>
@@ -124,7 +159,7 @@
 
 <h2>Reports</h2>
 {% if entitled("intelligence") %}
-<p>Governance holds the reports that look for differences and gaps: Coverage policies, Inventory differences, Service gaps (while Business services are on), Device activity, Unapproved software, Owner confirmations and Suggestions, and Admins also find Review software evidence there. Editors and Admins find Missing from vCenter, Missing from Configuration Manager and Missing from Azure under Inventory. Intelligence holds <a href="/reports/builder">Report builder</a>, <a href="/reports/trends">Trend graphs</a>, <a href="/export/register">Export register</a> and, for Editors, the audit log. The governance pages and Trend graphs are read-only reports, and Export register downloads the register. Custom roles open the reports when they have See reports.</p>
+<p>Governance holds the reports that look for differences and gaps: Coverage policies, Inventory differences, Service gaps (while Business services are on), Device activity, Unapproved software, Owner confirmations and Suggestions, and Admins also find Review software evidence there. Editors and Admins find Missing from vCenter, Missing from Configuration Manager and Missing from Azure under Inventory. Intelligence holds <a href="/reports/builder">Report builder</a>, <a href="/reports/trends">Trend graphs</a>, <a href="/export/register">Export register</a> and, for Editors, the audit log. Trend graphs are read-only. Export register downloads the register. Custom roles open the reports when they have See reports.</p>
 {% call loop_figure("On the report form, columns, a condition and a group are added one after another, then Save report keeps the report.") %}
 <div class="mock__chrome"><i></i><i></i><i></i><span>Intelligence, Report builder, New report</span></div>
 <div class="mock__body mock__body--plain">

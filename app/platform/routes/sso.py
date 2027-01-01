@@ -98,7 +98,7 @@ def callback(request: Request, db: Session = Depends(get_db), form: dict[str, st
 
         response = RedirectResponse(done.next_url, status_code=303)
         _clear_flow_cookie(response)
-        review_auth.confirm(response, request, done.confirmation)
+        review_auth.confirm(response, request, done.confirmation, done.next_url)
         return response
 
     user = done.user

@@ -31,16 +31,18 @@ def user_by_actor(db: Session, actor: str) -> User | None:
     return db.query(User).filter(func.lower(User.email) == actor.strip().lower()).order_by(User.id).first()
 
 
-def admin_ids(db: Session) -> list[int]:
+def admin_ids(db: Session, *, company_id: int | None = None) -> list[int]:
     """Every active Admin, by id."""
     rows = (db.query(User.id).join(SignInAccount, SignInAccount.person_id == User.id)
             .filter(SignInAccount.role == "admin", User.is_active.is_(True)).order_by(User.id))
+    if company_id is not None:
+        rows = rows.filter(User.company_id == company_id)
     return [uid for (uid,) in rows]
 
 
-def connector_failure(db: Session, actor: str, now: datetime | None = None) -> list:
+def connector_failure(db: Session, actor: str, now: datetime | None = None, *, company_id: int | None = None) -> list:
     """A connector sync or Microsoft 365 import failed: every active Admin except the person who ran it (call 13)."""
-    return notifications.emit(db, admin_ids(db), "connector_failure", "failed", None, user_by_actor(db, actor), now=now,
+    return notifications.emit(db, admin_ids(db, company_id=company_id), "connector_failure", "failed", None, user_by_actor(db, actor), now=now,
                               queue_emails=True)
 
 

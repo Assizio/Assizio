@@ -86,6 +86,8 @@ class Candidate:
 
     @property
     def fingerprint(self) -> str:
+        if self.rule_key == "security_exposure" and self.fingerprint_key:
+            return f"{self.rule_key}:{self.fingerprint_key}"[:200]
         if self.fingerprint_key and self.entity_type and self.entity_id is not None:
             return f"{self.rule_key}:{self.entity_type}:{int(self.entity_id)}:{self.fingerprint_key}"[:200]
         return fingerprint(self.rule_key, self.entity_type, self.entity_id, self.subject_key)
@@ -104,6 +106,7 @@ class Run:
     def __init__(self, db: Session, today: date, now: datetime, legacy_base: list | None = None):
         self.db, self.today, self.now = db, today, now
         self.legacy_base = legacy_base  # the legacy checks' list, when the caller already has it
+        self.withheld_directory: set[tuple[str, str]] = set()
         self._cache: dict[str, Any] = {}
         self._nodes: dict[Ref, Any] = {}
 
@@ -190,20 +193,118 @@ def _plural(n: int, word: str) -> str:
 
 
 # ------------------------------------------------------------------ the eight register & identity checks
+def directory_subject_companies(db: Session, subjects: Iterable[str | None]) -> dict[str, int | None]:
+    """Recheck tenant and asset ownership for new and historical directory cases."""
+    from itertools import batched
+
+    from app.ids import parse_id
+    from app.models import Asset, Company, DirectoryApp
+    from app.register.services import teams
+
+    keys = {s for s in subjects if s and s.startswith(("account:", "app:"))}
+    if not keys:
+        return {}
+    bindings = dict(db.execute(select(teams.directory_bindings())).all())
+    fallback = None
+    if not bindings:
+        companies = list(db.scalars(select(Company.id).limit(2)))
+        if len(companies) == 1:
+            fallback = companies[0]
+
+    result: dict[str, int | None] = dict.fromkeys(keys)
+    apps = []
+    for subject in keys:
+        kind, _, rest = subject.partition(":")
+        if kind == "account":
+            result[subject] = bindings.get(rest.partition(":")[0].lower(), fallback)
+        elif (app_id := parse_id(rest)) is not None:
+            apps.append(app_id)
+    # A provider's publisher tenant is unrelated to the customer's directory.
+    # Withhold the case if an asset is still linked to another company.
+    for batch in batched(apps, 500):
+        query = (select(DirectoryApp.id, DirectoryApp.tenant_id, DirectoryApp.asset_id, Asset.company_id)
+                 .outerjoin(Asset, Asset.id == DirectoryApp.asset_id).where(DirectoryApp.id.in_(batch)))
+        for key, tenant, asset, asset_company in db.execute(query):
+            company = bindings.get(tenant.lower(), fallback)
+            if asset is None or asset_company == company:
+                result[f"app:{key}"] = company
+    return result
+
+
+DIRECTORY_PERSON_RULES = frozenset({"dormant_admin", "guest_privilege", "leaver_access"})
+
+
+def directory_people(db: Session, cases: Iterable[tuple[int, str, str | None, dict]]) -> dict[int, int | None]:
+    """Check the person, tenants and assets contributing to each case, including delegation by email."""
+    from itertools import batched
+
+    from app.ids import MAX_ID, parse_id
+    from app.models import Asset, Company, User
+    from app.register.services import teams
+
+    pending = {}
+    for key, rule, subject, evidence in cases:
+        if rule not in DIRECTORY_PERSON_RULES or not subject:
+            continue
+        tenants = evidence.get("directory_tenants")
+        assets = evidence.get("directory_assets")
+        kind, _, rest = subject.partition(":")
+        if kind == "person":
+            pending[key] = (parse_id(rest), None, tenants, assets)
+        elif kind == "account":
+            tenant = rest.partition(":")[0]
+            # An account with roles alone is already covered by directory_subject_companies.
+            if tenants != [tenant] or assets != []:
+                pending[key] = (None, tenant, tenants, assets)
+    if not pending:
+        return {}
+    people = {}
+    for batch in batched({pid for pid, _, _, _ in pending.values() if pid}, 500):
+        people.update(db.execute(select(User.id, User.company_id).where(User.id.in_(batch))).all())
+
+    owners = {}
+    asset_ids = {aid for _, _, _, ids in pending.values() if isinstance(ids, list)
+                 for aid in ids if type(aid) is int and 0 < aid <= MAX_ID}
+    for batch in batched(asset_ids, 500):
+        owners.update(db.execute(select(Asset.id, Asset.company_id).where(Asset.id.in_(batch))).all())
+    bindings = dict(db.execute(select(teams.directory_bindings())).all())
+    companies = [] if bindings else list(db.scalars(select(Company.id).limit(2)))
+    standalone = companies[0] if len(companies) == 1 else None
+    result: dict[int, int | None] = dict.fromkeys(pending)
+    for key, (pid, tenant, tenants, assets) in pending.items():
+        company = bindings.get(tenant.lower(), standalone) if tenant else people.get(pid)
+        if not company:
+            continue
+        # Old cases without sources need fresh evidence in a mapped or multi-company register.
+        if standalone:
+            result[key] = company
+        elif (isinstance(tenants, list) and tenants and isinstance(assets, list)
+              and all(isinstance(t, str) and bindings.get(t.lower()) == company for t in tenants)
+              and all(type(aid) is int and owners.get(aid) == company for aid in assets)):
+            result[key] = company
+    return result
+
+
 def _legacy_all(run: Run) -> list[Candidate]:
     from app.collaboration.services import suggestions as legacy
-    from app.models import Asset, User
+    from app.models import Asset
 
     db = run.db
     found = (list(run.legacy_base) if run.legacy_base is not None
              else legacy._all(db, run.today, run.now, legacy.thresholds(db), None))
-    person_ids = {int(s.extra["subject"].split(":", 1)[1]) for s in found
-                  if s.kind == legacy.IDENTITY_KIND and str(s.extra.get("subject", "")).startswith("person:")
-                  and str(s.extra["subject"]).split(":", 1)[1].isdigit()}
-    people = dict(db.execute(select(User.id, User.company_id).where(User.id.in_(person_ids))).all()) if person_ids else {}
+    sources = {}
+    for idx, s in enumerate(found):
+        if s.kind != legacy.IDENTITY_KIND or getattr(s.record, "directory_tenants", None) is None:
+            continue
+        tenants = set(s.record.directory_tenants)
+        tenants.update(i.tenant_id for i in s.record.items if i.tenant_id)
+        sources[idx] = {"directory_tenants": sorted(tenants), "directory_assets": sorted(s.record.asset_ids())}
+    people = directory_people(db, ((idx, s.check, s.extra.get("subject"), sources.get(idx, {}))
+                                   for idx, s in enumerate(found) if s.kind == legacy.IDENTITY_KIND))
+    accounts = directory_subject_companies(db, (s.extra.get("subject") for s in found if s.kind == legacy.IDENTITY_KIND))
     default_company = db.execute(select(func.first_company_id())).scalar()
     out = []
-    for s in found:
+    for idx, s in enumerate(found):
         check = legacy.CHECKS[s.check]
         severity = LEGACY_SEVERITY.get(s.check, "medium")
         if s.due is not None and s.due < run.today and s.check in LEGACY_WORSE_WHEN_PAST:
@@ -217,8 +318,20 @@ def _legacy_all(run: Run) -> list[Candidate]:
         elif s.kind == legacy.IDENTITY_KIND:
             subject = str(s.extra.get("subject", ""))[:120]
             kind, _, rest = subject.partition(":")
-            if kind == "person" and rest.isdigit() and int(rest) in people:
-                entity_type, entity_id, company = "person", int(rest), people[int(rest)]
+            if kind == "person":
+                company = people.get(idx)
+                if not company:
+                    run.withheld_directory.add((s.check, subject))
+                    continue
+                entity_type, entity_id = "person", int(rest)
+            elif kind in ("account", "app"):
+                company = accounts.get(subject)
+                if company is None:
+                    run.withheld_directory.add((s.check, subject))
+                    continue
+                if idx in people and people[idx] != company:
+                    run.withheld_directory.add((s.check, subject))
+                    continue
         else:
             continue  # no other record kind is left (#418)
         title = f"{check.label}: {s.name}" if s.name else check.label
@@ -226,7 +339,7 @@ def _legacy_all(run: Run) -> list[Candidate]:
             rule_key=s.check, company_id=int(company or default_company), severity=severity, title=title[:300],
             rationale=f"{s.why} {check.step}".strip(), entity_type=entity_type, entity_id=entity_id,
             subject_key=subject,
-            evidence={"facts": s.fingerprint, "record_name": s.name, "due": s.due.isoformat() if s.due else None,
+            evidence={**sources.get(idx, {}), "facts": s.fingerprint, "record_name": s.name, "due": s.due.isoformat() if s.due else None,
                       "step": check.step, "service_desk_template": check.template, "page_url": s.link,
                       "signal_keys": []}))
     return out
@@ -541,11 +654,11 @@ def source_module(key: str, tier: str = "deterministic") -> str:
     from app.platform.services import entitlements
 
     if tier == "ai_enrichment" or key in (
-        suggestion_actions.OBSERVED_RULE, "coverage_drift", "coverage_policy_gap", "darktrace_model_breach",
+        suggestion_actions.OBSERVED_RULE, "coverage_drift", "coverage_policy_gap", "darktrace_model_breach", "security_exposure",
     ) or key.startswith("service_"):
         return entitlements.INTELLIGENCE
     check = suggestions.CHECKS.get(key)
-    if key == "leaver_exposure" or (check and check.kind == suggestions.IDENTITY_KIND):
+    if key == "leaver_exposure" or key.startswith("nhi_") or (check and check.kind == suggestions.IDENTITY_KIND):
         return entitlements.IDENTITY
     return ""
 

@@ -11,7 +11,7 @@ from app.connectors.services import freshness, software_catalogue as catalogue
 from app.models import BusinessApplication, Company, SoftwareDecision, Supplier, User
 from app.platform.services import access, audit, csvio, entitlements, permissions
 from app.register.services import evidence_lists as lists, saas_catalogue as cloud
-from app.register.services import software_links, software_query as query, supplier_directory, supplier_policy as policy
+from app.register.services import software_corrections, software_links, software_query as query, supplier_directory, supplier_policy as policy
 from app.reporting.services import coverage_dates
 from app.templating import render
 
@@ -267,7 +267,7 @@ def area_tabs(db, user, scope, params, request, delivery, memo):
 
 
 def page(request, db, user, *, report=False, csv=False, detail=None, decision_errors=None, decision_values=None,
-         application_error=None, application_params=None):
+         application_error=None, application_params=None, correction=None):
     memo = {}
     scope, params, items, omitted = selection(request, db, user, report=report, detail=detail,
                                               application_params=application_params, compact=not csv, memo=memo)
@@ -387,8 +387,12 @@ def page(request, db, user, *, report=False, csv=False, detail=None, decision_er
             business_app_id=str(rec.business_app_id) if rec and rec.business_app_id else "",
             supplier_id=str(rec.supplier_id) if rec and rec.supplier_id else "",
         )
+        correctable = can_decide and delivery == "installed" and p.kind != "unknown" and bool(p.rows)
+        corrections = software_corrections.current(db, scope, p.key) if correctable else []
         return render(request, "software_product.html",
-                      status_code=application_error.status_code if application_error else (422 if decision_errors else 200),
+                      status_code=application_error.status_code if application_error else (
+                          422 if decision_errors or (correction and correction.get("errors")) else 200),
+                      correctable=correctable, corrections=corrections, correction=correction or {},
                       application_error=application_error.detail if application_error else None,
                       decision_errors=decision_errors or [], decision_values=values, decision=rec,
                       decision_history=history_rows, suppliers=suppliers, active_owner_apps=active_owner_apps,

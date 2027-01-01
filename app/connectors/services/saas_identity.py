@@ -103,7 +103,7 @@ def _index(links, company):
     return index
 
 
-def configurations(db, scope: Scope, links: Iterable[DirectoryLink]):
+def configurations(db, scope: Scope, links: Iterable[DirectoryLink], *, include_agents=False):
     """Read the existing directory snapshot in one query. Never match on a name or publisher."""
     if not readable(scope):
         return
@@ -115,8 +115,8 @@ def configurations(db, scope: Scope, links: Iterable[DirectoryLink]):
         permitted = permitted | app.asset_id.is_(None)
     query = (select(app).join(CompanyTenant, and_(CompanyTenant.tenant_id == app.tenant_id,
                                                  CompanyTenant.company_id == scope.company))
-             .where(app.gone_at.is_(None), app.kind == "app", permitted))
-    for item in db.scalars(query.execution_options(yield_per=500)):
+             .where(app.gone_at.is_(None), app.kind.in_(("app", "agent") if include_agents else ("app",)), permitted))
+    for item in db.scalars(query.execution_options(yield_per=500, populate_existing=True)):
         tenant, client, oid = guid(item.tenant_id), guid(item.app_id), guid(item.object_id)
         candidates = index.get((tenant, "application", client), set()) | index.get((tenant, "object", oid), set())
         link = next(iter(candidates)) if len(candidates) == 1 and oid else None

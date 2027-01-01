@@ -209,8 +209,8 @@ def test_add_two_fields_through_the_route(admin_client, db):
     assert all("Software" not in value for value in body.xpath(".//@*"))
     for key, cells in rows:
         assert text(one(cells["Field"].xpath(".//code"), "field key")) == key
-    for column, label, tone in (("Required", "Required", "ok"), ("Status", "Active", "quiet")):
-        assert any({"badge", tone} <= set(b.classes) and text(b) == label for b in rack[column].iterdescendants("*"))
+    assert any({"badge", "ok"} <= set(b.classes) and text(b) == "Required" for b in rack["Required"].iterdescendants("*"))
+    assert text(rack["Status"]) == "Active"
 
     note = _field(db, "warranty_note")
     assert note.type == "text" and note.categories == () and note.required is False

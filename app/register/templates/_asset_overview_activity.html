@@ -221,7 +221,7 @@
     {% if s.counts.unapproved_software_count is not none %}<span class="badge {{ 'warn' if refused > 0 else 'ok' }}">Unapproved: {{ refused }}</span>{% endif %}
     {% if s.stale %}<span class="badge warn">Stale</span>{% endif %}
   </p>
-  <p class="help">From the {{ s.label }} sync on {{ s.synced_at | datetime }}{% if s.stale %}; {{ s.label }} no longer lists this device{% endif %}.</p>
+  <p class="help">From the {{ s.label }} sync on {{ s.synced_at | datetime }}.{% if s.stale %} The latest sync did not confirm this software inventory.{% endif %}</p>
   {% else %}
   {{ empty_note("No software summary yet. It arrives with the next sync of a tool that reports installed software.") }}
   {% endfor %}

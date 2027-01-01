@@ -4,7 +4,7 @@ from dataclasses import asdict, replace
 from datetime import datetime
 
 from pydantic import TypeAdapter
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 
 from app.connectors.entra import guid
 from app.connectors.services import software_catalogue as catalogue
@@ -147,20 +147,32 @@ def link(db, scope, product, *, actor, integration_id=None, product_ref=None, ap
     binding = SoftwareEvidenceLink(**values, audit_id=event.id)
     db.add(binding)
     db.flush()
+    if application_id or object_id:
+        from app.platform import extensions
+
+        reviewed = extensions.load().capability("saas.entra_reviewed")
+        if callable(reviewed):
+            # One alias can invalidate another product's previously unique match.
+            reviewed(db, scope.company, actor=actor)
     return binding.id
 
 
-def load(db, scope, delivery="saas"):
-    """Read only the authorised company's records. Resolve source assets afresh after merges."""
-    if not readable(scope):
-        return EvidenceSet()
+def _links(db, scope, delivery, *, providers=None, include_directory=True):
+    query = select(SoftwareEvidenceLink).where(
+        SoftwareEvidenceLink.company_id == scope.company, SoftwareEvidenceLink.delivery == delivery)
+    if providers is not None:
+        source = SoftwareEvidenceLink.integration_id
+        selected = source.in_(select(Integration.id).where(
+            Integration.company_id == scope.company, Integration.kind.in_(providers)))
+        # Retain all directory aliases when requested. A competing link can make a match ambiguous.
+        query = query.where(or_(selected, source.is_(None)) if include_directory else selected)
     services = {}
     if delivery == "saas":
         services = {s.product: _service(s) for s in db.scalars(select(SaasService).where(
-            SaasService.company_id == scope.company))}
+            SaasService.company_id == scope.company,
+            SaasService.product.in_(query.with_only_columns(SoftwareEvidenceLink.product))))}
     directory, sources, installed = [], [], []
-    for row in db.scalars(select(SoftwareEvidenceLink).where(
-            SoftwareEvidenceLink.company_id == scope.company, SoftwareEvidenceLink.delivery == delivery)):
+    for row in db.scalars(query):
         if delivery == "installed" and row.integration_id:
             installed.append(InstalledLink(scope.company, row.integration_id, row.product_ref, row.product, row.product_ref))
         elif service := services.get(row.product):
@@ -168,6 +180,39 @@ def load(db, scope, delivery="saas"):
                 sources.append(SourceLink(row.integration_id, row.product_ref, service))
             elif row.application_id or row.object_id:
                 directory.append(DirectoryLink(service, row.application_id, row.object_id, row.sso))
+    return EvidenceSet(directory_links=tuple(directory), source_links=tuple(sources), installed_links=tuple(installed))
+
+
+def provider_evidence(db, scope, providers, *, include_directory=False):
+    """Stream reviewed SaaS file sources for an unrestricted reviewer, without retaining report history."""
+    if not providers or not scope.review or not reconciliation(db, scope):
+        return
+    links = _links(db, scope, "saas", providers=providers, include_directory=include_directory)
+    if include_directory and links.directory_links:
+        yield from links.evidence(db, scope, include_agents=True)
+    # A live connection has a unique (company, integration, record_id) in software_activity.
+    # Joining its current device here avoids per-connection lookups and excludes moved devices.
+    activity, device = SoftwareActivity, SourceRecord
+    query = (select(activity.integration_id, Integration.name, device.asset_id,
+                    activity.metadata_fields, activity.imported_at)
+             .select_from(activity).join(Integration, Integration.id == activity.integration_id)
+             .outerjoin(device, and_(device.integration_id == activity.integration_id,
+                                     device.external_id == activity.metadata_fields["device_ref"].as_string()))
+             .where(activity.company_id == scope.company, Integration.company_id == scope.company,
+                    activity.delivery == "saas", Integration.kind.in_(providers),
+                    activity.metadata_fields["provider"].as_string() == Integration.kind,
+                    or_(device.asset_id.is_(None), device.asset_id.in_(visible_assets(db, scope))))
+             .order_by(activity.id))
+    rows = ((ident, name, asset, Observation.model_validate(fields), imported)
+            for ident, name, asset, fields, imported in db.execute(query.execution_options(yield_per=500)))
+    yield from links._project(scope, "saas", True, rows)
+
+
+def load(db, scope, delivery="saas"):
+    """Read only the authorised company's records. Resolve source assets afresh after merges."""
+    if not readable(scope):
+        return EvidenceSet()
+    links = _links(db, scope, delivery)
     records = defaultdict(list)
     times = {}
     query = select(SoftwareActivity).join(Integration).where(SoftwareActivity.company_id == scope.company,
@@ -183,5 +228,4 @@ def load(db, scope, delivery="saas"):
         times[row.integration_id, row.record_id] = row.imported_at
     pages = tuple(Page(scope.company, ident, tuple(rows[i:i+5000]))
                   for ident, rows in records.items() for i in range(0, len(rows), 5000))
-    return EvidenceSet(directory_links=tuple(directory), source_links=tuple(sources), installed_links=tuple(installed),
-                       pages=pages, imported=times)
+    return replace(links, pages=pages, imported=times)

@@ -262,3 +262,50 @@ def test_the_weekly_suggestions_digest_queues_its_emails(db, outbox, run_jobs, m
     assert db.query(Job).filter_by(kind=notifications.EMAIL_JOB).count() == 1
     assert outbox.sent == [] and run_jobs() == 1
     assert [m[0] for m in outbox.sent] == ["pat@example.test"]
+
+
+def test_request_receipts_wait_for_full_delivery_and_notify_only_the_sender_once(db, world, transport, make_asset):
+    request = _record(db, world, make_asset)
+    events = db.query(Notification).filter_by(request_id=request.id).order_by(Notification.id)
+    transport.down = {"Laptop 1)"}
+    assert service_desk.deliver(db, request.id, "", _Brand()).failed == 1
+    assert not events.count()
+    transport.down.clear()
+    assert service_desk.deliver(db, request.id, "", _Brand()).sent == 1
+    assert service_desk.deliver(db, request.id, "", _Brand()).sent == 0
+    receipt = events.one()
+    assert receipt.event == "request_sent" and receipt.user_id == request.sender_id
+    assert receipt.asset_id and receipt.actor_id is None
+    assert "Your service desk request was sent" in notifications.describe(db, receipt)["sentence"]
+    closer = world["people"]["other"]
+    service_desk.close(db, closer, request.id)
+    service_desk.close(db, closer, request.id)
+    db.commit()
+    assert [(n.user_id, n.event, n.actor_id) for n in events] == [
+        (request.sender_id, "request_sent", None), (request.sender_id, "request_closed", closer.id)]
+
+
+def test_request_receipts_obey_preferences_and_actor_exclusion(db, world, transport, make_asset):
+    sender = world["people"]["editor"]
+    request = _record(db, world, make_asset, 1)
+    notifications.save_preferences(db, sender, {"service_desk": "off"})
+    assert service_desk.deliver(db, request.id, "", _Brand()).sent == 1
+    notifications.save_preferences(db, sender, {"service_desk": "app"})
+    service_desk.close(db, sender, request.id)
+    assert not db.query(Notification).filter_by(request_id=request.id).count()
+
+
+def test_final_send_and_receipt_share_one_commit(db, world, transport, make_asset, monkeypatch):
+    request = _record(db, world, make_asset, 1)
+    commit = db.commit
+    seen = []
+
+    def track():
+        db.flush()
+        seen.append((db.query(ServiceRequestMail).filter_by(request_id=request.id, status="sent").count(),
+                     db.query(Notification).filter_by(request_id=request.id, event="request_sent").count()))
+        commit()
+
+    monkeypatch.setattr(db, "commit", track)
+    assert service_desk.deliver(db, request.id, "", _Brand()).sent == 1
+    assert seen == [(1, 1)]

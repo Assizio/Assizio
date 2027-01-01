@@ -51,6 +51,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import constants
+from app.ids import parse_id
 from app.models import AppSetting, SignInAccount, User, utcnow
 from app.platform.services import app_settings, audit
 from app.platform.services import keyring
@@ -71,6 +72,9 @@ INTENT_SIGN_IN = "sign_in"
 INTENT_LINK = "link"
 INTENT_REVIEW = "review"
 INTENTS = (INTENT_SIGN_IN, INTENT_LINK, INTENT_REVIEW)
+REVIEW_PATH = "/admin/access-reviews"
+CAMPAIGN_PATH = "/reports/certifications"
+_CAMPAIGN_RETURN = re.compile(r"/reports/certifications/([1-9][0-9]{0,9})(?:/items/([1-9][0-9]{0,9}))?")
 
 _GUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _HOST_RE = re.compile(r"^[A-Za-z0-9.-]+$")
@@ -489,6 +493,18 @@ def safe_next(next_url: str | None) -> str:
     return "/"
 
 
+def review_cookie_path(next_url: str) -> str:
+    """Only a review detail or list can receive a confirmation. Never broaden its cookie to the site."""
+    if isinstance(next_url, str) and safe_next(next_url) == next_url and "#" not in next_url:
+        # Existing access reviews carry their selected record or list filters in the query string.
+        if next_url.partition("?")[0] == REVIEW_PATH:
+            return REVIEW_PATH
+        match = _CAMPAIGN_RETURN.fullmatch(next_url)
+        if match and all(parse_id(value) for value in match.groups() if value is not None):
+            return f"{CAMPAIGN_PATH}/{match[1]}"
+    raise SsoError(MSG_RETRY, "Invalid review confirmation destination.")
+
+
 @dataclass
 class Started:
     """A flow ready to go: send the browser to ``auth_uri`` and set ``cookie`` as SSO_FLOW_COOKIE."""
@@ -508,6 +524,8 @@ def begin(db: Session, encryption_key: str, intent: str, next_url: str = "/", us
         raise ValueError(intent)
     if intent == INTENT_REVIEW and (not confirmation or not user or not stamp):
         raise ValueError("A review requires the signed-in person and a confirmation target.")
+    if intent == INTENT_REVIEW:
+        review_cookie_path(next_url)
     if intent == INTENT_LINK and user is None:
         raise ValueError("linking needs the signed-in user")
     config = load(db)
@@ -789,6 +807,8 @@ def complete(db: Session, encryption_key: str, cookie: str | None, response: dic
 
 
 def _complete(db: Session, encryption_key: str, payload: dict, response: dict[str, str], stamp_of: Any) -> Completed:
+    if payload["intent"] == INTENT_REVIEW:
+        review_cookie_path(payload.get("next", ""))
     config = load(db)
     if not (config.enabled and config.complete):
         raise SsoError(MSG_DISABLED, "callback while not configured")

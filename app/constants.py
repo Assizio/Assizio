@@ -262,11 +262,13 @@ ROLE_NAMES = {"staff": "Staff", "viewer": "Viewer", "editor": "Editor", "admin":
 # Existing accounts keep their level on upgrade.
 DEFAULT_NEW_ROLE = "staff"
 
-SOURCES = ("manual", "import", "defender", "intune", "tenable", "snow", "vcenter", "configmgr", "azure",
-           "microsoft365")  # 2.45.0: enterprise apps and AI agents (app/m365/services/directory.py)
+SOURCES = ("manual", "import", "defender", "intune", "tenable", "snow", "vcenter", "configmgr", "azure", "aws",
+           "jamf", "fleetdm", "crowdstrike", "microsoft365")  # 2.45.0: enterprise apps and AI agents (app/m365/services/directory.py)
 
-# Connector kinds are registered in app/connectors/registry.py.
-CONNECTOR_KINDS = ("defender", "intune", "tenable", "snow", "vcenter", "configmgr", "azure")
+# Device feeds are the only valid sources for inventory sightings and hardware coverage.
+CONNECTOR_KINDS = ("defender", "intune", "tenable", "snow", "vcenter", "configmgr", "azure", "aws",
+                   "jamf", "fleetdm", "crowdstrike")
+SYNC_CONNECTOR_KINDS = CONNECTOR_KINDS + ("okta", "google_workspace")
 
 # Serial numbers that firmware vendors leave in place; never match on these.
 PLACEHOLDER_SERIALS = {

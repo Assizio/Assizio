@@ -162,7 +162,8 @@ def test_the_list_page_shows_the_built_ins_in_order_with_prefixes_and_counts(adm
     assert [key for key, _ in rows] == BUILTINS
     for key, cells in rows:
         assert text(cells["Tag prefix"]) == constants.CATEGORIES[key][1]
-        assert [text(b) for b in cells["Category"].iterdescendants("*") if "badge" in b.classes] == ["Built-in"]
+        assert cells["Category"].xpath(".//span[contains(@class, 'cat-cell__ico')]//svg")
+        assert text(cells["Type"]) == "Built-in"
     count = one(dict(rows)["hardware"]["Assets"].xpath(".//a[@href='/assets?category=hardware']"), "hardware count")
     assert text(count) == "2"
     labels = [" ".join(value.split()) for value in doc.xpath("//text()")]
@@ -196,8 +197,8 @@ def test_add_a_custom_category_through_the_route(admin_client, db):
     assert _table_keys(page) == BUILTINS + ["lab_equipment"]
     cells = dict(_rows(page))["lab_equipment"]
     assert text(cells["Tag prefix"]) == "LAB"
-    assert any(text(b) == "Custom" for b in cells["Category"].iterdescendants("*"))
-    assert "Oscilloscope, Analyser" in text(cells["Subtypes"])
+    assert any("badge" in b.classes and text(b) == "Custom" for b in cells["Type"].iterdescendants("*"))
+    assert [text(p) for p in cells["Subtypes"].xpath(".//span[contains(@class, 'subtype-pill')]")] == ["Oscilloscope", "Analyser"]
 
     location = _create_asset(admin_client, "Bench analyser", "lab_equipment",
                              serial_number="SECRET123", warranty_end="2030-01-01")
@@ -335,7 +336,7 @@ def test_move_hide_and_restore_through_the_routes(admin_client, db, make_asset):
     page = admin_client.get(PAGE).text
     assert ("Facility hidden. Assets in it keep it; "
             "it is no longer offered for new assets.") in page
-    assert text(dict(_rows(page))["facility"]["Status"]) == "Hidden"
+    assert text(dict(_rows(page))["facility"]["Type"]) == "Hidden"
 
     assert "facility" not in _category_options(admin_client.get("/assets/new").text)
     edit_form = admin_client.get(f"/assets/{asset.id}/edit").text

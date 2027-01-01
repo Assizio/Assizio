@@ -24,7 +24,6 @@ response as scoped to the caller. Never combine results from different identitie
 | `POST /assets` | Add an asset | Token only | `assets:create` |
 | `PATCH /assets/{asset_id}` | Change an asset | Token only | `assets:update` |
 | `POST /assets/{asset_id}/retire` | Retire an asset | Token only | `assets:retire` |
-| `POST /requests` | Add a software request | Token only | `requests:create` |
 | `POST /queries/run` | Run a structured asset or entity query (Assizio Intelligence) | Token only | `read` |
 | `GET /coverage-policies` | List versioned 4-bucket coverage policies (Assizio Intelligence) | Session or token | `read` |
 | `GET /coverage-policies/{policy_id}` | Evaluate one coverage policy with events and versions (Assizio Intelligence) | Session or token | `read` |
@@ -52,8 +51,8 @@ Changes:
   browser change the register. These routes take no CSRF token.
 - The token must hold the permission for the route (see the table above). Without it the answer is 403, for example
   `{"detail":"This token is not allowed to: add assets"}`.
-- A person's token also needs its owner to be an Editor or Admin now, or a custom role that may edit the area
-  (Assets for assets, Software requests for requests). Otherwise 403 `The token's owner can no longer make changes`.
+- A person's token also needs its owner to be an Editor or Admin now, or a custom role that may edit Assets.
+  Otherwise 403 `The token's owner can no longer make changes`.
 - A service account's token acts with the account's own role, not its issuer's. Only an Editor account may make
   changes. A Viewer account returns 403 `The service account's role cannot make changes`.
 - Moving an asset into or out of Retired, Disposed or Lost / stolen also needs `assets:retire`, whichever route does
@@ -151,6 +150,11 @@ Built-in Admins configure outbound HTTPS webhook subscriptions under **Settings 
 - `reconciliation.dispute_opened`
 - `webhook.test` (sent by the **Send test event** button)
 
+Asset creation and updates cover browser edits, imports, syncs, assistant changes and API writes. Subscriptions
+apply to new changes only. For `finding.resolved`, check `resolution` before closing a ticket. The values
+`accepted`, `dismissed` and `auto_resolved` record a decision or a successful recheck. A `snoozed` finding
+remains open and returns to the queue after its deferral. The event omits the reviewer's identity and reason.
+
 ### Delivery headers & HMAC-SHA256 verification
 Every POST carries:
 - `X-Assizio-Event`: event type string
@@ -162,14 +166,15 @@ Verify signatures using a constant-time comparison against the raw request bytes
 
 ## Making changes
 
-Four routes make changes. All need a bearer token with the matching permission and an owner or account that may
-make changes (see Authentication and access). The body of `POST /assets`, `PATCH /assets/{asset_id}` and
-`POST /requests` is one JSON object. Its keys are the field names of the web form: the asset form for assets and
-the software request form for requests.
+Only assets can be written through this API. The three asset operations require separate permissions on a
+bearer token and a current role that allows the change. Running a query uses POST to carry a read-only filter.
+The retired software request workflow has no write route. An old token cannot restore it.
+
+Send one JSON object with the asset form's field names for `POST /assets` and `PATCH /assets/{asset_id}`.
 
 - Values may be strings, numbers, `true` or `false`, `null`, or lists of strings. Any other type, more than 200
   fields, or a value over 20,000 characters returns 400 and names the field. So does an unknown field, `asset_tag`
-  (the register allocates it) and, for a request, `asset_id`. A body that is not a JSON object returns 400.
+  (the register allocates it). A body that is not a JSON object returns 400.
 - Asset bodies may also carry `stage_reason` (why the stage changes), the `detail_<key>` fields of the asset's
   category and the `custom_<key>` fields active for it.
 - The values then go through the same checks as the web form. Refused values return 400 as
@@ -222,15 +227,6 @@ returns 412. An asset that is already retired returns 200 and changes nothing. T
 a device that is checked out (record its return first), and a stage that cannot move to Retired. The message names
 the stages it can move to. A missing or inaccessible asset returns 404. Success returns 200 with the asset and
 `ETag`.
-
-### Add a software request
-
-`POST /requests` needs `requests:create`. Only `application_name` is required. The other keys are the request
-form's fields and review fields, such as `requester_email`, `supplier_id`, `needed_by` and
-`review_secops_outcome`, without `asset_id`. It returns 201 with `{"id":5,"application_name":"Example app"}` and a
-`Location` header of `/requests/{id}`. The module must be on: when Software requests is turned off in Settings,
-Modules and modes, the answer is 403. Dates are `YYYY-MM-DD`. Refused values return 400 with `errors`, for
-example a service desk ticket that is already recorded.
 
 ## Checking for changes
 

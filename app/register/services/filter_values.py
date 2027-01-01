@@ -42,7 +42,8 @@ LISTS = ("assets", "contracts")
 # Proper names for the builder (2 Dec 2026). The list's tool marks keep sightings.TOOL_LABELS (#168).
 TOOL_NAMES = {
     "defender": "Defender", "intune": "Intune", "tenable": "Tenable", "snow": "Snow License Manager",
-    "vcenter": "vCenter", "configmgr": "Configuration Manager", "azure": "Azure",
+    "vcenter": "vCenter", "configmgr": "Configuration Manager", "azure": "Azure", "aws": "AWS",
+    "jamf": "Jamf Pro", "fleetdm": "FleetDM", "crowdstrike": "CrowdStrike Falcon",
 }
 SOURCE_LABELS = {"manual": "Added in the register", "import": "CSV import", **TOOL_NAMES,
                  "microsoft365": "Microsoft 365 directory"}  # 2.45.0

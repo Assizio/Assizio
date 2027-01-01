@@ -382,12 +382,12 @@ def test_personal_views_full_lifecycle_and_no_js_manager(db, app, admin_client, 
         "/list-views?action=/assets",
         data={"csrf_token": admin_client.csrf_token, "key": "assets", "preference": "1", "query": "columns=name,asset_tag"},
     ).status_code == 303
-    assert list_views.has_column_preference(db, admin, "assets") is True
+    assert list_views.options(db, admin, "assets", "/assets")["has_column_pref"] is True
     assert admin_client.post(
         "/list-views/column-preference/reset?action=/assets",
         data={"csrf_token": admin_client.csrf_token, "key": "assets"},
     ).status_code == 303
-    assert list_views.has_column_preference(db, admin, "assets") is False
+    assert list_views.options(db, admin, "assets", "/assets")["has_column_pref"] is False
 
     # 8. SavedFilter personal rename works & rejects other users
     sf_resp = admin_client.post(

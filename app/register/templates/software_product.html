@@ -19,6 +19,56 @@
 <p><strong>{{ shown }}</strong>{% if shown != "No decision" %} · {{ product.explanation }}{% endif %}
 {% if product.new %}<span class="badge info">New since approval</span>{% endif %}</p>
 {% set label_ai = {"none": "None", "feature": "AI feature", "service": "AI service"} %}
+{% if correctable %}
+{% set fix_url = "/software/" ~ product.key ~ "/correction/" %}
+{% set fix_query = "?company_id=" ~ scope.company ~ "&context=" ~ params.context ~ "#corrections" %}
+<details class="card" id="corrections"{% if correction %} open{% endif %}>
+  <summary><strong>Correct a product or publisher name</strong></summary>
+  <p>Group another name under {{ product.title }} by {{ product.publisher }} for this company. A publisher correction covers all its products.</p>
+  {% set errors = correction.get("errors", []) %}
+  {{ form_errors(errors, ids={'name': 'discovered-name'}) }}
+  <form class="form-grid" method="post" action="{{ fix_url }}preview{{ fix_query }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="col-4">
+      <label for="correction-kind">Name to correct</label>
+      <select id="correction-kind" name="kind">
+        <option value="product">Product</option>
+        <option value="publisher"{% if correction.get("kind") == "publisher" %} selected{% endif %}>Publisher</option>
+      </select>
+    </div>
+    <div class="col-8">
+      <label for="discovered-name">Name as discovered</label>
+      <input id="discovered-name" name="name" value="{{ correction.get('name', '') }}" required maxlength="300"{{ invalid(errors, 'name') }}>
+      {{ field_error(errors, "name") }}
+    </div>
+    <p><button class="btn secondary" type="submit">Preview correction</button></p>
+  </form>
+  {% if correction.get("result") %}
+    {% set result = correction.result %}
+    <form class="callout" method="post" action="{{ fix_url }}apply{{ fix_query }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="preview" value="{{ correction.token }}">
+      <div>
+        <h3>{{ "Separate" if result.undo else "Group" }} {{ result.kind }} “{{ result.original }}” {{ "from" if result.undo else "under" }} “{{ result.label }}”</h3>
+        <p>{{ result.devices }} device{{ "" if result.devices == 1 else "s" }} · {{ result.observations }} observation{{ "" if result.observations == 1 else "s" }} · {{ result.products|length }} product{{ "" if result.products|length == 1 else "s" }}. Review affected decisions again after saving. Original evidence stays available.</p>
+        <div class="actions">
+          <button type="submit" class="btn">{{ "Undo correction" if result.undo else "Apply correction" }}</button>
+          <a href="/software/{{ product.key }}{{ fix_query }}">Cancel</a>
+        </div>
+      </div>
+    </form>
+  {% endif %}
+  {% for saved in corrections %}
+    <form method="post" action="{{ fix_url }}preview{{ fix_query }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="undo" value="{{ saved.id }}">
+      <p>Current {{ saved.kind }} correction · {{ saved.detail.original }} → {{ saved.detail.label }}
+        <button class="btn secondary small" type="submit">Preview undo<span class="visually-hidden"> for {{ saved.detail.original }}</span></button>
+      </p>
+    </form>
+  {% endfor %}
+</details>
+{% endif %}
 <section class="card sw-decision" id="decision">
   <h2>Decision</h2>
   {% if decision_open %}

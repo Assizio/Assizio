@@ -48,6 +48,7 @@ from app.models import (
 )
 from app.platform.services import audit, entity_registry
 
+EXPOSURE_RULE = "security_exposure"
 SOURCE = "ai_suggestion"
 OPEN = ("pending", "snoozed")
 MAX_SNOOZE_DAYS = 365
@@ -121,7 +122,9 @@ def _may_change(db: Session, actor: User | str, row: Suggestion) -> None:
     if module and not entitlements.active_can_write(module):
         raise SuggestionForbidden("You may not change this suggestion.")
     signals = set((row.evidence_json or {}).get("signal_keys") or [])
-    if module == entitlements.IDENTITY:
+    # Account and non-human identity exposures have a subject key, not an asset reference.
+    # Their Intelligence source also requires Identity write access to act on the subject.
+    if module == entitlements.IDENTITY or (row.rule_key == EXPOSURE_RULE and row.entity_type is None):
         allowed = suggestions.can_dismiss(db, actor, suggestions.IDENTITY_KIND)
     elif row.entity_type is None:
         allowed = permissions.can(db, actor, "assets", "edit")

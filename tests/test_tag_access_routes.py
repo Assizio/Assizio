@@ -38,6 +38,7 @@ ALLOWED_ADMIN = {("GET", "/assets/{asset_id}/delete"), ("POST", "/assets/{asset_
 WHOLE_REGISTER = {
     ("GET", "/software/decisions/new"), ("POST", "/software/decisions/new"),
     ("POST", "/software/{product}/applications"),
+    ("POST", "/software/{product}/correction/{step}"),
     ("POST", "/software/{product}/decision"),  # #628: a company software decision, whole register
     ("POST", "/suppliers/publishers/link"), ("POST", "/suppliers/decisions/{step}"),
     ("GET", "/import/assets"), ("POST", "/import/assets"), ("POST", "/import/assets/map"),

@@ -14,7 +14,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
-from app.connectors.services import asset_matching
+from app.connectors.services import asset_matching, sightings
 from app.models import (
     Asset,
     AssetDoNotMerge,
@@ -154,10 +154,51 @@ def list_decisions(
 
 # ------------------------------------------------------------------ comparison helpers
 
+@dataclass(frozen=True)
+class ReviewSource:
+    """Only the keys needed for comparison, explanations and decision history."""
+
+    source: str
+    integration_id: int | None
+    retired_in_source: bool
+    external_id: str
+    bios_uuid: str | None
+    cloud_instance_id: str | None
+    edr_agent_id: str | None
+    falcon_agent: bool
+
+    @classmethod
+    def from_record(cls, company_id: int, sr: SourceRecord) -> ReviewSource:
+        external = sr.external_id
+        agent = sr.edr_agent_id
+        if sr.source == "crowdstrike":
+            external = asset_matching.falcon_reference(company_id, f"crowdstrike:{external}")
+        falcon_agent = bool(agent and (sr.source == "crowdstrike" or agent.strip().lower().startswith("crowdstrike:")))
+        if falcon_agent and agent:
+            agent = asset_matching.falcon_reference(company_id, agent)
+        return cls(sr.source, sr.integration_id, sr.retired_in_source, external,
+                   sr.bios_uuid, sr.cloud_instance_id, agent, falcon_agent)
+
+
+def candidate_sources(db: Session, company_id: int, candidates: list[Asset]) -> dict[int, list[ReviewSource]]:
+    """Load candidate evidence once, retaining unbound history but excluding other companies' connections."""
+    records: dict[int, list[ReviewSource]] = {a.id: [] for a in candidates if a.company_id == company_id}
+    if records:
+        rows = (
+            db.query(SourceRecord)
+            .filter(SourceRecord.asset_id.in_(list(records)), sightings.same_company(company_id))
+            .order_by(SourceRecord.source.asc(), SourceRecord.id.asc())
+        )
+        for sr in rows:
+            if sr.asset_id is not None:
+                records[sr.asset_id].append(ReviewSource.from_record(company_id, sr))
+    return records
+
+
 def compare_assets(
     db: Session,
     assets: list[Asset],
-    source_records: dict[int, list[SourceRecord]],
+    source_records: dict[int, list[ReviewSource]],
 ) -> KeyComparison:
     """Compute matching and conflicting identifier summaries across candidate assets."""
     if len(assets) < 2:
@@ -177,7 +218,7 @@ def compare_assets(
     simple_fields = (
         ("serial_number", lambda a: asset_matching.normalise_serial(a.serial_number)),
         ("entra_device_id", lambda a: asset_matching.normalise_entra_id(a.entra_device_id)),
-        ("hostname", lambda a: asset_matching.normalise_short_host(a.hostname)),
+        ("hostname", lambda a: asset_matching.normalise_short_host(asset_matching.matchable_hostname(a))),
     )
     for label, fn in simple_fields:
         vals = _vals(fn)
@@ -247,16 +288,7 @@ def get_item_detail(
         else []
     )
     cand_ids = [a.id for a in candidates]
-    sr_map: dict[int, list[SourceRecord]] = {aid: [] for aid in cand_ids}
-    if cand_ids:
-        for sr in (
-            db.query(SourceRecord)
-            .filter(SourceRecord.asset_id.in_(cand_ids))
-            .order_by(SourceRecord.source.asc(), SourceRecord.id.asc())
-            .all()
-        ):
-            if sr.asset_id is not None:
-                sr_map.setdefault(sr.asset_id, []).append(sr)
+    sr_map = candidate_sources(db, company_id, candidates)
 
     dnm_rules = (
         db.query(AssetDoNotMerge)

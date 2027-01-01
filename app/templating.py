@@ -131,8 +131,7 @@ def fmt_datetime(value: datetime | None) -> str:
 
 
 def _this_year(value) -> bool:
-    from datetime import timezone
-    return value.year == datetime.now(timezone.utc).year
+    return value.year == today_utc().year
 
 
 def fmt_date_dense(value: date | datetime | None) -> str:

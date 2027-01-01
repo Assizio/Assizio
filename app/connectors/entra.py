@@ -16,6 +16,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from app.connectors.base import BearerHeaders, ConnectorError, HttpClient, json_body, raise_for_status
+from app.connectors.completeness import incomplete
 
 # A tenant is either a directory (GUID) id or a domain name. Anything else
 # (paths, query strings, '@', '%', ...) is rejected before it can reach a URL.
@@ -135,30 +136,55 @@ def entra_error(resp) -> str:
     return f"; Microsoft Entra error {' '.join(parts)}" + (f": {hint}" if hint else "")
 
 
-def follow_next_links(http: HttpClient, first_url: str, headers: Mapping, allowed_host: str, *, strict=False) -> Iterator[dict]:
+def check_inventory_page(body: dict, seen: int, expected: int | None) -> tuple[int, int | None]:
+    """Validate one page against the count for the entire listing, even if only one page reports it."""
+    if "@odata.nextLink" in body and (not body["@odata.nextLink"] or not body["value"]):
+        raise ConnectorError("API request: incomplete inventory page.")
+    if "@odata.count" in body:
+        count = body["@odata.count"]
+        if type(count) is not int or count < 0 or expected not in (None, count):
+            raise ConnectorError("API request: invalid or conflicting inventory count.")
+        expected = count
+    seen += len(body["value"])
+    if expected is not None and (seen > expected or ("@odata.nextLink" not in body and seen != expected)):
+        raise ConnectorError("API request: incomplete inventory listing.")
+    return seen, expected
+
+
+def follow_next_links(http: HttpClient, first_url: str, headers: Mapping, allowed_host: str, *,
+                      strict: bool = False, allow_initial_404: bool = False) -> Iterator[dict]:
     """GET `first_url` and follow @odata.nextLink, yielding each item of `value`.
 
     nextLink is only followed when it stays on `allowed_host` over https, carries
     no credentials and no port other than 443; anything else raises. Stops after
     MAX_PAGES pages with a ConnectorError (same contract as Defender and Snow).
+    Defender's per-machine fallback alone treats an initial 404 as an empty listing.
     """
     url = first_url
     visited: set[str] = set()
-    for _ in range(MAX_PAGES):
+    seen = 0
+    expected: int | None = None
+    for page in range(MAX_PAGES):
         visited.add(url)
         resp = http.get(url, headers=headers)
+        if allow_initial_404 and page == 0 and resp.status_code == 404:
+            return
         raise_for_status(resp, "API request")
         body = json_body(resp, "API request")
         if not isinstance(body, dict) or not isinstance(body.get("value"), list):
             raise ConnectorError("API request: the answer has no list.")
+        if strict and (resp.status_code != 200 or incomplete(body)):
+            raise ConnectorError("API request: incomplete inventory response.")
         for item in body["value"]:
+            if strict and (not isinstance(item, dict) or incomplete(item)):
+                raise ConnectorError("API request: invalid inventory item.")
             if isinstance(item, dict):
                 yield item
-            elif strict:
-                raise ConnectorError("API request: invalid inventory item.")
+        # Intune retains verified links as positive evidence if a later row or continuation
+        # fails. Defender only publishes after the entire inventory stream has finished.
+        if strict:
+            seen, expected = check_inventory_page(body, seen, expected)
         next_link = body.get("@odata.nextLink")
-        if strict and next_link is not None and (not next_link or not body["value"]):
-            raise ConnectorError("API request: incomplete inventory page.")
         if not next_link:
             return
         if not isinstance(next_link, str) or next_link in visited:
@@ -313,44 +339,13 @@ LICENCE_HINTS = {
 def _graph_list(http: HttpClient, headers: Mapping, first_url: str, path: str, step: str, max_rows: int,
                 max_pages: int) -> list[dict]:
     """Every object of one Graph listing, following next-page links only on graph.microsoft.com and ``path``."""
-    url = first_url
-    rows: list[dict] = []
-    visited: set[str] = set()
-    for _ in range(max_pages):
-        visited.add(url)
-        try:
-            resp = http.get(url, headers=headers)
-        except ConnectorError as exc:
-            raise ConnectorError(f"{step}: {exc}") from None
-        if resp.status_code >= 400:
-            code = graph_error(resp)
-            hint = LICENCE_HINTS.get(resp.status_code, "Microsoft Graph refused the request")
-            raise ConnectorError(f"{step}: HTTP {resp.status_code}{' ' + code if code else ''}: {hint}.")
-        body = json_body(resp, step)
-        value = body.get("value") if isinstance(body, dict) else None
-        if not isinstance(value, list):
-            raise ConnectorError(f"{step}: the answer has no list.")
-        rows.extend(item for item in value if isinstance(item, dict))
-        if len(rows) > max_rows:
-            raise ConnectorError(f"{step}: more than {max_rows} rows; stopping.")
-        link = body.get("@odata.nextLink")
-        if not link:
-            return rows
-        if not isinstance(link, str):
-            raise ConnectorError(f"{step}: the next-page link is not text.")
-        parsed = urlparse(link)
-        port: int | str | None
-        try:
-            port = parsed.port
-        except ValueError:
-            port = "invalid"
-        if (parsed.scheme != "https" or (parsed.hostname or "").lower() != GRAPH_HOST or port not in (None, 443)
-                or parsed.username or parsed.password or parsed.path != path or parsed.fragment):
-            raise ConnectorError(f"{step}: refusing to follow a next-page link that leaves graph.microsoft.com{path}.")
-        if link in visited:
-            raise ConnectorError(f"{step}: the API sent a next-page link it had already sent; stopping.")
-        url = link
-    raise ConnectorError(f"{step}: stopped after {max_pages} pages.")
+    try:
+        return _rows(http, headers, first_url, path, step, max_rows, max_pages)
+    except PartError as exc:
+        if not exc.status:
+            raise
+        hint = LICENCE_HINTS.get(exc.status, "Microsoft Graph refused the request")
+        raise ConnectorError(f"{str(exc).rstrip('.')}: {hint}.") from None
 
 
 def list_licences(http: HttpClient, tenant_id: str, client_id: str,
@@ -405,7 +400,7 @@ GRANTS_PATH = "/v1.0/oauth2PermissionGrants"
 ENTERPRISE_TAG = "WindowsAzureActiveDirectoryIntegratedApp"
 ROLE_GROUPS_FILTER = "isAssignableToRole eq true"
 APP_SELECT = (
-    "id,appId,displayName,accountEnabled,publisherName,servicePrincipalType,"
+    "id,appId,displayName,accountEnabled,appRoleAssignmentRequired,publisherName,servicePrincipalType,"
     "appOwnerOrganizationId,verifiedPublisher,signInAudience,passwordCredentials,keyCredentials"
 )
 APPLICATIONS_SELECT = (
@@ -449,6 +444,17 @@ def _strip_credential_secrets(rows: object) -> list[dict]:
     return cleaned
 
 
+def _clean_app_credentials(app: dict) -> None:
+    """Preserve whether a key could be hidden by the sanitiser's size or shape checks."""
+    for key, marker in (("passwordCredentials", "password_credentials_complete"),
+                        ("keyCredentials", "key_credentials_complete")):
+        raw = app.get(key)
+        app[key] = _strip_credential_secrets(raw)
+        distinct = {row["keyId"].strip().lower() for row in app[key]
+                    if isinstance(row.get("keyId"), str) and row["keyId"].strip()}
+        app[marker] = isinstance(raw, list) and len(raw) == len(distinct)
+
+
 class PartError(ConnectorError):
     """One part of the directory read failed; ``status`` is Microsoft's HTTP status (0 when there was none)."""
 
@@ -480,6 +486,14 @@ class DirectoryRead:
     role_groups: dict[str, dict] = field(default_factory=dict)
     sp_signins_unlicensed: bool = False
     pim_unlicensed: bool = False
+    incomplete: bool = False  # optional reads unavailable, cannot corroborate a review
+
+
+def _graph_reply(body: object, step: str) -> dict:
+    """A 200 response can still mark a listing, batch or individual result as incomplete."""
+    if not isinstance(body, dict) or incomplete(body):
+        raise PartError(f"{step}: incomplete response.")
+    return body
 
 
 def _rows(http: HttpClient, headers: Mapping, url: str, path: str | tuple[str, ...], step: str, max_rows: int,
@@ -489,29 +503,41 @@ def _rows(http: HttpClient, headers: Mapping, url: str, path: str | tuple[str, .
     paths = (path,) if isinstance(path, str) else path
     rows: list[dict] = []
     visited: set[str] = set()
+    expected: int | None = None
     for _ in range(max_pages):
         visited.add(url)
         try:
             resp = http.get(url, headers=headers)
         except ConnectorError as exc:
             raise PartError(f"{step}: {exc}") from None
-        if resp.status_code >= 400:
+        if resp.status_code != 200:
             code = graph_error(resp)
             raise PartError(f"{step}: HTTP {resp.status_code}{' ' + code if code else ''}.", resp.status_code)
         try:
             body = json_body(resp, step)
         except ConnectorError as exc:
             raise PartError(str(exc)) from None
-        value = body.get("value") if isinstance(body, dict) else None
+        value = _graph_reply(body, step).get("value")
         if not isinstance(value, list):
             raise PartError(f"{step}: the answer has no list.")
-        rows.extend(item for item in value if isinstance(item, dict))
+        # Dropping a malformed entry can look like the loss of a permission or role.
+        # Treat the entire listing as unread so the previous snapshot survives.
+        if any(not isinstance(item, dict) or incomplete(item) for item in value):
+            raise PartError(f"{step}: invalid or incomplete record.")
+        rows.extend(value)
         if len(rows) > max_rows:
             raise PartError(f"{step}: more than {max_rows} rows; stopping.")
-        link = body.get("@odata.nextLink")
-        if not link:
+        if "@odata.count" in body:
+            count = body["@odata.count"]
+            if type(count) is not int or count < 0 or (expected is not None and count != expected):
+                raise PartError(f"{step}: inconsistent record count.")
+            expected = count
+        if "@odata.nextLink" not in body:
+            if expected is not None and len(rows) != expected:
+                raise PartError(f"{step}: incomplete directory listing.")
             return rows
-        if not isinstance(link, str):
+        link = body["@odata.nextLink"]
+        if not isinstance(link, str) or not link.strip():
             raise PartError(f"{step}: the next-page link is not text.")
         parsed = urlparse(link)
         port: int | str | None
@@ -530,17 +556,17 @@ def _rows(http: HttpClient, headers: Mapping, url: str, path: str | tuple[str, .
 
 def _one(http: HttpClient, headers: Mapping, url: str, step: str) -> dict:
     try:
-        resp = http.get(url, headers=headers)
+        response = http.get(url, headers=headers)
     except ConnectorError as exc:
         raise PartError(f"{step}: {exc}") from None
-    if resp.status_code >= 400:
-        code = graph_error(resp)
-        raise PartError(f"{step}: HTTP {resp.status_code}{' ' + code if code else ''}.", resp.status_code)
+    if response.status_code != 200:
+        code = graph_error(response)
+        raise PartError(f"{step}: HTTP {response.status_code}{' ' + code if code else ''}.", response.status_code)
     try:
-        body = json_body(resp, step)
+        body = json_body(response, step)
     except ConnectorError as exc:
         raise PartError(str(exc)) from None
-    return body if isinstance(body, dict) else {}
+    return _graph_reply(body, step)
 
 
 def _url(path: str, **query: str) -> str:
@@ -552,6 +578,92 @@ def _url(path: str, **query: str) -> str:
 
 def _ids(rows: list[dict]) -> list[str]:
     return [oid for oid in (object_id(row.get("id")) for row in rows) if oid]
+
+
+def _owners(row: dict, entries: list[dict]) -> None:
+    """A rejected ID must not turn a malformed reply into evidence of no owner."""
+    row["owners"] = _ids(entries)
+    row["owners_complete"] = len(set(row["owners"])) == len(entries)
+
+
+REGISTRATION_PATH = "/v1.0/reports/authenticationMethods/userRegistrationDetails"
+GRAPH_BATCH_SIZE = 20
+
+
+def admin_mfa(http: HttpClient, headers: Mapping) -> dict[str, tuple[bool, bool, str]]:
+    """Dated administrator status and MFA capability from the registration report (AuditLog.Read.All)."""
+    fields = "id,isAdmin,isMfaCapable,lastUpdatedDateTime"
+    rows = _rows(http, headers, _url(REGISTRATION_PATH, **{"$select": fields}), REGISTRATION_PATH,
+                 "Registration details", MAX_DIRECTORY_USERS)
+    seen: set[str] = set()
+    result = {}
+    for row in rows:
+        oid = object_id(row.get("id"))
+        if not oid or oid in seen:
+            raise PartError("Missing or repeated registration identifier.")
+        seen.add(oid)
+        admin, capable, updated = row.get("isAdmin"), row.get("isMfaCapable"), row.get("lastUpdatedDateTime")
+        if type(admin) is bool and type(capable) is bool and isinstance(updated, str):
+            result[oid] = (admin, capable, updated)
+    return result
+
+
+def _mobile_sign_in(body: object) -> bool | None:
+    """Only the primary mobile method can be ready for SMS sign-in. Never return contact details."""
+    body = _graph_reply(body, "Phone methods")
+    methods = body.get("value")
+    if (not isinstance(methods, list) or len(methods) > 3 or "@odata.nextLink" in body
+            or type(body.get("@odata.count", 0)) is not int or body.get("@odata.count", len(methods)) != len(methods)):
+        raise PartError("Incomplete phone method response.")
+    seen: set[str] = set()
+    enabled = None
+    for row in methods:
+        kind = _graph_reply(row, "Phone methods").get("phoneType")
+        if kind not in ("mobile", "alternateMobile", "office") or kind in seen:
+            raise PartError("Invalid or repeated phone method.")
+        seen.add(kind)
+        if kind == "mobile":
+            state = row.get("smsSignInState")
+            if state == "ready":
+                enabled = True
+            elif state in ("notEnabled", "notAllowedByPolicy"):
+                enabled = False
+    return enabled
+
+
+def sms_sign_in(http: HttpClient, headers: Mapping, ids: list[str]) -> dict[str, bool]:
+    """Optional Graph phone methods read. POST is the batch envelope for up to 20 GETs.
+
+    No number, raw method, response text or MFA registration crosses this boundary.
+    Failed or ambiguous batches never return a partial result.
+    """
+    if (len(ids) > MAX_DIRECTORY_USERS or any(not object_id(oid) for oid in ids)
+            or len({oid.lower() for oid in ids}) != len(ids)):
+        raise PartError("Invalid SMS sign-in account list.")
+    states: dict[str, bool] = {}
+    for offset in range(0, len(ids), GRAPH_BATCH_SIZE):
+        batch = {str(i): oid.lower() for i, oid in enumerate(ids[offset:offset + GRAPH_BATCH_SIZE])}
+        requests = [{"id": i, "method": "GET", "url": f"/users/{oid}/authentication/phoneMethods"}
+                    for i, oid in batch.items()]
+        response = http.post(f"https://{GRAPH_HOST}/v1.0/$batch", headers=headers, json={"requests": requests})
+        if response.status_code != 200:
+            raise PartError("SMS sign-in batch unavailable.", response.status_code)
+        body = json_body(response, "SMS sign-in")
+        replies = _graph_reply(body, "SMS sign-in batch").get("responses")
+        if not isinstance(replies, list) or len(replies) != len(batch):
+            raise PartError("Incomplete SMS sign-in batch.")
+        for reply in replies:
+            key = reply.get("id") if isinstance(reply, dict) else None
+            if not isinstance(key, str) or key not in batch:
+                raise PartError("Unexpected or repeated SMS sign-in response.")
+            oid = batch.pop(key)
+            status = reply.get("status")
+            if type(status) is not int or status != 200:
+                raise PartError("SMS sign-in unavailable.", status if type(status) is int else 0)
+            state = _mobile_sign_in(_graph_reply(reply, "SMS sign-in").get("body"))
+            if state is not None:
+                states[oid] = state
+    return states
 
 
 def list_directory(http: HttpClient, tenant_id: str, client_id: str, client_secret: str) -> DirectoryRead:
@@ -587,15 +699,15 @@ def list_directory(http: HttpClient, tenant_id: str, client_id: str, client_secr
         resources: dict[str, dict] = {}
         valid_apps: list[dict] = []
         for app in found:
-            app["passwordCredentials"] = _strip_credential_secrets(app.get("passwordCredentials"))
-            app["keyCredentials"] = _strip_credential_secrets(app.get("keyCredentials"))
+            _clean_app_credentials(app)
             oid = object_id(app.get("id"))
             if not oid:
-                continue
+                read.incomplete = True
+                raise PartError("Enterprise apps included an invalid object identifier.")
             valid_apps.append(app)
             base = f"{SP_PATH}/{oid}"
-            app["owners"] = _ids(_rows(http, headers, _url(base + "/owners", **{"$select": "id"}), base + "/owners",
-                                       "App owners", MAX_PER_APP))
+            _owners(app, _rows(http, headers, _url(base + "/owners", **{"$select": "id"}), base + "/owners",
+                               "App owners", MAX_PER_APP))
             app["held"] = _rows(http, headers, _url(base + "/appRoleAssignments"), base + "/appRoleAssignments",
                                 "App permissions", MAX_PER_APP)
             assigned = _rows(http, headers, _url(base + "/appRoleAssignedTo",
@@ -609,8 +721,16 @@ def list_directory(http: HttpClient, tenant_id: str, client_id: str, client_secr
                 if rid and rid not in resources:
                     sp = _one(http, headers, _url(f"{SP_PATH}/{rid}", **{"$select": "id,displayName,appRoles"}),
                               "Permission names")
-                    roles_of = {str(r.get("id")): str(r.get("value") or "")[:120]
-                                for r in (sp.get("appRoles") or []) if isinstance(r, dict) and r.get("id")}
+                    app_roles = sp.get("appRoles")
+                    if (object_id(sp.get("id")) != rid or not isinstance(app_roles, list)
+                            or any(not isinstance(role, dict) or incomplete(role) for role in app_roles)):
+                        raise PartError("Permission names: unexpected resource or incomplete roles.")
+                    roles_of: dict[str, str] = {}
+                    for role in app_roles:
+                        role_id = object_id(role.get("id"))
+                        if not role_id or role_id in roles_of:
+                            raise PartError("Permission names: missing or repeated role identifier.")
+                        roles_of[role_id] = str(role.get("value") or "")[:120]
                     resources[rid] = {"name": str(sp.get("displayName") or "")[:200], "roles": roles_of}
         read.apps, read.resource_roles = valid_apps, resources
 
@@ -623,8 +743,8 @@ def list_directory(http: HttpClient, tenant_id: str, client_id: str, client_secr
             oid = object_id(agent.get("id"))
             if oid:
                 path = f"{SP_PATH}/{oid}/microsoft.graph.agentIdentity/owners"
-                agent["owners"] = _ids(_rows(http, headers, _url(path, **{"$select": "id"}), path, "Agent owners",
-                                             MAX_PER_APP))
+                _owners(agent, _rows(http, headers, _url(path, **{"$select": "id"}), path, "Agent owners",
+                                    MAX_PER_APP))
         read.agents = found
 
     def signins() -> None:
@@ -641,6 +761,8 @@ def list_directory(http: HttpClient, tenant_id: str, client_id: str, client_secr
             activity = row.get("signInActivity")
             if not oid:
                 continue
+            if oid in times:
+                raise PartError("Repeated account in the last sign-in report.")
             times[oid] = ({key: activity[key] for key in SIGN_IN_FIELDS if isinstance(activity.get(key), str)}
                           if isinstance(activity, dict) else {})
         read.signins = times
@@ -652,23 +774,26 @@ def list_directory(http: HttpClient, tenant_id: str, client_id: str, client_secr
             APPLICATIONS_PATH, "App registrations", MAX_APPLICATIONS,
         )
         fic_refused = False
-        valid_app_regs: list[dict] = []
+        # A repeated registration can mask a missing one even with a matching total.
+        # Validate the full listing before requesting individual child resources.
+        seen_registrations: set[str] = set()
         for app_reg in found:
-            app_reg["passwordCredentials"] = _strip_credential_secrets(app_reg.get("passwordCredentials"))
-            app_reg["keyCredentials"] = _strip_credential_secrets(app_reg.get("keyCredentials"))
             oid = object_id(app_reg.get("id"))
-            if not oid:
-                continue
-            valid_app_regs.append(app_reg)
+            if not oid or oid in seen_registrations:
+                raise PartError("App registrations included a missing or repeated object identifier.")
+            seen_registrations.add(oid)
+        for app_reg in found:
+            _clean_app_credentials(app_reg)
+            oid = object_id(app_reg["id"])
             owners_path = f"{APPLICATIONS_PATH}/{oid}/owners"
             try:
-                app_reg["owners"] = _ids(
-                    _rows(http, headers, _url(owners_path, **{"$select": "id"}), owners_path,
-                          "App registration owners", MAX_PER_APP)
-                )
+                _owners(app_reg, _rows(http, headers, _url(owners_path, **{"$select": "id"}), owners_path,
+                                       "App registration owners", MAX_PER_APP))
             except PartError as exc:
                 if exc.status == 404:
+                    read.incomplete = True
                     app_reg["owners"] = []
+                    app_reg["owners_complete"] = False
                 else:
                     raise
             if fic_refused:
@@ -692,13 +817,15 @@ def list_directory(http: HttpClient, tenant_id: str, client_id: str, client_secr
                 ]
             except PartError as exc:
                 if exc.status == 403:
+                    read.incomplete = True
                     fic_refused = True
                     app_reg["federated_credentials"] = None
                 elif exc.status == 404:
+                    read.incomplete = True
                     app_reg["federated_credentials"] = []
                 else:
                     raise
-        read.app_registrations = valid_app_regs
+        read.app_registrations = found
 
     def sp_signins() -> None:
         try:
@@ -715,8 +842,8 @@ def list_directory(http: HttpClient, tenant_id: str, client_id: str, client_secr
         by_app: dict[str, dict] = {}
         for row in found:
             aid = guid(row.get("appId"))
-            if not aid:
-                continue
+            if not aid or aid in by_app:
+                raise PartError("The sign-in report has an invalid or repeated application identifier.")
             times: dict[str, str] = {}
             for key in (
                 "lastSignInActivity",
@@ -767,7 +894,7 @@ def list_directory(http: HttpClient, tenant_id: str, client_id: str, client_secr
         for grp in groups:
             gid = object_id(grp.get("id"))
             if not gid or gid in out:
-                continue
+                raise PartError("Role groups: missing or duplicate group ID.")
             members_path = f"{GROUPS_PATH}/{gid}/members"
             try:
                 member_rows = _rows(
@@ -777,12 +904,16 @@ def list_directory(http: HttpClient, tenant_id: str, client_id: str, client_secr
                 )
             except PartError as exc:
                 if exc.status == 404:
-                    member_rows = []
-                else:
-                    raise
+                    # A listed group disappearing mid-read cannot prove that all
+                    # its members lost access. Keep the last complete membership.
+                    read.incomplete = True
+                raise
+            members = _ids(member_rows)
+            if len(set(members)) != len(member_rows):
+                raise PartError("Role groups: missing or duplicate member ID.")
             out[gid] = {
                 "name": str(grp.get("displayName") or "")[:300],
-                "members": _ids(member_rows),
+                "members": members,
             }
         read.role_groups = out
 

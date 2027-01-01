@@ -118,7 +118,7 @@ SORT_COLUMNS = {"days_in_stage": "days_in_stage", "tag": "asset_tag", "name": "n
                 "warranty": "warranty_end", "review": "next_review"}
 # One letter per tool for the list's tool marks (2.25.0), with the tool's name beside it in the legend.
 TOOL_LETTERS = {"defender": "D", "intune": "I", "tenable": "T", "snow": "S", "vcenter": "V", "configmgr": "C",
-                "azure": "A"}
+                "azure": "A", "aws": "W", "jamf": "J", "fleetdm": "F", "crowdstrike": "K"}
 
 DETAIL_TABS = ("overview", "relationships", "contracts", "checkout", "discovery", "history")
 MAX_HISTORY_EVENTS = 1000  # newest first on the History tab; the full log is on the Audit page (2.12.0)
@@ -1151,6 +1151,16 @@ def _detail_context(
     ext = extensions.load()
     user_scope = scope_for(user)
     show_people = user is not None and permissions.can(db, user, "people")
+    falcon_observations = ()
+    if (tab == "overview" and user is not None and user.role != "staff"
+            and user.company_id == asset.company_id and entitlements.active_can_read(entitlements.INTELLIGENCE)
+            and any(row.sighting.kind == "crowdstrike" and row.sighting.records for row in tool_rows)):
+        read_sensor = ext.capability("connectors.falcon_for_asset")
+        if callable(read_sensor):
+            try:
+                falcon_observations = read_sensor(db, user, asset.id)
+            except PermissionError:
+                pass  # Asset access can survive losing permission to read sensor evidence.
     mini_graph_fn = ext.capability("explorer.build_mini_graph")
     mini_graph = (
         mini_graph_fn(db, user_scope, "asset", asset.id, company_id=user.company_id)
@@ -1267,6 +1277,7 @@ def _detail_context(
         "moves_card": moves_card,  # 3.13.0 (#205, #206)
         "return_conditions": constants.RETURN_CONDITIONS,  # 3.13.0 (#202): the condition asked for on return
         # Vulnerability and end-of-life summary (2.11.0): latest counts per tool, keyed "tenable" / "defender".
+        "falcon_observations": falcon_observations,
         "security_summary": security_summary,
         "not_a_device": sightings.not_a_device(db, asset.category),  # #628: no device cards on a SaaS or a record
         "security_tools": {kind: bool(enabled) for kind, enabled in db.query(

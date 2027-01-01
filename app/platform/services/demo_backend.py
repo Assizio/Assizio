@@ -116,6 +116,7 @@ class MicrosoftDemo:
             "/v1.0/oauth2PermissionGrants": [
                 {"id": demo_org.gid("grant", app_id), "clientId": app_id,
                  "consentType": "Principal" if app_id == zoom_app_id else "AllPrincipals",
+                 "principalId": priya_oid if app_id == zoom_app_id else None,
                  "resourceId": graph_sp,
                  "scope": "Files.Read.All Mail.Read" if app_id == zoom_app_id else "openid profile User.Read"}
                 for app_id, *_ in org.enterprise_apps],
@@ -225,7 +226,7 @@ class MicrosoftDemo:
                      "resourceDisplayName": "Microsoft Graph", "principalId": app_id,
                      "principalType": "ServicePrincipal"},
                 ]
-            elif name == "Atlassian Cloud":
+            elif name in ("Atlassian Cloud", "Copilot workspace"):
                 assignments = [
                     {"appRoleId": role_user_read, "resourceId": graph_sp,
                      "resourceDisplayName": "Microsoft Graph", "principalId": app_id,

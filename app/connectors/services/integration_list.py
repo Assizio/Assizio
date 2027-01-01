@@ -3,7 +3,7 @@
 from sqlalchemy import Date, and_, cast, func, literal, select
 from sqlalchemy.orm import defer
 
-from app.constants import CONNECTOR_KINDS
+from app.constants import SYNC_CONNECTOR_KINDS
 from app.connectors.base import retire_missing
 from app.connectors.services import source_presence
 from app.models import AccessReview, Asset, Company, Integration, IntegrationRun, User, today_utc, utcnow
@@ -17,7 +17,17 @@ def listing(db, actor, params):
     company = review_company(db, actor, params.get("company_id", actor.company_id))
     # The existing Owner settings overview spans companies. Reviews always select one company.
     selected = None if actor.is_owner and "company_id" not in params else company
-    query = db.query(Integration).filter(Integration.kind.in_(CONNECTOR_KINDS))
+    from app.connectors import registry
+    from app.platform.services import access
+
+    query = db.query(Integration).filter(Integration.kind.in_(SYNC_CONNECTOR_KINDS))
+    # A snapshot links sensitive secondary evidence to the connection's own company.
+    company_bound = tuple(kind for kind in SYNC_CONNECTOR_KINDS if registry.snapshot_attr(kind))
+    if company_bound:
+        where = Integration.kind.not_in(company_bound)
+        if actor.role == "admin" and access.current(db) is None:
+            where = where | (Integration.company_id == actor.company_id)
+        query = query.filter(where)
     if selected is not None:
         query = query.filter(Integration.company_id == selected)
     first = dict(query.with_entities(Integration.kind, func.min(Integration.id)).group_by(Integration.kind).all())
@@ -52,7 +62,8 @@ def listing(db, actor, params):
         row, review, owner = item if show_reviews else (item, None, None)
         due = show_reviews and cell_status(review, owner, today, "integration")[0] == "warn"
         summary["total"] += 1
-        summary["healthy"] += int(row.enabled and row.last_status not in ("error", "partial"))
+        healthy = row.last_status == "ok" if row.kind in company_bound else row.last_status not in ("error", "partial")
+        summary["healthy"] += int(row.enabled and healthy)
         summary["due"] += int(due)
         return due or not due_only
 
@@ -73,6 +84,7 @@ def runs(db, actor, path, params, connection, limit):
     """Filter the existing recent history of the selected connection only."""
     key = "admin_integration_runs"
     params, options = admin_lists.settings(db, actor, key, path, params)
+    directory = connection.kind in ("okta", "google_workspace")
     run = IntegrationRun
     latest = (select(run.id).where(run.integration_id == connection.id)
               .order_by(run.id.desc()).limit(limit))
@@ -82,10 +94,10 @@ def runs(db, actor, path, params, connection, limit):
         Field("finished", "Finished", "date", cast(run.finished_at, Date)),
         Field("status", "Status", "choice", run.status,
               (("ok", "OK"), ("error", "Error"), ("running", "Running"), ("partial", "Partial"))),
-        Field("fetched", "Fetched", "number", run.fetched),
-        Field("created", "Created", "number", run.created),
-        Field("updated", "Updated", "number", run.updated),
-        Field("error", "Error or warnings", "text", run.error),
+        Field("fetched", "Devices fetched" if directory else "Fetched", "number", run.fetched),
+        Field("created", "Devices created" if directory else "Created", "number", run.created),
+        Field("updated", "Devices updated" if directory else "Updated", "number", run.updated),
+        Field("error", "Summary or warnings" if directory else "Error or warnings", "text", run.error),
     ]
     columns = [Column(f.key, f.label, f.key == "started") for f in fields]
     columns.insert(2, Column("duration", "Duration"))

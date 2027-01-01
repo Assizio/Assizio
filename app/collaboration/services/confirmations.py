@@ -25,14 +25,15 @@ from __future__ import annotations
 import calendar
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from itertools import batched
 from typing import Any
 
-from sqlalchemy import Date, case, func, or_, text, update
+from sqlalchemy import ColumnElement, Date, case, func, or_, select, text, update
 from sqlalchemy.orm import Session, selectinload
 
 from app import constants
 from app.models import AppSetting, Asset, AssetConfirmation, Category, Team, TeamMember, User, utcnow
-from app.platform.services import app_settings, audit, companies
+from app.platform.services import app_settings, audit, companies, webhook_events
 from app.platform.services.form_errors import FieldError
 from app.connectors.services import sightings
 from app.models import today_utc
@@ -159,6 +160,24 @@ def apply_initial_grace(db: Session, asset: Asset, today: date | None = None) ->
     return True
 
 
+def _update_review_dates(db: Session, due: date | ColumnElement[date], *conditions: ColumnElement[bool]) -> int:
+    """Lock the previous dates in the same statement so even PostgreSQL 17 can return them."""
+    previous = (select(Asset.id, Asset.next_review).where(*conditions)
+                .order_by(Asset.id).with_for_update().cte("previous"))
+    rows = db.execute(
+        update(Asset)
+        .where(Asset.id == previous.c.id)
+        .values(next_review=due)
+        .returning(Asset.company_id, Asset.id, previous.c.next_review)
+        .execution_options(synchronize_session="fetch")
+    )
+    updated = 0
+    for batch in batched(rows, BATCH):
+        updated += len(batch)
+        webhook_events.asset_edits(db, "next_review", [(company, aid, old) for company, aid, old in batch])
+    return updated
+
+
 def apply_initial_grace_bulk(db: Session, company_id: int, actor: str, today: date | None = None) -> int:
     """Apply the initial confirmation grace window to all active owned assets in ``company_id`` with blank
     ``next_review`` and ``last_reviewed`` in one SQL statement (#697). Returns the updated row count. Flushes."""
@@ -166,18 +185,14 @@ def apply_initial_grace_bulk(db: Session, company_id: int, actor: str, today: da
     if grace_days <= 0:
         return 0
     due_date = (today or today_utc()) + timedelta(days=grace_days)
-    result = db.execute(
-        update(Asset)
-        .where(
-            Asset.company_id == company_id,
-            Asset.merged_into_asset_id.is_(None),
-            needs_confirmation_clause(),
-            Asset.next_review.is_(None),
-            Asset.last_reviewed.is_(None),
-        )
-        .values(next_review=due_date)
+    updated = _update_review_dates(
+        db, due_date,
+        Asset.company_id == company_id,
+        Asset.merged_into_asset_id.is_(None),
+        needs_confirmation_clause(),
+        Asset.next_review.is_(None),
+        Asset.last_reviewed.is_(None),
     )
-    updated = int(result.rowcount or 0)
     if updated:
         audit.record(
             db,
@@ -245,22 +260,16 @@ def _recalculate_scope(
         return 0
     old_due = _sql_add_months(Asset.last_reviewed, old_months)
     new_due = _sql_add_months(Asset.last_reviewed, new_months)
-    stmt = (
-        update(Asset)
-        .where(
-            Asset.last_reviewed.is_not(None),
-            Asset.confirm_every_months.is_(None),
-            or_(Asset.next_review.is_(None), Asset.next_review == old_due),
-        )
-        .values(next_review=new_due)
-        .execution_options(synchronize_session="fetch")
-    )
+    conditions = [
+        Asset.last_reviewed.is_not(None),
+        Asset.confirm_every_months.is_(None),
+        or_(Asset.next_review.is_(None), Asset.next_review == old_due),
+    ]
     if category is not None:
-        stmt = stmt.where(Asset.category == category)
+        conditions.append(Asset.category == category)
     elif exclude_categories:
-        stmt = stmt.where(Asset.category.not_in(exclude_categories))
-    res = db.execute(stmt)
-    moved = int(res.rowcount or 0)
+        conditions.append(Asset.category.not_in(exclude_categories))
+    moved = _update_review_dates(db, new_due, *conditions)
     if moved and actor:
         scope_label = f" in {category}" if category else ""
         audit.record(
@@ -284,14 +293,13 @@ def recalculate(db: Session) -> int:
     cat_default = case(*cat_cases, else_=config.default_months) if cat_cases else config.default_months
     effective = func.coalesce(Asset.confirm_every_months, cat_default)
     new_due = func.cast(Asset.last_reviewed + func.make_interval(0, effective), Date)
-    res = db.execute(
-        update(Asset)
-        .where(Asset.last_reviewed.is_not(None), or_(Asset.next_review.is_(None), Asset.next_review != new_due))
-        .values(next_review=new_due)
-        .execution_options(synchronize_session="fetch")
+    moved = _update_review_dates(
+        db, new_due,
+        Asset.last_reviewed.is_not(None),
+        or_(Asset.next_review.is_(None), Asset.next_review != new_due),
     )
     db.flush()
-    return int(res.rowcount or 0)
+    return moved
 
 
 def status(asset: Asset, today: date | None = None) -> str:

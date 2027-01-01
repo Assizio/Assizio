@@ -1,6 +1,6 @@
 # Deploying Assizio Core
 
-Core 4.23.0 ships as source only. Build it on the host with the included
+Core 5.0.0 ships as source only. Build it on the host with the included
 [installer](../install.sh) and [Compose file](../compose.yaml). This guide
 uses one Linux host, the bundled PostgreSQL 18 database and a reverse proxy
 on the same machine. You can use Core without connecting any other service.
@@ -13,6 +13,9 @@ on the same machine. You can use Core without connecting any other service.
   Earlier engines can expose loopback ports to other machines on the network.
   Use a trusted operating account with access to the Docker daemon.
 - Allow outbound access for the source, base images and build dependencies.
+  The image build downloads [Pango 1.56.3](https://download.gnome.org/sources/pango/1.56/pango-1.56.3.tar.xz)
+  from GNOME for PDF reports. It verifies the source archive and checks
+  the patched files before compiling. No host installation of Pango is needed.
   Reserve local port 8000 and the Docker subnet `172.30.80.0/24`.
   Keep persistent storage for both Docker volumes and separate encrypted
   storage for backups.
@@ -22,13 +25,13 @@ on the same machine. You can use Core without connecting any other service.
 
 Check the server version and fetch the release tag from the
 [Core releases](https://github.com/assizio/assizio/releases). Run the
-remaining commands from the checkout, for example `/opt/asset-register-4.23.0`.
+remaining commands from the checkout, for example `/opt/asset-register-5.0.0`.
 
 ```bash
 docker version --format '{{.Server.Version}}'
 docker compose version
-git clone --branch v4.23.0 https://github.com/assizio/assizio.git asset-register-4.23.0
-cd asset-register-4.23.0
+git clone --branch v5.0.0 https://github.com/assizio/assizio.git asset-register-5.0.0
+cd asset-register-5.0.0
 ```
 
 ## Install
@@ -40,7 +43,7 @@ instead of this step. For the bundled database, run once in a private terminal.
 ./install.sh --admin-email admin@example.org
 ```
 
-The installer creates `.env` with mode 600, builds the local image `asset-register:4.23.0`,
+The installer creates `.env` with mode 600, builds the local image `asset-register:5.0.0`,
 starts the database, web app and background worker and waits up to five minutes
 for health checks. Store the printed first password and a copy of `.env` in
 your vault. The password appears only once. If startup fails, check the
@@ -95,7 +98,7 @@ curl -fsS http://127.0.0.1:8000/readyz
 curl -fsS https://register.example.org/readyz
 ```
 
-The version command should print `app 4.23.0; database schema …; this build expects …`
+The version command should print `app 5.0.0; database schema …; this build expects …`
 with both revisions equal. Both requests should return HTTP 200 and `ok`.
 Monitor `/readyz` through TLS. A 503 means the database, schema or stored
 encryption check failed. If only the HTTPS request fails, check DNS, the
@@ -141,7 +144,7 @@ other applications use that grant before removing it.
 
 Record the tenant ID, application (client) ID and client secret **value**.
 For Intune, enter them under **Settings → Connectors**, test the connection
-and run a first sync; for Entra people and Microsoft 365 licences, enter them
+and run a first sync. For Entra people and Microsoft 365 licences, enter them
 under **Settings → People and sign-in → People import** and import from there
 and **Licences**. Check the imported records before scheduling further runs.
 See [connector details](CONNECTORS.md) for options and testing limitations.
@@ -152,15 +155,27 @@ Intelligence and Identity require separate commercial packages and signed
 licences. The public source lacks those packages. Adding a licence to Core
 does not install them. Do not grant the following permissions for Core.
 
-- Intelligence examples include Defender for Endpoint `Machine.Read.All`
-  and `Software.Read.All` and optional Graph `ThreatHunting.Read.All` for
-  observed connections.
+- Intelligence uses the Defender for Endpoint application permissions
+  `Machine.Read.All` and `Software.Read.All`. Only grant the additional
+  Defender application permission `Vulnerability.Read.All` for individual
+  CVEs from Defender TVM. Observed server connections use the separate
+  Microsoft Graph application permission `ThreatHunting.Read.All`.
+  Each permission needs administrator consent on the relevant API.
 - Identity examples include `RoleManagement.Read.Directory` for directory
   roles, `AuditLog.Read.All` for last sign-ins, `Application.Read.All` for
   enterprise apps, `Directory.Read.All` for delegated grants and
   `AgentIdentity.Read.All` for agent identities.
 - Identity uses `Sites.Read.All` for SharePoint sites, `GroupMember.Read.All`
   for group owners and members, and `Reports.Read.All` for mailbox usage.
+- With Identity and Intelligence, the SMS sign-in check needs the Microsoft
+  Graph application permission `UserAuthenticationMethod.Read.All` with
+  administrator consent on the directory app. Grant it only if you need
+  that check. Assizio reads sign-in status and stores no phone numbers.
+
+See [commercial connections](CONNECTORS.md#commercial-connections) for
+the permissions and optional reads for AWS, Okta, Google Workspace, Jamf Pro,
+FleetDM and CrowdStrike Falcon. Test the connection and check the full
+sync before relying on a finding.
 
 In Identity, editors and admins can review disabled or missing Entra
 accounts and the assets still assigned to them under Inventory, Leavers.
@@ -183,7 +198,7 @@ Leave these build overrides unset for normal upgrades.
 | Variable | Purpose |
 | --- | --- |
 | `ASSET_REGISTER_IMAGE` | Local image name, default `asset-register` |
-| `ASSET_REGISTER_TAG` | Image tag to run, `4.23.0` by default |
+| `ASSET_REGISTER_TAG` | Image tag to run, `5.0.0` by default |
 
 ### Web workers
 
@@ -211,9 +226,10 @@ entries that duplicate the worker's schedules. Keep separate backup jobs.
 When reviewing a previous commercial installation, keep these jobs out
 of Core. They belong to the corresponding paid packages.
 
-- Identity runs `directory-import`, `sharepoint-import` and `mailboxes-import`.
+- Identity runs `directory-import`, `sharepoint-import`, `mailboxes-import` and `identity-risk-evaluate`.
 - Intelligence runs `ai-enrichment`, `ai-housekeeping`, `observed-connections`,
-  `collector-check`, `coverage-alerts`, `daily-facts` and `email-alerts`.
+  `collector-check`, `coverage-alerts`, `daily-facts`, `email-alerts`, `webhooks-deliver`
+  and `webhooks-housekeeping`.
 
 ### Moving to a new encryption key
 
@@ -315,6 +331,11 @@ directing users to the recovered host. Keep rehearsal copies isolated.
 Read the target [release notes](../CHANGELOG.md), check prerequisites
 and take a [backup](#backups). Leave the app and worker stopped. Keep
 the same checkout, project name, volumes and `.env`.
+
+For the [Pango security fixes](../THIRD-PARTY-NOTICES.md#pango), keep
+`--build` in the command below so Compose rebuilds the shared image and
+replaces both `app` and `worker`. Restarting the old containers leaves
+their libraries unchanged. The patched library still reports 1.56.3.
 
 > **PostgreSQL 17 to 18:** If your bundled database was created on PostgreSQL 17
 > (releases before 4.3.0), never point the PostgreSQL 18 container at the existing

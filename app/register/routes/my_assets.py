@@ -76,7 +76,7 @@ def my_assets_page(request: Request, db: Session = Depends(get_db),
 
     entitlements = ent_service.current(request)
     action_queues = my_items_hub.collect_extension_queues(db, user, entitlements)
-    ext_pending_count = sum(len(q.items) for q in action_queues)
+    ext_pending_count = sum(q.total if q.total is not None else len(q.items) for q in action_queues)
     deliveries_shown = deliveries[:25]
     actions_count = ext_pending_count + len(deliveries_shown) + len(to_accept) + len(due_rows)
     assets_count = int(context.get("queue_total") or len({a.id for a in shown}))

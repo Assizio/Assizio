@@ -47,61 +47,63 @@
 {% if tokens %}
 <div class="card">
   <div class="table-wrap">
-    <table>
+    <table class="settings-table">
       <thead>
-        <tr>{% for key in controls.selected %}<th scope="col">{{ labels[key] }}</th>{% endfor %}</tr>
+        <tr>{% for key in controls.selected %}<th scope="col"{% if key == 'actions' %} class="col-actions"{% elif key == 'status' %} class="col-status"{% endif %}>{{ labels[key] }}</th>{% endfor %}</tr>
       </thead>
       <tbody>
         {% for token in tokens %}
         {% set left = token.days_left() %}
-        <tr>
+        <tr{% if not token.is_active %} class="is-muted-row"{% endif %}>
           {% for key in controls.selected %}
           {% if key == "name" %}
-          <td>{{ token.name }}</td>
+          <td><strong>{{ token.name }}</strong></td>
           {% elif key == "permissions" %}
           <td>{% for key in token.scopes %}{{ scopes.get(key, key) }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
           {% elif key == "owner" %}
           <td>
             {% if token.service_account %}Service account: {% if entitled("intelligence") %}<a href="/admin/service-accounts/{{ token.service_account.id }}">{{ token.service_account.name }}</a>{% else %}{{ token.service_account.name }}{% endif %}
             {% elif token.creator %}{{ token.creator.display_name }} &middot; {{ token.creator.email }}
-            {% else %}Not set{% endif %}
+            {% else %}<span class="type-plain">Not set</span>{% endif %}
           </td>
           {% elif key == "expiry" %}
           <td>
-            {{ token.expires_at | datetime }}
+            <div>{{ token.expires_at | datetime }}</div>
             {% if token.is_active %}
-              {% if left <= 0 %}<span class="badge bad">Expired</span>
-              {% elif left <= warn_days %}<span class="badge warn">Expires in {{ left }} day{{ '' if left == 1 else 's' }}</span>
-              {% else %}<span class="help">in {{ left }} days</span>{% endif %}
+              {% if left <= 0 %}<div class="token-expiry__meta"><span class="badge bad">Expired</span></div>
+              {% elif left <= warn_days %}<div class="token-expiry__meta"><span class="badge warn">Expires in {{ left }} day{{ '' if left == 1 else 's' }}</span></div>
+              {% else %}<span class="help token-expiry__meta">in {{ left }} days</span>{% endif %}
             {% endif %}
           </td>
           {% elif key == "created" %}
           <td>{{ token.created_at | datetime }}</td>
           {% elif key == "last_used" %}
-          <td>{% if token.last_used_at %}{{ token.last_used_at | datetime }}{% else %}Never{% endif %}</td>
+          <td>{% if token.last_used_at %}{{ token.last_used_at | datetime }}{% else %}<span class="type-plain">Never</span>{% endif %}</td>
           {% elif key == "status" %}
-          <td>
-            {% if not token.is_active %}<span class="badge muted">Revoked</span>
-            {% elif left <= 0 %}<span class="badge bad">Expired</span>
-            {% else %}<span class="badge ok">Active</span>{% endif %}
+          <td class="col-status">
+            {% if not token.is_active %}<span class="badge muted badge--slot">Revoked</span>
+            {% elif left <= 0 %}<span class="badge bad badge--slot">Expired</span>
+            {% else %}<span class="badge ok badge--slot">Active</span>{% endif %}
           </td>
           {% elif key == "actions" %}
-          <td>
+          <td class="col-actions">
             {% if token.is_active %}
             {% if not token.creator or not token.creator.is_owner or user.is_owner %}
-            <form method="post" action="/admin/tokens/{{ token.id }}/rotate" data-confirm="Rotate the token {{ token.name }}? A new token with the same name, permissions and owner is made and this one is revoked at once.">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-              <button type="submit" class="btn" aria-label="Rotate {{ token.name }}">Rotate</button>
-            </form>
-            <form method="post" action="/admin/tokens/{{ token.id }}/revoke" data-confirm="Revoke the token {{ token.name }}? Anything using it stops working at once.">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-              <button type="submit" class="btn danger" aria-label="Revoke {{ token.name }}">Revoke</button>
-            </form>
+            <div class="row-actions">
+              <form method="post" action="/admin/tokens/{{ token.id }}/rotate" data-confirm="Rotate the token {{ token.name }}? A new token with the same name, permissions and owner is made and this one is revoked at once.">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="btn secondary small" aria-label="Rotate {{ token.name }}">Rotate</button>
+              </form>
+              <form method="post" action="/admin/tokens/{{ token.id }}/revoke" data-confirm="Revoke the token {{ token.name }}? Anything using it stops working at once.">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="btn danger small" aria-label="Revoke {{ token.name }}">Revoke</button>
+              </form>
+            </div>
             {% else %}
             <span class="help">Only an Owner can change this token.</span>
             {% endif %}
             {% else %}
-            <span class="badge muted">Revoked</span>
+            <span class="type-plain">Revoked</span>
             {% endif %}
           </td>
           {% endif %}

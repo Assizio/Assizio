@@ -265,7 +265,7 @@ def _visible(roles: tuple[str, ...] | None, role: str) -> bool:
 # route does (tests/test_custom_role_nav.py checks these against the routes' own gates).
 EDITOR_PAGES = frozenset({
     "/assets/new", "/contracts/new", "/import/assets", "/reconciliation", "/discovered", "/licences", "/directory",
-    "/sharepoint", "/mailboxes", "/reports/leavers", "/audit",
+    "/directory/credentials", "/directory/ai", "/sharepoint", "/mailboxes", "/reports/leavers", "/audit",
 }) | _MISSING_HREFS
 
 
@@ -312,7 +312,7 @@ def _custom_sees(grants, href: str) -> bool:
 
 # The spreadsheet and delegated sync routes also reject readers limited by tag.
 UNLIMITED_ONLY_KEYS = frozenset({
-    "audit", "relationship_evidence", "mailbox_settings", "import_assets", "connector_sync",
+    "certifications", "audit", "relationship_evidence", "mailbox_settings", "import_assets", "connector_sync",
     "software_evidence", "software_sources", "reconciliation",
 })
 
