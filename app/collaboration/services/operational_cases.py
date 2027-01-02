@@ -225,7 +225,7 @@ def authorised_owners(db: Session, row: Suggestion, *, candidates: list[User] | 
                 asset_tags[int(aid)].add(int(tid))
 
     signals = set((row.evidence_json or {}).get("signal_keys") or [])
-    is_identity = module == entitlements.IDENTITY
+    is_identity = suggestion_rules.is_identity_rule(row.rule_key)
     needs_dpa = "dpa_missing" in signals
     area = entity_hydrators.ENTITY_AREAS.get(row.entity_type) if row.entity_type else ("assets" if not is_identity else None)
 
@@ -245,7 +245,7 @@ def authorised_owners(db: Session, row: Suggestion, *, candidates: list[User] | 
         # Area / identity edit & view permission check matching _may_change() + _visible()
         if is_identity:
             if not (
-                entitlements.active_can_write(entitlements.IDENTITY)
+                entitlements.active_can_write(entitlements.INTELLIGENCE)
                 and _can_area(candidate, "apps", "edit", custom_grants)
                 and _can_area(candidate, "people", "view", custom_grants)
             ):

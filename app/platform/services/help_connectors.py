@@ -20,7 +20,9 @@ _MS_MARKS = ("Microsoft, Azure, Configuration Manager, Defender, Entra, Intune a
 # The Microsoft 365 imports have no connector kind of their own: each names its module here ("" is Assizio Core).
 _IMPORT_MODULES: dict[str, str] = {
     "people-import": "", "licences": "",
-    "directory": entitlements.IDENTITY, "sharepoint": entitlements.IDENTITY, "mailboxes": entitlements.IDENTITY,
+    "directory": entitlements.INTELLIGENCE,
+    "sharepoint": entitlements.INTELLIGENCE,
+    "mailboxes": entitlements.INTELLIGENCE,
 }
 # Who to ask, on a register we host and on one the organisation runs itself (#1006).
 _ASK_SUPPORT = "contact our support team"

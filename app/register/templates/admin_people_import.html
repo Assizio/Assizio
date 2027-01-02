@@ -18,7 +18,7 @@
   <h2>From Microsoft Entra ID</h2>
   <p>The app registration needs the Microsoft Graph application permission User.Read.All with admin consent. It can be the sign-in app registration if you add that permission there. Guests and accounts with no usable address are skipped, and disabled accounts are not added. Each department becomes a team. Nobody is deactivated and no existing person's role is changed.</p>
   <p>New people are created at the Staff level (their own items only) with no password; they sign in with Microsoft or an admin gives them a password. To give someone a higher access level, open Settings. Under People and access, choose People and sign-in, then Register users.</p>
-  <p>Each import also records whether every person's Entra account is switched on, switched off or no longer found.{% if entitled("identity") %} Leavers are listed under Inventory, Leavers.{% endif %} The register also runs the import every day at 02:05 in your organisation's time zone.</p>
+  <p>Each import also records whether every person's Entra account is switched on, switched off or no longer found.{% if entitled("intelligence") %} Leavers are listed under Inventory, Leavers.{% endif %} The register also runs the import every day at 02:05 in your organisation's time zone.</p>
   <p>The same app registration imports Microsoft 365 licences under <a href="/licences">Licences</a> once it also has LicenseAssignment.Read.All, with admin consent granted again.</p>
 
   <form method="post" action="/admin/people-import/entra">

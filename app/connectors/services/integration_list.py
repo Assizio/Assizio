@@ -12,7 +12,7 @@ from app.platform.services.access_reviews import cell_status, review_company
 from app.register.services.list_filters import Column, Field
 
 
-def listing(db, actor, params):
+def listing(db, actor, params, availability):
     params, options = admin_lists.settings(db, actor, "admin_integrations", "/integrations", params)
     company = review_company(db, actor, params.get("company_id", actor.company_id))
     # The existing Owner settings overview spans companies. Reviews always select one company.
@@ -20,7 +20,9 @@ def listing(db, actor, params):
     from app.connectors import registry
     from app.platform.services import access
 
-    query = db.query(Integration).filter(Integration.kind.in_(SYNC_CONNECTOR_KINDS))
+    # A downgrade retains settings. Apply the detail page's read boundary before counts and paging.
+    readable = [kind for kind in SYNC_CONNECTOR_KINDS if availability.get(kind)]
+    query = db.query(Integration).filter(Integration.kind.in_(readable))
     # A snapshot links sensitive secondary evidence to the connection's own company.
     company_bound = tuple(kind for kind in SYNC_CONNECTOR_KINDS if registry.snapshot_attr(kind))
     if company_bound:

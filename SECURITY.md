@@ -21,7 +21,7 @@ Never send a real password, token, `.env` file or key, or anyone's personal data
 
 Please test only on an install you own or have permission to test. The demo company (`./install.sh --demo`) is a good place to reproduce a problem without real data.
 
-This policy covers Assizio Core, its Compose bundle (`compose.yaml`, `install.sh`), the commercial modules, the on-site collector and the hosted service. It does not cover your own reverse proxy, host or PostgreSQL server, or the vendor products the connectors read.
+This policy covers Assizio Core, its Compose and release bundle (`compose.yaml`, `install.sh`, `assizio-upgrade`), Assizio Intelligence, the on-site collector and the hosted service. It does not cover your own reverse proxy, host or PostgreSQL server, or the vendor products the connectors read.
 
 ## Isolation and tenancy boundary
 

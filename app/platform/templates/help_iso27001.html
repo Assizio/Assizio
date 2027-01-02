@@ -8,7 +8,7 @@
   <thead><tr><th scope="col">Control</th><th scope="col">How the register helps</th></tr></thead>
   <tbody>
     <tr><td>5.9 Inventory of information and other associated assets</td><td>One list covering every category, each with an owner, kept current by connectors and regular owner confirmations. The printable register under <a href="/export/register">Export register</a> is the audit copy.</td></tr>
-    <tr><td>5.11 Return of assets</td><td>Check-out and return records, with optional acceptance of your terms, under Inventory, Check-outs{% if entitled("identity") %}; the assigned user on each device; and the Leavers page under Inventory, which lists what each leaver still holds{% else %}; and the assigned user on each device{% endif %}.</td></tr>
+    <tr><td>5.11 Return of assets</td><td>Check-out and return records, with optional acceptance of your terms, under Inventory, Check-outs{% if entitled("intelligence") %}; the assigned user on each device; and the Leavers page under Inventory, which lists what each leaver still holds{% else %}; and the assigned user on each device{% endif %}.</td></tr>
     <tr><td>5.12 Classification of information</td><td>A sensitivity label and C, I and A ratings on every asset; unclassified assets are counted on Home.</td></tr>
     <tr><td>5.19 to 5.22 Supplier relationships, agreements, ICT supply chain, monitoring and review</td><td>Supplier criticality, DPA status, certifications and review dates, plus the contract and renewal records linked to each asset.</td></tr>
     <tr><td>5.23 Information security for use of cloud services</td><td>Cloud services recorded with hosting region, single sign-on, MFA and their approved software catalogue decision.</td></tr>
@@ -23,18 +23,18 @@
 <h2>What you can do for an audit</h2>
 <ul>
   {% if entitled("intelligence") %}<li>Open Intelligence, <a href="/reports/builder">Report builder</a>, and choose <em>ISO 27001 audit pack</em> from the More menu. It runs checks for gaps such as missing owners, unclassified records and overdue reviews, using only the records you can see. Choose Download CSV for a copy.</li>{% endif %}
-  <li>Download the printable register from Intelligence, <a href="/export/register">Export register</a>. It is the audit copy of the inventory.</li>
+  <li>Download the printable register from {{ "Intelligence" if entitled("intelligence") else "Reports" }}, <a href="/export/register">Export register</a>. It is the audit copy of the inventory.</li>
   <li>Read the <a href="/reports/confirmations">Owner confirmations</a> report under Governance to show that owners confirm what they hold.</li>
   <li>Read the audit log, as described below.</li>
 </ul>
 
 <h2>The audit log</h2>
-<p>The <a href="/audit">audit log</a> records every change with who made it, when, and the old and new values. Auditors use it to check that the register is maintained. Editors find it under Intelligence, Audit log. Admins find it under Settings, Audit log. With more than one company, anyone but an Owner sees the events of their own company and of shared records, such as locations and settings.</p>
+<p>The <a href="/audit">audit log</a> records every change with who made it, when, and the old and new values. Auditors use it to check that the register is maintained. Editors find it under {{ "Intelligence" if entitled("intelligence") else "Reports" }}, Audit log. Admins find it under Settings, Audit log. With more than one company, anyone but an Owner sees the events of their own company and of shared records, such as locations and settings.</p>
 <p>The database refuses to edit or delete audit entries, and every entry is sealed into a chain of hashes within a few minutes. A change made behind the application's back therefore shows up when the chain is checked. To have the chain checked, {% if hosted %}contact our support team{% else %}ask the person who looks after this register's server{% endif %}. Erasing a person (a data protection request) replaces their name and address in the log with a token and marks those entries as erased. The check then confirms their place in the chain, not their text.</p>
 {% call figure("The audit log: each change with its time, who made it and what changed, the old value next to the new one.") %}
-<div class="mock__chrome"><i></i><i></i><i></i><span>Intelligence, Audit log</span></div>
+<div class="mock__chrome"><i></i><i></i><i></i><span>{{ "Intelligence" if entitled("intelligence") else "Reports" }}, Audit log</span></div>
 <div class="mock__body">
-  <div class="mock__side"><span>Home</span><span>Inventory</span><span>Graph</span><span>Governance</span><span class="on">Intelligence</span><span>Settings</span></div>
+  <div class="mock__side"><span>Home</span><span>Inventory</span>{% if entitled("intelligence") %}<span>Graph</span>{% endif %}<span>Governance</span><span class="on">{{ "Intelligence" if entitled("intelligence") else "Reports" }}</span><span>Settings</span></div>
   <div class="mock__main">
     <h3>Audit log</h3>
     <div class="mock__rows">

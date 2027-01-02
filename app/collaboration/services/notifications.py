@@ -55,7 +55,7 @@ KINDS: dict[str, KindInfo] = {
 # Kinds that only the email and coverage gap alerts of Assizio Intelligence send: a register without it offers no choice
 # for them (#1006).
 ALERT_KINDS = frozenset({"coverage_gap", "warranty", "renewal", "owner_confirmation", "leaver"})
-# Kinds that only Assizio Identity sends (#967).
+# Identity-domain notification kinds (RBAC gated on apps:view; commercial entitlement is Assizio Intelligence).
 IDENTITY_KINDS = frozenset({"credential_expiry"})
 EVENTS = {  # event -> words shown (with the actor and the record name added by the page)
     "in_transit": "sent you an asset",
@@ -124,12 +124,11 @@ def sentence(event: str, actor: str, record: str) -> str:
 
 def offered_kinds() -> list[str]:
     """The kinds this register can send, in the order shown."""
-    alerts = entitlements.active_can_read(entitlements.INTELLIGENCE)
-    ident_on = entitlements.active_can_read(entitlements.IDENTITY)
+    intel_on = entitlements.active_can_read(entitlements.INTELLIGENCE)
     return [
         kind
         for kind in KINDS
-        if (alerts or kind not in ALERT_KINDS) and (ident_on or kind not in IDENTITY_KINDS)
+        if intel_on or (kind not in ALERT_KINDS and kind not in IDENTITY_KINDS)
     ]
 
 

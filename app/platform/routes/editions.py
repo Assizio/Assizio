@@ -1,9 +1,9 @@
-"""Editions and add-ons showcase page (#1050).
+"""Editions showcase page (DDR-052).
 
 Gives Viewer, Editor, Admin, and custom-role users a calm overview of Assizio Core
-and the optional commercial add-on modules (Intelligence and Identity) without
-cluttering operational navigation or adding dead links. Staff accounts stay on
-their focused My items / Help view.
+and the unified Assizio Intelligence commercial platform without cluttering
+operational navigation or adding dead links. Staff accounts stay on their focused
+My items / Help view.
 """
 from __future__ import annotations
 
@@ -42,6 +42,8 @@ def editions_page(
         nav=nav_key,
         in_settings=in_settings,
         modules=editions_catalog.ADDON_MODULES,
+        pillars=editions_catalog.INTELLIGENCE_PILLARS,
+        comparison_rows=editions_catalog.EDITION_COMPARISON_ROWS,
         statuses=statuses,
         unentitled=unentitled,
         website_urls=editions_catalog.WEBSITE_URLS,

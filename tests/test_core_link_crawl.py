@@ -326,7 +326,7 @@ def test_core_templates_ask_before_they_name_a_commercial_page():
     ('{% if entitled("intelligence") %}<a href="/integrations/collectors/new">x</a>{% endif %}', 0),
     ('{% if entitled("intelligence") or entitled("identity") %}<a href="/integrations/collectors/new">x</a>{% endif %}', 1),
     ('{% if entitled("intelligence") or entitled("identity") %}<a href="/explore">x</a>{% endif %}', 1),
-    ('{% set on = entitled("identity") %}{% if on %}<a href="/directory">x</a>{% endif %}', 0),
+    ('{% set on = entitled("intelligence") %}{% if on %}<a href="/directory">x</a>{% endif %}', 0),
     ('{% set href = "/admin/tags/rules/new" if entitled("intelligence") else none %}', 0),
     ('{% set href = "/admin/tags/rules/new" %}', 1),
     ('<a href="/people/{{ id }}/access">x</a>', 1),
@@ -339,7 +339,7 @@ def test_the_template_check_reads_conditions(source, bad):
 
 @pytest.mark.parametrize("path, modules", [
     ("/explore/asset/4?direction=downstream", (entitlements.INTELLIGENCE,)),
-    ("/people/7/access#roles", (entitlements.IDENTITY,)),
+    ("/people/7/access#roles", (entitlements.INTELLIGENCE,)),
     ("/integrations/collectors/new", (entitlements.INTELLIGENCE,)),
     ("/admin/tags", ()), ("/admin/tags/rules/3", (entitlements.INTELLIGENCE,)),
     ("/people/7", ()), ("/integrations", ()), ("/integrations/intune", ()), ("/reports/checkouts", ()),

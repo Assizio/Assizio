@@ -304,6 +304,7 @@ def test_every_core_job_has_a_scenario():
         "sync", "owner-confirmations", "people-import", "licence-import",
         "backup-check", "notifications-housekeeping",
         "notifications-digest", "suggestions-evaluate", "suggestions-weekly", "audit-seal", "loan-reminders",
+        "update-check",
     }
     assert set(job_handlers.HANDLERS) == {
         "cli", "csv_import", "import.entra", "import.licences", "sync.connection",

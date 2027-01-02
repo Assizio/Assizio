@@ -188,6 +188,9 @@ SCHEDULE_TEXT: dict[str, tuple[str, str]] = {
     "ai-housekeeping": (GROUP_FEATURES, "Expired AI assistant codes, previews, old call records and stale rate limits are cleaned up."),
     "collector-check": (GROUP_FEATURES, "Collectors are checked, and admins are told about a collector that has gone "
                                         "quiet. It only matters once you have an on-site collector."),
+    "update-check": (GROUP_FEATURES, "Checks the static release feed for a newer Assizio Core version once a day, "
+                                     "only when an administrator has switched update checks on."),
+    "licence-checkin": (GROUP_FEATURES, "Refreshes the signed commercial lease when an online activation key is configured."),
 }
 
 _DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")

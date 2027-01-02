@@ -26,7 +26,7 @@ router = APIRouter()
 
 # slug -> (title, one-line summary). Each page is templates/help_<slug with - as _>.html.
 PAGES: dict[str, tuple[str, str]] = {
-    "setting-up": ("Setting up", "For the administrators of a new organisation, in order: sign-in, companies, people, connectors, alerts, branding, roles and scheduled jobs."),
+    "setting-up": ("Setting up", "For the administrators of a new organisation, in order: sign-in, people, connectors, alerts, branding, roles, scheduled jobs and updates."),
     "backups": ("Backups", "How the register is backed up, for administrators."),  # 2.51.0
     "using": ("Using the register", "Task by task for everyone who uses the register: finding and changing assets, lists and saved views, suggestions, the Explorer, reports, trend graphs and Home."),
     "getting-started": ("Getting started", "What the register is for, the four access levels, and a typical week."),

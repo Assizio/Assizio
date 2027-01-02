@@ -75,7 +75,7 @@ _HAS_EE = bool(_extensions.load().extensions)
 RAIL = (
     ["Home", "Inventory", "Graph", "Governance", "Intelligence"]
     if _HAS_EE
-    else ["Home", "Inventory", "Governance", "Intelligence"]
+    else ["Home", "Inventory", "Governance", "Reports"]
 )
 RAIL_FOOT = ["Settings", "Help"]
 SETTINGS = (
@@ -85,7 +85,7 @@ SETTINGS = (
         "Register set-up": ["Categories and fields", "Classification", "Tags and limits", "Locations", "Ownership and check-out", "Service desk", "Setup mode", "Modules and modes"],
         "Alerts": ["Email and notifications", "Alerts"],
         "Appearance": ["Branding", "Home dashboard"],
-        "System": ["Audit log", "Backups"],
+        "System": ["Audit log", "Backups", "Updates"],
     }
     if _HAS_EE
     else {
@@ -94,7 +94,7 @@ SETTINGS = (
         "Register set-up": ["Categories and fields", "Classification", "Tags", "Locations", "Ownership and check-out", "Service desk", "Setup mode", "Modules and modes"],
         "Alerts": ["Email and notifications", "Alerts"],
         "Appearance": ["Branding", "Home dashboard"],
-        "System": ["Audit log", "Backups"],
+        "System": ["Audit log", "Backups", "Updates"],
     }
 )
 

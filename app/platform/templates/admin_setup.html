@@ -216,6 +216,29 @@
         </li>
         {% endfor %}
       </ul>
+
+      {% if update_snap is defined and not update_snap.hosted and not update_snap.managed_by_lease %}
+      <div class="upd-setup-card">
+        <h3>Assizio Core update checks (opt-in)</h3>
+        <p class="panel-purpose">Assizio Core defaults to zero outbound traffic. Enable this if you would like a daily Admin-only check against the static release feed (no instance ID, cookies, or counts).</p>
+        <form method="post" action="/admin/updates/settings">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="next" value="/admin/setup?stage=go_live">
+          <div class="upd-toggle">
+            <input id="setup-upd-optin" type="checkbox" name="core_check_enabled" value="true"{% if update_snap.core_check_enabled %} checked{% endif %}{% if update_snap.core_check_source == "env" %} disabled{% endif %}>
+            <div>
+              <label for="setup-upd-optin" class="upd-toggle__label">Check for new Assizio Core versions once a day</label>
+              <p class="upd-toggle__help">You can change this or set up one-click upgrades any time under <a href="/admin/updates">Settings &rsaquo; System &rsaquo; Updates</a>.</p>
+            </div>
+          </div>
+          {% if update_snap.core_check_source != "env" %}
+          <p class="settings-save upd-save">
+            <button type="submit" class="btn secondary small">Save update preference</button>
+          </p>
+          {% endif %}
+        </form>
+      </div>
+      {% endif %}
     </div>
     {% endif %}
 

@@ -96,6 +96,8 @@ def startup_problems(settings) -> list[str]:
     if (settings.bootstrap_admin_password or "").strip():
         problems.append("BOOTSTRAP_ADMIN_PASSWORD must not be set in hosted mode: the first admin is invited with "
                         "python -m app.cli first-admin.")
+    if getattr(settings, "bootstrap_demo_data", False):
+        problems.append("BOOTSTRAP_DEMO_DATA must not be enabled in hosted mode.")
     if not settings.session_https_only:
         problems.append("SESSION_HTTPS_ONLY must stay on in hosted mode.")
     return problems

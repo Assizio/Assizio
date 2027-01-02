@@ -27,5 +27,6 @@ ROUTER_MODULES = [
     "hosted_service",
     "modules",  # admin /admin/modules: the optional modules and modes (3.10.0, #520)
     "setup_mode",  # admin /admin/setup: Setup / Implementation Mode readiness & baseline (#697)
+    "updates",  # admin /admin/updates: Admin-only update notifier, changelog & host upgrade agent (DDR-054)
     "editions",  # /editions: calm Core showcase of optional commercial add-on modules (#1050)
 ]

@@ -213,8 +213,6 @@ def _suggestions(request, db, user, filters, *, check, owner, team, dismissed, v
     owners = _owner_filter_choices(db, user, tier_rows)
     teams = _team_filter_choices(db, user, tier_rows)
 
-    from app.platform.services import entitlements
-
     see_identity = suggestions.can_view(db, user, suggestions.IDENTITY_KIND)
     case_counts: dict[str, int] = {}
     for row in tier_rows:
@@ -222,7 +220,7 @@ def _suggestions(request, db, user, filters, *, check, owner, team, dismissed, v
     all_rules = {
         k: r
         for k, r in suggestion_rules.rules().items()
-        if see_identity or suggestion_rules.source_module(k) != entitlements.IDENTITY
+        if see_identity or not suggestion_rules.is_identity_rule(k)
     }
     case_labels = {key: suggestion_rules.rule_label(key) for key in (set(case_counts) | set(all_rules))}
     chosen_check = check if check in case_labels else ""

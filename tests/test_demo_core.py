@@ -67,7 +67,7 @@ def everything(db) -> dict[str, int]:
 @pytest.fixture(params=["without ee", "without a licence", "expired licence"])
 def core_app(request, settings):
     """Core as the public repository ships it, and the commercial image before a licence is added or after it ran out."""
-    paid = frozenset({entitlements.INTELLIGENCE, entitlements.IDENTITY})
+    paid = frozenset({entitlements.INTELLIGENCE})
     expired = entitlements.EntitlementState(edition="commercial", read_only_modules=paid, source="test",
                                             expires_at=date(2025, 1, 1), status="expired")
     if request.param == "without ee":

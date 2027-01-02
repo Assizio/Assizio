@@ -1,0 +1,293 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head with context %}
+{% block title %}Updates &middot; {{ branding.product_name }}{% endblock %}
+{% block content %}
+{% call page_head("Updates", purpose="Check whether a newer Assizio release is available, review what changed, and trigger verified upgrades.") %}{% endcall %}
+
+{% if snap.security_advisory %}
+<div class="callout callout--warn upd-banner" role="status">
+  <div>
+    <strong>Security advisory included in {{ snap.latest_version }}.</strong>
+    This release includes a security fix. Plan an upgrade soon after taking a verified database backup.
+  </div>
+</div>
+{% endif %}
+
+{% if snap.last_error %}
+<div class="callout callout--warn upd-banner" role="status">
+  <div>
+    <strong>Last update check could not complete.</strong>
+    {{ snap.last_error }}
+  </div>
+</div>
+{% endif %}
+
+<section class="card upd-card" aria-labelledby="upd-status-title">
+  <div class="upd-card__top">
+    <div>
+      <p class="ed-status__kicker">Version status</p>
+      <h2 id="upd-status-title" class="ed-status__name">
+        {% if snap.update_available %}
+        Assizio {{ snap.latest_version }} is available
+        {% elif snap.latest_version %}
+        Assizio {{ snap.current_version }} is up to date
+        {% elif not snap.managed_by_lease and not snap.core_check_enabled %}
+        Automatic update checks are off
+        {% else %}
+        Running Assizio {{ snap.current_version }}
+        {% endif %}
+      </h2>
+      <p class="ed-status__desc">Visible to built-in administrators only. Existing register data is preserved across upgrades.</p>
+    </div>
+    {% if snap.security_advisory %}
+    <span class="badge warn">Security update available</span>
+    {% elif snap.update_available %}
+    <span class="badge info">Update available</span>
+    {% elif snap.latest_version %}
+    <span class="badge ok">Up to date</span>
+    {% else %}
+    <span class="badge neutral">Not checked</span>
+    {% endif %}
+  </div>
+
+  <dl class="upd-versions">
+    <div>
+      <dt class="upd-kv__k">Running version</dt>
+      <dd class="upd-kv__v upd-kv__v--mono">{{ snap.current_version }}</dd>
+    </div>
+    <div>
+      <dt class="upd-kv__k">Latest available</dt>
+      <dd class="upd-kv__v upd-kv__v--mono">{{ snap.latest_version or "Not checked yet" }}</dd>
+    </div>
+    <div>
+      <dt class="upd-kv__k">Update source</dt>
+      <dd class="upd-kv__v">{{ snap.source_label }}</dd>
+    </div>
+    <div>
+      <dt class="upd-kv__k">Last checked</dt>
+      <dd class="upd-kv__v">{{ (snap.checked_at | datetime) if snap.checked_at else "Never" }}</dd>
+    </div>
+  </dl>
+
+  {% if not snap.hosted %}
+  <div class="upd-actions">
+    {% if snap.core_check_source == "env" and not snap.core_check_enabled and not snap.managed_by_lease %}
+    <span class="badge neutral">Locked off via UPDATE_CHECK=false in .env</span>
+    {% else %}
+    <form method="post" action="/admin/updates/check">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="btn secondary">Check now</button>
+    </form>
+    {% endif %}
+    <span class="upd-actions__meta">
+      {% if snap.managed_by_lease %}
+      Release metadata arrives with your daily signed lease
+      {% else %}
+      Zero telemetry: no cookies or instance identifiers sent
+      {% endif %}
+    </span>
+  </div>
+  {% endif %}
+</section>
+
+{% if not snap.hosted %}
+<section class="card upd-card" aria-labelledby="upd-upgrade-title">
+  <div class="upd-card__top">
+    <div>
+      <p class="ed-status__kicker">Self-hosted upgrade</p>
+      <h2 id="upd-upgrade-title" class="ed-status__name">
+        {% if snap.agent.connected and snap.update_available %}
+        One-click upgrade to {{ snap.latest_version }}
+        {% elif snap.agent.connected %}
+        One-click upgrades ready
+        {% else %}
+        Enable one-click updates
+        {% endif %}
+      </h2>
+      <p class="ed-status__desc">
+        {% if snap.agent.connected %}
+        Runs on your Docker host via the opt-in Assizio upgrade agent. Works for both Assizio Core and Assizio Intelligence with zero Docker socket access inside containers.
+        {% else %}
+        Install the optional host-side upgrade agent once on your Docker host to unlock the Upgrade button on this page for both Assizio Core and Assizio Intelligence. Your web container stays locked down with zero Docker socket access.
+        {% endif %}
+      </p>
+    </div>
+    {% if snap.agent.connected %}
+    <span class="badge ok">Host agent connected</span>
+    {% else %}
+    <span class="badge neutral">Host agent not connected</span>
+    {% endif %}
+  </div>
+
+  {% if snap.pending_request %}
+  <div class="callout callout--info upd-pending" role="status">
+    <div>
+      <strong>
+        {% if snap.pending_request.status == "running" %}
+        Upgrade to {{ snap.pending_request.target_version }} is running on the host.
+        {% else %}
+        Upgrade to {{ snap.pending_request.target_version }} is queued.
+        {% endif %}
+      </strong>
+      {{ snap.pending_request.message }}
+      {% if snap.pending_request.status == "queued" %}
+      <form method="post" action="/admin/updates/cancel" class="upd-inline-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="btn secondary small">Cancel pending upgrade</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+  {% elif snap.agent.connected and snap.update_available %}
+  <div class="upd-guardrails">
+    <div>
+      <p class="upd-guardrail__k">1. Cosign signature check</p>
+      <p class="upd-guardrail__v">Verifies the signed image digest against host-pinned OIDC identity before touching anything.</p>
+    </div>
+    <div>
+      <p class="upd-guardrail__k">2. Automatic PostgreSQL backup</p>
+      <p class="upd-guardrail__v">Takes a verified pg_dump backup first and aborts cleanly if backup or disk checks fail.</p>
+    </div>
+    <div>
+      <p class="upd-guardrail__k">3. Verified restart</p>
+      <p class="upd-guardrail__v">Updates .env atomically, restarts containers, and confirms /readyz passes on {{ snap.latest_version }}.</p>
+    </div>
+  </div>
+
+  <form method="post" action="/admin/updates/request">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="target_version" value="{{ snap.latest_version }}">
+    <label class="upd-confirm">
+      <input type="checkbox" name="confirm_restart" value="yes" required>
+      <span>I understand Assizio will pause briefly (typically 15 to 30 seconds) while containers restart after backup and signature verification.</span>
+    </label>
+    <div class="upd-actions">
+      <button type="submit" class="btn">Upgrade to {{ snap.latest_version }}</button>
+      <span class="upd-actions__meta">
+        Agent heartbeat {{ snap.agent.age_seconds }}s ago &middot; Polls every 60s
+      </span>
+    </div>
+  </form>
+  {% elif snap.agent.connected %}
+  <div class="upd-actions">
+    <span class="upd-actions__meta">
+      Host agent connected (heartbeat {{ snap.agent.age_seconds }}s ago). When a newer release is available, an Upgrade button will appear here.
+    </span>
+  </div>
+  {% else %}
+  <p class="upd-step-label">Option 1: Install the host upgrade agent once (enables one-click upgrades)</p>
+  <pre class="upd-cmd">chmod +x assizio-upgrade
+sudo ./assizio-upgrade install-agent --dir /opt/assizio</pre>
+  <p class="upd-card__sub">Download <code>assizio-upgrade</code> and its Cosign bundle from the GitHub Release alongside <code>compose.yaml</code>. Once installed, the host timer connects automatically within 60 seconds and activates the Upgrade button here.</p>
+
+  <p class="upd-step-label">Option 2: Run a single verified upgrade command right now</p>
+  <pre class="upd-cmd">sudo ./assizio-upgrade --dir /opt/assizio --to {{ snap.latest_version or snap.current_version }}</pre>
+  <p class="upd-card__sub">Performs the exact same safe sequence: Cosign digest verification, verified PostgreSQL <code>pg_dump -Fc</code> backup, atomic <code>.env</code> tag update, container restart, and <code>/readyz</code> health confirmation.</p>
+  {% endif %}
+
+  {% if snap.last_run %}
+  <div class="upd-lastrun">
+    <span>
+      <strong>Last upgrade:</strong>
+      {{ snap.last_run.from_version }} to {{ snap.last_run.target_version }} {{ snap.last_run.status }}
+      {% if snap.last_run.finished_at %}on {{ snap.last_run.finished_at | datetime }}{% endif %}
+    </span>
+    {% if snap.last_run.backup_path %}
+    <span>Backup: <code>{{ snap.last_run.backup_path }}</code></span>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  {% if snap.agent.connected %}
+  <details class="upd-details">
+    <summary>Manual upgrade commands (without the host agent)</summary>
+    <p class="upd-step-label">Single-command verified upgrade on your Docker host</p>
+    <pre class="upd-cmd">sudo assizio-upgrade --dir /opt/assizio --to {{ snap.latest_version or snap.current_version }}</pre>
+  </details>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if snap.changelog_entries %}
+<section class="card upd-card" aria-labelledby="upd-changes-title">
+  <h2 id="upd-changes-title">What changed since {{ snap.current_version }}</h2>
+  <p class="upd-card__sub">Plain-English summary of releases between your running version and {{ snap.latest_version }}.</p>
+  <div class="upd-notes">
+    {% for entry in snap.changelog_entries %}
+    <div class="upd-release">
+      <div class="upd-release__head">
+        <span class="upd-release__ver">{{ entry.version }}</span>
+        {% if entry.released_at %}<span class="upd-release__date">Released {{ entry.released_at }}</span>{% endif %}
+        {% if entry.security_advisory %}<span class="badge warn">Security advisory</span>{% endif %}
+      </div>
+      {% if entry.highlights %}
+      <ul class="upd-release__list">
+        {% for line in entry.highlights %}
+        <li>{{ line }}</li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if snap.hosted %}
+<section class="card upd-card" aria-labelledby="upd-maint-title">
+  <h2 id="upd-maint-title">Preferred maintenance window</h2>
+  <p class="upd-card__sub">Assizio's hosting team applies verified, Cosign-signed upgrades during your preferred weekly window. Emergency security fixes may be scheduled sooner with notice.</p>
+  <form method="post" action="/admin/updates/maintenance">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="upd-pref-grid">
+      <div>
+        <label for="maint-day">Preferred day (UTC)</label>
+        <select id="maint-day" name="day">
+          {% for key, label in maintenance_days %}
+          <option value="{{ key }}"{% if snap.maintenance_window.day == key %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="maint-window">Preferred time window (UTC)</label>
+        <select id="maint-window" name="window">
+          {% for key, label in maintenance_windows %}
+          <option value="{{ key }}"{% if snap.maintenance_window.window == key %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <p class="settings-save upd-save">
+      <button type="submit" class="btn">Save preference</button>
+    </p>
+  </form>
+</section>
+{% elif not snap.managed_by_lease %}
+<section class="card upd-card" aria-labelledby="upd-privacy-title">
+  <h2 id="upd-privacy-title">Update check settings (Assizio Core)</h2>
+  <p class="upd-card__sub">Assizio Core defaults to zero outbound traffic. Turning this on checks only a static JSON file once a day with no instance ID, cookies, or usage counts.</p>
+  <form method="post" action="/admin/updates/settings">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="next" value="/admin/updates">
+    <div class="upd-toggle">
+      <input id="upd-optin" type="checkbox" name="core_check_enabled" value="true"{% if snap.core_check_enabled %} checked{% endif %}{% if snap.core_check_source == "env" %} disabled{% endif %}>
+      <div>
+        <label for="upd-optin" class="upd-toggle__label">Check for new Assizio Core versions once a day</label>
+        <p class="upd-toggle__help">
+          {% if snap.core_check_source == "env" %}
+          Controlled by <code>UPDATE_CHECK</code> in <code>.env</code>. Remove it from <code>.env</code> to manage this setting here.
+          {% else %}
+          Fetches <code>https://releases.assizio.com/core/latest.json</code> over verified HTTPS (honouring <code>HTTPS_PROXY</code> and <code>SSL_CERT_FILE</code>).
+          {% endif %}
+        </p>
+      </div>
+    </div>
+    {% if snap.core_check_source != "env" %}
+    <p class="settings-save upd-save">
+      <button type="submit" class="btn secondary">Save setting</button>
+    </p>
+    {% endif %}
+  </form>
+</section>
+{% endif %}
+{% endblock %}

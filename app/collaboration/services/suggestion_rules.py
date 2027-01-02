@@ -648,18 +648,36 @@ def _extra_rules(*, write: bool = False) -> list[Rule]:
     return found
 
 
+def is_identity_rule(key: str) -> bool:
+    """Whether a suggestion rule governs identity/NHI/leaver records (requiring identity RBAC/domain access)."""
+    from app.collaboration.services import suggestions
+
+    check = suggestions.CHECKS.get(key)
+    return (
+        key == "leaver_exposure"
+        or key.startswith("nhi_")
+        or bool(check and check.kind == suggestions.IDENTITY_KIND)
+    )
+
+
 def source_module(key: str, tier: str = "deterministic") -> str:
     """Stored cases retain their source even when its provider is no longer installed."""
-    from app.collaboration.services import suggestion_actions, suggestions
+    from app.collaboration.services import suggestion_actions
     from app.platform.services import entitlements
 
-    if tier == "ai_enrichment" or key in (
-        suggestion_actions.OBSERVED_RULE, "coverage_drift", "coverage_policy_gap", "darktrace_model_breach", "security_exposure",
-    ) or key.startswith("service_"):
+    if (
+        tier == "ai_enrichment"
+        or key in (
+            suggestion_actions.OBSERVED_RULE,
+            "coverage_drift",
+            "coverage_policy_gap",
+            "darktrace_model_breach",
+            "security_exposure",
+        )
+        or key.startswith("service_")
+        or is_identity_rule(key)
+    ):
         return entitlements.INTELLIGENCE
-    check = suggestions.CHECKS.get(key)
-    if key == "leaver_exposure" or key.startswith("nhi_") or (check and check.kind == suggestions.IDENTITY_KIND):
-        return entitlements.IDENTITY
     return ""
 
 

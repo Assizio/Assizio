@@ -3,10 +3,10 @@
 {% from "_page_intro.html" import page_intro %}
 {% block title %}First-Discovery Report &middot; {{ branding.product_name }}{% endblock %}
 {% block content %}
-{{ page_head("First-Discovery Report", purpose="Baseline inventory accuracy, protection gaps, ownership, and exposure — clearly separating confirmed zeroes from incomplete collection.") }}
+{{ page_head("First-Discovery Report", purpose="Baseline inventory accuracy, ownership, and expiry posture, clearly separating confirmed zeroes from incomplete collection." if not entitled("intelligence") else "Baseline inventory accuracy, protection gaps, ownership, and exposure, clearly separating confirmed zeroes from incomplete collection.") }}
 
 {% call page_intro("How to read this report", "Three-valued evidence and onboarding-vs-now pilot tracking") %}
-  <p>Each headline figure for <strong>{{ report.company_name }}</strong> reports either a <strong>Measured</strong> count, a <strong>Confirmed zero</strong>, or <strong>Cannot determine &mdash; collection incomplete</strong> when a required connector or source has not finished syncing. Change since onboarding (&Delta;) is calculated only when both the baseline snapshot and current state are measured.</p>
+  <p>Each headline figure for <strong>{{ report.company_name }}</strong> reports either a <strong>Measured</strong> count, a <strong>Confirmed zero</strong>, or <strong>Cannot determine: collection incomplete</strong> when a required connector or source has not finished syncing. Change since onboarding (&Delta;) is calculated only when both the baseline snapshot and current state are measured.</p>
 {% endcall %}
 
 <section class="card fd-header" aria-labelledby="fd-summary-title">
@@ -91,6 +91,13 @@
   </article>
   {% endfor %}
 </section>
+
+{% if not entitled("intelligence") %}
+<div class="fd-core-note" role="note">
+  <span>Cross-tool protection gap analysis (security agents, CVEs, and coverage policies) is included with Assizio Intelligence.</span>
+  <a href="/editions">Compare editions &rarr;</a>
+</div>
+{% endif %}
 
 <section class="card fd-diff" aria-labelledby="fd-diff-title">
   <div class="setup-checklist__head">

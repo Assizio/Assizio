@@ -1,0 +1,11 @@
+[Unit]
+Description=Assizio verified host-side upgrade agent
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/assizio-upgrade poll --dir /opt/assizio --backup-dir /var/backups/assizio
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=read-only

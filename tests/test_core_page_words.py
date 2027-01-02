@@ -13,7 +13,7 @@ from app.models import Asset, Suggestion, User
 from app.platform.services import entitlements, help_connectors, help_facts, job_schedule
 from app.reporting.services import dashboards
 
-INTELLIGENCE, IDENTITY = entitlements.INTELLIGENCE, entitlements.IDENTITY
+INTELLIGENCE = entitlements.INTELLIGENCE
 
 
 def _state(*modules: str) -> entitlements.EntitlementState:
@@ -24,8 +24,8 @@ def test_help_lists_only_the_connectors_the_register_has():
     core = set(help_connectors.available_pages(_state()))
     assert {"people-import", "licences", "intune"} <= core
     assert core.isdisjoint({"directory", "sharepoint", "mailboxes", "vcenter", "azure", "tenable", "defender", "snow", "configmgr"})
-    assert {"directory", "sharepoint", "mailboxes"} <= set(help_connectors.available_pages(_state(IDENTITY)))
-    assert set(help_connectors.available_pages(_state(INTELLIGENCE, IDENTITY))) == set(help_connectors.CONNECTOR_PAGES)
+    assert {"directory", "sharepoint", "mailboxes"} <= set(help_connectors.available_pages(_state(INTELLIGENCE)))
+    assert set(help_connectors.available_pages(_state(INTELLIGENCE))) == set(help_connectors.CONNECTOR_PAGES)
 
 
 def test_only_a_register_we_host_is_sent_to_our_support_team():
@@ -42,7 +42,7 @@ def test_help_lists_only_the_jobs_that_run():
         with entitlements.bind(state):
             return {row["name"] for rows in help_facts.schedule_groups().values() for row in rows}
 
-    core, everything = names(_state()), names(_state(INTELLIGENCE, IDENTITY))
+    core, everything = names(_state()), names(_state(INTELLIGENCE))
     commercial = {s.name for s in job_schedule.all_schedules()
                   if not entitlements.command_allowed(_state(), s.argv, write=False)}
     assert core and core.isdisjoint(commercial)
@@ -56,7 +56,7 @@ def test_help_lists_only_the_jobs_that_run():
 def test_a_stored_address_is_followed_only_when_core_serves_it(address, allowed):
     with entitlements.bind(_state()):
         assert entitlements.active_path_allowed(address) is allowed
-    with entitlements.bind(_state(INTELLIGENCE, IDENTITY)):
+    with entitlements.bind(_state(INTELLIGENCE)):
         assert entitlements.active_path_allowed(address) is True
 
 
@@ -98,7 +98,6 @@ def test_home_never_shows_a_tile_whose_report_does_not_open(monkeypatch, kind):
 
 def test_core_offers_no_tile_channel_or_email_that_only_the_alerts_and_reports_use(db):
     from app.platform.routes import mail_admin
-    from app.platform.services.entitlements import IDENTITY
 
     with entitlements.bind(_state()):
         assert not {"trend", "report"} & {tile["kind"] for key in dashboards.READY for tile in dashboards.ready_tiles(db, key)}
@@ -107,10 +106,8 @@ def test_core_offers_no_tile_channel_or_email_that_only_the_alerts_and_reports_u
         assert not any(mail_admin._offered(key) for key in mail_admin.ALERT_EMAILS)
         assert mail_admin._offered("invitation")
     with entitlements.bind(_state(INTELLIGENCE)):
-        assert not notifications.IDENTITY_KINDS & set(notifications.offered_kinds())
-        assert all(mail_admin._offered(key) for key in mail_admin.ALERT_EMAILS)
-    with entitlements.bind(_state(INTELLIGENCE, IDENTITY)):
         assert notifications.offered_kinds() == list(notifications.KINDS)
+        assert all(mail_admin._offered(key) for key in mail_admin.ALERT_EMAILS)
 
 
 def test_saving_the_channels_core_offers_keeps_the_ones_it_does_not(db):

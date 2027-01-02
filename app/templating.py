@@ -434,7 +434,9 @@ def render(request: Request, name: str, status_code: int = 200, **context):
         if status_code < 400
         else {}
     )
+    from app.platform import extensions
     from app.platform.services import entitlements as entitlement_service
+    from app.platform.services import update_check
 
     entitlement_state = entitlement_service.current(request)
     # 3.10.0 (#520): the optional modules that are on (services/modules), read once per request; None (all on) when
@@ -476,7 +478,7 @@ def render(request: Request, name: str, status_code: int = 200, **context):
         "palette_pages": nav.palette_for_groups(nav_groups),
         # 3.10.0 (#520): module_on("checkouts") hides a module's buttons and entry points while it is off.
         "module_on": lambda key: modules_on is None or key in modules_on,
-        # Open-Core entitlements (#957): entitled("intelligence") / entitled("identity").
+        # Open-Core entitlements (#957): entitled("intelligence").
         "entitlements": entitlement_state,
         "entitled": entitlement_state.can_read,
         # #1006: whether we run this register's server (HOSTED_MODE). Pages say so, and name our support team, only then.
@@ -486,6 +488,18 @@ def render(request: Request, name: str, status_code: int = 200, **context):
         "sign_in_policy": current_policy(request.app),
         # 4.5.0 (#697): Admin Setup / Implementation Mode banner state.
         "setup_mode": setup_mode_state,
+        # Optional extension-provided Admin status banners (empty in pure Assizio Core).
+        "admin_banners": (
+            extensions.load().admin_banners(request, user)
+            if status_code < 400 and role == "admin" and not limited
+            else []
+        ),
+        # 5.1.0 (DDR-054): Admin-only corner update pill (strictly hidden for non-Admins / tag-limited Admins).
+        "update_pill": (
+            update_check.corner_pill(db_now, user, limited=limited)
+            if status_code < 400 and role == "admin" and not limited
+            else None
+        ),
     }
     base.update(context)
     return templates.TemplateResponse(request, name, base, status_code=status_code)

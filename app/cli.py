@@ -6,6 +6,7 @@ sync all``, and records its result the same way.
 
 Usage:
 
+    python -m app.cli init-env --admin-email ADDRESS [--output .env] [--force] [--plain-http] [--demo]   # write .env (mode 600) with random secrets
     python -m app.cli worker [--concurrency N] [--no-schedule] [--once]   # the queue and every schedule below (3.4.0, #411)
     python -m app.cli sync <kind|all>
     python -m app.cli coverage-alerts   # email new coverage gaps for every switched-on alert (2.8.0, per team 2.34.0)
@@ -174,6 +175,71 @@ def build_parser() -> argparse.ArgumentParser:
              "applications, Microsoft 365 and connector data (3.11.0). For demo and test databases only.",
     )
     demo.add_argument("action", choices=["load"])
+    init_env_parser = subparsers.add_parser(
+        "init-env",
+        help="Generate a .env file (mode 600) with cryptographically random secrets. Runs without a database.",
+    )
+    init_env_parser.add_argument(
+        "--admin-email",
+        required=True,
+        help="Email address of the first admin account.",
+    )
+    init_env_parser.add_argument(
+        "--output",
+        default=".env",
+        help="File path to write (default: .env). Ignored when --stdout is given.",
+    )
+    init_env_parser.add_argument(
+        "--stdout",
+        action="store_true",
+        help="Write the generated .env contents to standard output instead of a file (sets no file mode; use umask 077).",
+    )
+    init_env_parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Overwrite an existing non-symlink output file. Never use against an existing database volume.",
+    )
+    init_env_parser.add_argument(
+        "--port",
+        type=int,
+        default=8000,
+        help="Host port to publish the app on (default: 8000).",
+    )
+    init_env_parser.add_argument(
+        "--bind",
+        default="127.0.0.1",
+        help="Host IP address to bind on (default: 127.0.0.1).",
+    )
+    init_env_parser.add_argument(
+        "--plain-http",
+        action="store_true",
+        help="Set SESSION_HTTPS_ONLY=false for local evaluation without TLS. Never use in production.",
+    )
+    init_env_parser.add_argument(
+        "--demo",
+        action="store_true",
+        help="Enable BOOTSTRAP_DEMO_DATA=true to seed Harbourside Logistics demo data on first start (evaluation only).",
+    )
+    subparsers.add_parser(
+        "update-check",
+        help="Check the static Assizio Core release feed once (no-op unless UPDATE_CHECK or the admin setting is enabled).",
+    )
+    agent_parser = subparsers.add_parser(
+        "update-agent",
+        help="Host-side upgrade agent interface (poll, heartbeat, report). Never exposes secrets.",
+    )
+    agent_sub = agent_parser.add_subparsers(dest="agent_action", required=True)
+    agent_sub.add_parser("poll", help="Print JSON with current_version and any queued upgrade request.")
+    hb_parser = agent_sub.add_parser("heartbeat", help="Record a host-side upgrade agent heartbeat.")
+    hb_parser.add_argument("--agent-version", default="1", help="Host upgrade agent version string.")
+    hb_parser.add_argument("--image-repo", default="", help="Host-configured image repository name.")
+    rep_parser = agent_sub.add_parser("report", help="Report host-side upgrade progress or outcome.")
+    rep_parser.add_argument("--request-id", required=True, help="Request ID returned by update-agent poll.")
+    rep_parser.add_argument("--status", required=True, choices=["running", "succeeded", "failed"])
+    rep_parser.add_argument("--from-version", default="", help="Version prior to upgrade.")
+    rep_parser.add_argument("--target-version", default="", help="Target upgrade version.")
+    rep_parser.add_argument("--backup-path", default="", help="Host path of the verified pre-upgrade backup.")
+    rep_parser.add_argument("--message", default="", help="Short summary of the outcome.")
     from app.platform import extensions
 
     for spec in extensions.load().cli_commands():
@@ -782,6 +848,49 @@ def run_demo_data(app) -> int:
     return 0
 
 
+def run_init_env(args) -> int:
+    """Generate a hardened ``.env`` file (mode 600) with cryptographically random secrets."""
+    from pathlib import Path
+
+    from app.platform.services import init_env
+
+    options = init_env.InitEnvOptions(
+        admin_email=args.admin_email,
+        port=args.port,
+        bind=args.bind,
+        plain_http=bool(args.plain_http),
+        demo=bool(args.demo),
+    )
+    try:
+        clean, _ = init_env.validate_options(options)
+        generated = init_env.generate_secrets()
+        content = init_env.render_env(clean, generated)
+        if args.stdout:
+            sys.stdout.write(content)
+            sys.stdout.flush()
+            note_stream = sys.stderr
+            print("Generated .env on stdout. Ensure the saved file is mode 600 (chmod 600 .env).", file=note_stream)
+        else:
+            target = init_env.write_env_file(Path(args.output), content, force=bool(args.force))
+            note_stream = sys.stdout
+            print(f"Wrote {target} (mode 600) with new random keys and passwords.", file=note_stream)
+    except (init_env.InitEnvError, OSError) as exc:
+        print(f"init-env: {exc}", file=sys.stderr)
+        return 1
+
+    # Never echo secrets (including BOOTSTRAP_ADMIN_PASSWORD) to stdout/stderr where logs or transcripts could capture them.
+    print("Copy .env into your password vault now: without it the database cannot be opened.", file=note_stream)
+    print(f"First admin: {clean.admin_email} (initial password written to BOOTSTRAP_ADMIN_PASSWORD in .env).", file=note_stream)
+    print(
+        "After signing in and changing the password under Account, delete BOOTSTRAP_ADMIN_PASSWORD from .env "
+        "and run: docker compose up -d",
+        file=note_stream,
+    )
+    if clean.demo:
+        print("Harbourside Logistics demo data will seed automatically on first start of an empty database.", file=note_stream)
+    return 0
+
+
 def run_fleet_status(app) -> int:
     from app.platform.services import fleet_status
 
@@ -792,7 +901,9 @@ def run_fleet_status(app) -> int:
 
 def main(argv: list[str] | None = None, app=None) -> int:
     args = build_parser().parse_args(argv)
-    if args.command in ("backup-seal", "backup-open", "backup-signing-keygen"):  # no app, no database
+    if args.command in ("backup-seal", "backup-open", "backup-signing-keygen", "init-env"):  # no app, no database
+        if args.command == "init-env":
+            return run_init_env(args)
         if args.command == "backup-signing-keygen":
             return run_backup_signing_keygen()
         if args.command == "backup-seal":
@@ -843,6 +954,8 @@ def _dispatch_command(args, app) -> int:
         return run_fleet_status(app)
     if args.command == "demo-data":
         return run_demo_data(app)
+    if args.command == "update-agent":
+        return run_update_agent(args, app)
     from app.platform import extensions
 
     for spec in extensions.load().cli_commands():
@@ -925,7 +1038,56 @@ def _run_job(args, app) -> int:
         return run_notifications_digest(app)
     if args.command == "backup-check":
         return run_backup_check(app)
+    if args.command == "update-check":
+        return run_update_check(app)
     return 2  # pragma: no cover
+
+
+def run_update_check(app) -> int:
+    """Scheduled daily opt-in Core update check (DDR-054). Quiet no-op when disabled."""
+    from app.platform.services import update_check
+
+    with app.state.session_factory() as db:
+        result = update_check.run_check(app, db, actor="update-check", force=False)
+        db.commit()
+    print(f"update-check: {result.message}")
+    return 0 if result.ok else 1
+
+
+def run_update_agent(args, app) -> int:
+    """Host-side upgrade agent subcommands (poll, heartbeat, report)."""
+    import json
+
+    from app.platform.services import update_check
+
+    with app.state.session_factory() as db:
+        if args.agent_action == "poll":
+            payload = update_check.poll_upgrade_request(db)
+            print(json.dumps(payload, separators=(",", ":")))
+            return 0
+        if args.agent_action == "heartbeat":
+            payload = update_check.record_agent_heartbeat(
+                db,
+                agent_version=args.agent_version,
+                image_repo=args.image_repo,
+            )
+            db.commit()
+            print(json.dumps(payload, separators=(",", ":")))
+            return 0
+        if args.agent_action == "report":
+            payload = update_check.report_upgrade_status(
+                db,
+                request_id=args.request_id,
+                status=args.status,
+                from_version=args.from_version,
+                target_version=args.target_version,
+                backup_path=args.backup_path,
+                message=args.message,
+            )
+            db.commit()
+            print(json.dumps(payload, separators=(",", ":")))
+            return 0
+    return 2
 
 
 if __name__ == "__main__":

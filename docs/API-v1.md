@@ -15,8 +15,8 @@ response as scoped to the caller. Never combine results from different identitie
 | `GET /people/{person_id}` | One person | Session or token | `read` |
 | `GET /suggestions` | List Governance Inbox findings (page or cursor) | Session or token | `read` |
 | `GET /suggestions/{suggestion_id}` | One Governance Inbox finding | Session or token | `read` |
-| `GET /identities` | List Non-Human Identities (Assizio Identity; page or cursor) | Session or token | `read` |
-| `GET /identities/{identity_id}` | One Non-Human Identity with credentials & permissions (Assizio Identity) | Session or token | `read` |
+| `GET /identities` | List Non-Human Identities (Assizio Intelligence; page or cursor) | Session or token | `read` |
+| `GET /identities/{identity_id}` | One Non-Human Identity with credentials & permissions (Assizio Intelligence) | Session or token | `read` |
 | `GET /summary` | The counts Home shows | Session or token | `read` |
 | `GET /people/{person_id}/access` | What one person's accounts can reach | Session or token | `read` |
 | `GET /software` | Software catalogue products | Session or personal token | `read` |

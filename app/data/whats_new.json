@@ -1,5 +1,39 @@
 [
   {
+    "version": "5.1.0",
+    "date": "2027-01-02",
+    "summary": "Check for new releases from Settings, manage Assizio Intelligence licences in one place, and run cleanly behind corporate proxies.",
+    "admin": [
+      "Assizio Core keeps automatic update checks off by default so no outbound traffic leaves your server unless you opt in under Setup mode or Updates.",
+      "Unrestricted built-in administrators can open Updates under Settings to review new versions, connect the optional host upgrade tool, or choose a preferred weekly maintenance window when hosted.",
+      "Assizio Intelligence combines all commercial features under one licence. Existing commercial licence tokens continue to work automatically, and online activation keys refresh signed leases daily with fourteen days of offline resilience."
+    ],
+    "changed": [
+      "Added Updates under Settings for unrestricted built-in administrators, with a quiet header indicator when a newer release or security advisory is available, rolled-up plain-English release notes, and support for verified one-click upgrades via the optional host upgrade tool.",
+      "Unified the commercial offering under Assizio Intelligence on the Editions and Modules pages, simplified the pure-Core Reports navigation label, and tailored the First-Discovery Report for Core-only registers.",
+      "Added online activation key support, a billable account meter, connection testing, and a collapsible check-in summary on Manage licence, while keeping air-gapped offline licence tokens supported.",
+      "Added support for corporate outbound proxies and custom certificate bundles without interfering with internal health checks."
+    ],
+    "fixed": [
+      "Pure-Core registers no longer show commercial protection-gap warnings on the First-Discovery Report."
+    ],
+    "core": {
+      "summary": "Check for new releases from Settings with zero outbound traffic by default, enjoy a cleaner Reports layout, and run smoothly behind corporate proxies.",
+      "admin": [
+        "Automatic update checks stay off by default so no outbound traffic leaves your server unless you opt in under Setup mode or Updates.",
+        "Unrestricted built-in administrators can open Updates under Settings to review release notes and connect the optional host upgrade tool."
+      ],
+      "changed": [
+        "Added Updates under Settings for unrestricted built-in administrators, with a quiet header indicator when a newer version or security fix is available and rolled-up plain-English release notes.",
+        "Renamed the pure-Core reporting navigation group to Reports and tailored the First-Discovery Report to measure all five Core readiness metrics cleanly.",
+        "Added support for corporate outbound proxies and custom certificate bundles without interfering with internal health checks."
+      ],
+      "fixed": [
+        "Pure-Core registers no longer show commercial protection-gap warnings on the First-Discovery Report."
+      ]
+    }
+  },
+  {
     "version": "5.0.0",
     "date": "2027-01-01",
     "summary": "Review who has access, connect six more sources and follow security findings from detection to a verified change.",

@@ -12,7 +12,7 @@
     <li>{{ role_label }}: {{ person.display_name or person.email }} ({{ reason_label }})</li>
     {% endfor %}
   </ul>
-  {% if can("assets", "edit") and entitled("identity") %}<p><a href="/reports/leavers">Leavers and joiners</a></p>{% endif %}
+  {% if can("assets", "edit") and entitled("intelligence") %}<p><a href="/reports/leavers">Leavers and joiners</a></p>{% endif %}
 </div>
 {% endif %}
 

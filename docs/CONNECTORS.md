@@ -9,7 +9,7 @@ Sign in as an administrator and check which company will receive the data. Start
 | Which accounts are enabled? | [Okta](#okta) and [Google Workspace](#google-workspace) | Intelligence |
 | Which machines have encryption or protection gaps? | [Jamf Pro](#jamf-pro), [FleetDM](#fleetdm) and [Falcon](#crowdstrike-falcon) | Intelligence |
 | Which vulnerabilities need attention? | [Tenable and Defender findings](#security-findings-in-intelligence) | Intelligence |
-| Who should keep access? | [Directory permissions](#microsoft-permissions-by-option) and [certifications](#scheduled-access-reviews-in-identity) | Identity |
+| Who should keep access? | [Directory permissions](#microsoft-permissions-by-option) and [certifications](#scheduled-access-reviews-in-assizio-intelligence) | Intelligence |
 
 **Validation scope.** [Check the evidence behind each connector](#validation-scope) before relying on a result. Some options have only been exercised with synthetic responses.
 
@@ -42,7 +42,7 @@ Matching stays within the connection’s company. An ambiguous match can produce
 
 ## Commercial connections
 
-Intelligence and Identity require separate software and signed licences. The public Core package contains neither module. The following instructions apply only when the relevant module is installed and available.
+Assizio Intelligence requires the commercial container image and a signed licence. The public Core package does not include commercial connectors. The following instructions apply only when Assizio Intelligence is installed and licensed.
 
 ### First sync in Intelligence
 
@@ -86,7 +86,7 @@ For **Snow SaaS**, **Harmonic** and **Microsoft Defender for Cloud Apps**, choos
 3. Allow access to AWS STS in the first region for `GetCallerIdentity`. Grant `ec2:DescribeInstances` in each selected region. To switch on **Read IAM roles, users and key ages**, also grant `iam:ListRoles`, `iam:ListUsers` and `iam:ListAccessKeys`.
 4. Test, enable and sync. Compare the account and EC2 count in **Latest sync** with AWS. A failed regional request or no instances across all regions leaves the previous inventory in place. If some regions are empty, check the run notes before treating earlier instances as gone.
 
-A sync accepts up to 100,000 EC2 instances. Optional IAM reads support up to 5,000 roles and 5,000 users. The test can check key access only if a user is available. **IAM evidence** shows the age and status of keys on the observation date. Policies, effective permissions and last use remain unknown. With Identity, review active keys over 180 days old in the workload inventory.
+A sync accepts up to 100,000 EC2 instances. Optional IAM reads support up to 5,000 roles and 5,000 users. The test can check key access only if a user is available. **IAM evidence** shows the age and status of keys on the observation date. Policies, effective permissions and last use remain unknown. With Assizio Intelligence, review active keys over 180 days old in the workload inventory.
 
 ## Okta
 
@@ -112,7 +112,7 @@ Set up a dedicated service account with domain-wide delegation for the Admin SDK
 
 ### Reading both directories
 
-Okta and Google Workspace tests verify the tenant and sample accounts. The full sync can create a person for a new, unique address. It does not grant register sign-in or automatically link an existing person by email. Group and application links show direct relationships. An account missing from a later import does not prove someone has left. With Identity, inspect the imported workloads and grants under **Inventory → Directory**.
+Okta and Google Workspace tests verify the tenant and sample accounts. The full sync can create a person for a new, unique address. It does not grant register sign-in or automatically link an existing person by email. Group and application links show direct relationships. An account missing from a later import does not prove someone has left. With Assizio Intelligence, inspect the imported workloads and grants under **Inventory → Directory**.
 
 Each directory supports up to 100,000 accounts, 10,000 groups and 10,000 applications. When a section requires one request per account, group or app, Assizio checks up to 5,000 such records. Check **Latest sync** for earlier observations, missing permissions or a limit reached. A missing optional section can leave earlier evidence visible with its original date.
 
@@ -136,9 +136,9 @@ For **Defender for Endpoint** in Intelligence, grant the Defender application pe
 | --- | --- | --- |
 | Observe server connections | Microsoft Graph | `ThreatHunting.Read.All`, which covers all advanced hunting tables |
 | Collect individual CVEs from Defender TVM | Defender for Endpoint | `Vulnerability.Read.All` |
-| Check SMS sign-in on Entra accounts with Identity and Intelligence | Microsoft Graph | `UserAuthenticationMethod.Read.All` |
+| Check SMS sign-in on Entra accounts (Assizio Intelligence) | Microsoft Graph | `UserAuthenticationMethod.Read.All` |
 
-### Identity
+### Microsoft 365 directory, SharePoint and Exchange (Assizio Intelligence)
 
 Use the People import app. Add only the application permissions needed for the selected import and grant admin consent after each change.
 
@@ -146,7 +146,7 @@ Use the People import app. Add only the application permissions needed for the s
 - **SharePoint** uses Graph `Sites.Read.All` for sites and `GroupMember.Read.All` for group membership and owners.
 - **Exchange Online** uses Graph `Reports.Read.All` and `MailboxSettings.Read`. Follow the instructions in mailbox settings for Exchange permissions, the certificate and role assignments before importing delegation details.
 
-## Scheduled access reviews in Identity
+## Scheduled access reviews in Assizio Intelligence
 
 1. As an unrestricted company administrator, open **Governance → Certifications → New campaign**. Pick a scope, a due date and **Once**, **Quarterly** or **Annually**. Narrow the scope if it exceeds 5,000 items. For a saved directory view, only privileged human accounts qualify alongside eligible non-human identities.
 2. Choose **Launch campaign**. Check the assigned owners and reassign outstanding items where needed. A privileged person’s account needs an independent administrator. The worker runs `certifications-due` daily at 03:10 in the register’s time zone and rechecks scope and reviewers for each repeat.
@@ -158,7 +158,7 @@ For an AI review, open **Inventory → AI agents & MCP**. Inspect the sponsor, p
 
 ## Managed SaaS approval in Intelligence
 
-In **Governance → Review software evidence**, verify the operator, register the service and choose **Match an Entra application**. Use the verified client ID or a reviewed object ID for that tenant. Check that one application matches the product and has a linked asset in the same company. The policy uses directory evidence from Identity.
+In **Governance → Review software evidence**, verify the operator, register the service and choose **Match an Entra application**. Use the verified client ID or a reviewed object ID for that tenant. Check that one application matches the product and has a linked asset in the same company. The policy uses Microsoft 365 directory evidence imported by Assizio Intelligence.
 
 An unrestricted administrator can open **Settings → Connectors → Software sources → Change Entra policy** for their company. The policy starts off. Choose the application status, assignment requirement and excluded product families before confirming. Enabling it also checks existing reviewed matches. An approval covers internal use only. A recorded refusal takes precedence. Review a disabled, missing or changed match in the approval history. Turning the policy off preserves this history.
 
@@ -169,7 +169,7 @@ Open **Governance → Exposures**, filter by severity or status and select a fin
 - **Tenable** uses its default 30-day export window. An explicit dated fix is required to clear an individual CVE. Partial count data leaves the earlier device measurement in place. A vulnerability without a CVE can still contribute to the device totals.
 - **Defender** collects individual CVEs only when you enable **Collect individual CVEs from Defender TVM** after granting the [optional permission](#microsoft-permissions-by-option). Permission denial or throttling preserves software inventory. Run a full sync to test the extra permission. A later complete read must cover the same native device to confirm remediation.
 - **Register and device checks** cover certificates, MFA and single sign-on for cloud services, disk encryption, Falcon prevention and software support. The worker runs `exposure-checks` daily at 02:15 in the register’s time zone before the Governance Inbox refresh.
-- **Entra checks** with Identity cover privileged guests, inactive accounts, workload ownership, credential expiry and privileged OAuth grants. The scheduled SMS check reads explicit sign-in state for in-scope accounts and stores no phone numbers. Administrator MFA capability uses `AuditLog.Read.All`. Missing access leaves these measurements unknown.
+- **Entra checks** in Assizio Intelligence cover privileged guests, inactive accounts, workload ownership, credential expiry and privileged OAuth grants. The scheduled SMS check reads explicit sign-in state for in-scope accounts and stores no phone numbers. Administrator MFA capability uses `AuditLog.Read.All`. Missing access leaves these measurements unknown.
 
 On an open finding, an unrestricted company administrator can choose **Add exception**, record a reason and set the last UTC day within the next 365 days. If still in scope and unresolved, the finding reopens after that day. Exceptions and disabled checks never count as fixes. Repeated evidence updates the same finding. A recurrence preserves its first observation date and starts a new response period.
 

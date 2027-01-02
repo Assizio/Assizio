@@ -194,6 +194,25 @@ def test_refused_save_keeps_the_chosen_security(admin_client):
     assert not document_fromstring(response.text).xpath("//option[@value='starttls'][@selected]")
 
 
+def test_smtp_security_uses_short_choices_and_keeps_the_full_summary(admin_client):
+    assert post(admin_client, smtp_security="none", smtp_username="", smtp_password="").status_code == 303
+    assert mail.SMTP_SECURITY_LABELS["none"] in admin_client.get(PAGE).text
+
+    edit = admin_client.get(EDIT_PAGE)
+    refused = post(admin_client, smtp_security="none")  # a user name requires encryption
+    for response in (edit, refused):
+        assert response.status_code == 200
+        form = _mail_form(response.text)
+        choices = form.xpath(".//select[@name='smtp_security']/option")
+        assert [(option.get("value"), text(option)) for option in choices] == [
+            ("starttls", "STARTTLS (usually port 587)"),
+            ("tls", "Implicit TLS (usually 465)"),
+            ("none", "None (internal relay, no login)"),
+        ]
+        assert [option.get("value") for option in choices if "selected" in option.attrib] == ["none"]
+    assert "A connection without encryption cannot use a user name and password" in refused.text
+
+
 def test_refused_save_keeps_nothing_and_never_shows_the_secrets(db, admin_client):
     response = post(admin_client, smtp_host="not a host", graph_client_secret=GRAPH_SECRET)
     assert response.status_code == 200

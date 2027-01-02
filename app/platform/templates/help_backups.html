@@ -32,7 +32,7 @@
 <ul>
   <li>the database, which holds every record and the audit log;</li>
   <li>the uploaded files, such as your logos;</li>
-  <li>the server's settings, including the encryption key. Keep them in your password vault. Without the key, saved connector and email passwords cannot be read.</li>
+  <li>the server's settings, including the encryption key. Keep them in your password vault. Without the key, saved connector, email{% if entitled("intelligence") %} and licence{% endif %} secrets cannot be read.</li>
 </ul>
 {% call figure("Settings, Backups: the three things to copy, the database, the uploaded files and the server's settings.") %}
 <div class="mock__chrome"><i></i><i></i><i></i><span>Settings, Backups</span></div>
@@ -49,6 +49,6 @@
   </div>
 </div>
 {% endcall %}
-<p>The instructions that come with the register give the steps. The same list is under Settings, <a href="/admin/backups">Backups</a>. If the server's own scripts record their results in the register, that page also shows when each copy last ran and whether it worked.</p>
+<p>The instructions that come with the register give the steps. The same list is under Settings, <a href="/admin/backups">Backups</a>. If the server's own scripts record their results in the register, that page also shows when each copy last ran and whether it worked. When the optional host upgrade tool under Settings, System, <a href="/admin/updates">Updates</a> is connected, it also takes a verified database backup automatically before every upgrade.</p>
 {% endif %}
 {% endblock %}

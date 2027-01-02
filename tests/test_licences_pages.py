@@ -493,7 +493,7 @@ def test_help_ownership_gains_a_licences_section(admin_client):
     page = admin_client.get("/help/ownership").text
     doc = document_fromstring(page)
     heading = _heading(doc, "Licences from Microsoft 365")
-    if entitlements.current(admin_client.app).can_read("identity"):  # #1006: the Leavers list comes with Identity
+    if entitlements.current(admin_client.app).can_read("intelligence"):  # #1006: the Leavers list comes with Intelligence
         assert _heading(doc, "Leavers and joiners") in heading.xpath("preceding::h2")
     end = _heading(doc, "Classification")
     assert end in heading.xpath("following::h2")

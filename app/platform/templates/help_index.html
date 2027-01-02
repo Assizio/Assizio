@@ -67,7 +67,7 @@ canonical_example: {{ card(href, title, summary, "i-home") }}
       {{ card("/help/" ~ slug, page[0], page[1], icon_for.get(slug, "i-help")) }}
       {% endfor %}
       {% if request.state.user and request.state.user.role != "staff" %}
-      {{ card("/editions", "Editions and add-ons", "Compare Assizio Core with the optional Intelligence and Identity add-on modules.", "i-layers") }}
+      {{ card("/editions", "Editions", "Compare Assizio Core with the Assizio Intelligence commercial platform.", "i-layers") }}
       {% endif %}
     </ul>
   </section>

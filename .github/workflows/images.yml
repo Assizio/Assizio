@@ -1,0 +1,224 @@
+name: Core Images
+
+# Builds, signs, and publishes the public Assizio Core container image (ghcr.io/assizio/assizio-core)
+# and standalone signed GitHub Release assets (compose.yaml, env.example, assizio-upgrade, CHECKSUMS.txt).
+#
+# Security boundaries:
+#  - Never triggers on pull requests or untrusted branches (release tags only, plus manual tag dispatch).
+#  - Refuses forks and any repository other than Assizio/Assizio.
+#  - Requires the tagged commit to be an ancestor of main and to match app/__init__.py __version__.
+#  - Refuses to overwrite an already-published GHCR tag (fail-closed immutability check).
+#  - Signs the immutable @sha256: image digest and each standalone asset keylessly with Cosign (Sigstore)
+#    under the public OIDC identity https://github.com/Assizio/Assizio/.github/workflows/images.yml@refs/tags/v<version>.
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: core-images-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tag-on-main:
+    name: verify release tag is on main
+    if: "!github.event.repository.fork && github.repository == 'Assizio/Assizio' && startsWith(github.ref, 'refs/tags/v')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The tag is a release tag on main and matches the app version
+        run: |
+          if ! printf '%s' "${GITHUB_REF_NAME}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "Tag ${GITHUB_REF_NAME} is not a release tag (vX.Y.Z); not publishing." >&2
+            exit 1
+          fi
+          if ! git rev-parse --verify --quiet refs/remotes/origin/main >/dev/null; then
+            echo "The main branch could not be found; not publishing." >&2
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "${GITHUB_SHA}" refs/remotes/origin/main; then
+            echo "The commit ${GITHUB_SHA} tagged ${GITHUB_REF_NAME} is not on main; not publishing." >&2
+            exit 1
+          fi
+          version="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' app/__init__.py)"
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match app version ${version}; not publishing." >&2
+            exit 1
+          fi
+          if [ -e ee ] || [ -e dev ]; then
+            echo "Unexpected private directories present in Core repository; refusing to build." >&2
+            exit 1
+          fi
+          echo "${GITHUB_SHA} (${GITHUB_REF_NAME}) is verified on main."
+
+  publish:
+    name: build, sign and publish Core image
+    needs: [tag-on-main]
+    if: "!github.event.repository.fork && github.repository == 'Assizio/Assizio' && startsWith(github.ref, 'refs/tags/v')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+      packages: write
+    env:
+      GHCR_OWNER: assizio
+      GHCR_ACTOR: ${{ github.actor }}
+      GHCR_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag matches the app version
+        run: |
+          version="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' app/__init__.py)"
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match app version ${version}; not publishing." >&2
+            exit 1
+          fi
+          if [ -e ee ] || [ -e dev ]; then
+            echo "Unexpected private directories present in Core repository; refusing to build." >&2
+            exit 1
+          fi
+          echo "VERSION=${version}" >> "$GITHUB_ENV"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+      - name: Build, push and sign
+        run: |
+          inconclusive() {
+            echo "The registry did not say whether it holds $1, so nothing was built or published. Run again when it answers." >&2
+            exit 1
+          }
+
+          ghcr_owner="${GHCR_OWNER:-assizio}"
+          ghcr_owner="${ghcr_owner,,}"
+          if [[ ! "$ghcr_owner" =~ ^[a-z0-9][a-z0-9._-]*$ ]]; then
+            echo "GHCR_OWNER ($ghcr_owner) is not a valid lowercase registry namespace; refusing to build." >&2
+            exit 1
+          fi
+          ghcr_repo="ghcr.io/${ghcr_owner}/assizio-core"
+          if [[ -z "${GHCR_TOKEN:-}" ]]; then
+            echo "GHCR_TOKEN is not set; cannot publish ${ghcr_repo}:${VERSION}, so nothing was built or published." >&2
+            exit 1
+          fi
+          printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io -u "${GHCR_ACTOR:-${GITHUB_ACTOR:-x-access-token}}" --password-stdin
+
+          # Fail-closed GHCR immutability pre-flight via OCI Distribution API with pull,push scope so a brand-new
+          # package returns 404 (absent) rather than 403 denied, while an existing tag returns 200 and blocks overwrite.
+          token_json="$(printf 'user = "%s:%s"\n' "${GHCR_ACTOR:-${GITHUB_ACTOR:-x-access-token}}" "$GHCR_TOKEN" \
+            | curl -fsS --config - "https://ghcr.io/token?service=ghcr.io&scope=repository:${ghcr_owner}/assizio-core:pull,push")" \
+            || inconclusive "${ghcr_repo}:${VERSION}"
+          ghcr_bearer="$(/usr/bin/python3 -c 'import json,sys; t=json.load(sys.stdin).get("token",""); print(t if isinstance(t,str) else "")' <<< "$token_json")"
+          if [[ -z "$ghcr_bearer" ]]; then
+            inconclusive "${ghcr_repo}:${VERSION}"
+          fi
+          ghcr_status="$(printf 'header = "Authorization: Bearer %s"\nheader = "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"\n' "$ghcr_bearer" \
+            | curl -sS -o /dev/null -w '%{http_code}' -I --config - "https://ghcr.io/v2/${ghcr_owner}/assizio-core/manifests/${VERSION}")" \
+            || inconclusive "${ghcr_repo}:${VERSION}"
+          case "$ghcr_status" in
+            200)
+              echo "The registry already holds ${ghcr_repo}:${VERSION}; a published tag is never overwritten. Release a new version." >&2
+              exit 1
+              ;;
+            404)
+              ;;
+            *)
+              echo "GHCR manifest check returned HTTP ${ghcr_status} for ${ghcr_repo}:${VERSION}" >&2
+              inconclusive "${ghcr_repo}:${VERSION}"
+              ;;
+          esac
+
+          ghcr_core_image="${ghcr_repo}:${VERSION}"
+          docker build --platform linux/amd64 --pull \
+            --label "org.opencontainers.image.source=https://github.com/Assizio/Assizio" \
+            --label "org.opencontainers.image.licenses=Apache-2.0" \
+            -t "$ghcr_core_image" .
+          docker run --rm --entrypoint sh "$ghcr_core_image" -c 'test ! -e /app/ee && test ! -e /app/tests'
+
+          docker push "$ghcr_core_image"
+          ghcr_digest="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$ghcr_core_image" | grep -F -m 1 "${ghcr_repo}@sha256:")"
+          test -n "$ghcr_digest"
+          cosign sign --yes "$ghcr_digest"
+          cosign verify \
+            --certificate-identity "https://github.com/Assizio/Assizio/.github/workflows/images.yml@refs/tags/${GITHUB_REF_NAME}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$ghcr_digest"
+          echo "Published and signed public Core image: $ghcr_digest"
+
+  bundle:
+    name: sign and attach standalone release assets
+    needs: [tag-on-main, publish]
+    if: "!github.event.repository.fork && github.repository == 'Assizio/Assizio' && startsWith(github.ref, 'refs/tags/v')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+      - name: Build, sign and attach standalone release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          assets_dir="$(mktemp -d "${RUNNER_TEMP}/assizio-core-release-assets.XXXXXXXX")"
+          if ! /usr/bin/python3 -c "import yaml" 2>/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends python3-yaml
+          fi
+          /usr/bin/python3 deploy/build_release_assets.py --out "$assets_dir"
+
+          artifacts=(
+            "${assets_dir}/compose.yaml"
+            "${assets_dir}/env.example"
+            "${assets_dir}/assizio-upgrade"
+            "${assets_dir}/CHECKSUMS.txt"
+          )
+          upload_files=()
+          for artifact in "${artifacts[@]}"; do
+            cosign sign-blob --yes --bundle "${artifact}.sigstore.json" "$artifact"
+            cosign verify-blob --bundle "${artifact}.sigstore.json" \
+              --certificate-identity "https://github.com/Assizio/Assizio/.github/workflows/images.yml@refs/tags/${GITHUB_REF_NAME}" \
+              --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+              "$artifact"
+            upload_files+=("$artifact" "${artifact}.sigstore.json")
+          done
+
+          # Wait briefly for the canonical GitHub Release (with CHANGELOG notes) created during mirror publication.
+          # Fail closed on non-404 API errors or if the release still does not exist, so boilerplate notes never clobber it.
+          release_ready="false"
+          for attempt in 1 2 3 4 5 6; do
+            rel_status="$(printf 'header = "Authorization: Bearer %s"\nheader = "Accept: application/vnd.github+json"\n' "$GH_TOKEN" \
+              | curl -sS -o /dev/null -w '%{http_code}' --config - "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/tags/${GITHUB_REF_NAME}")"
+            if [[ "$rel_status" == "200" ]]; then
+              release_ready="true"
+              break
+            elif [[ "$rel_status" == "404" ]]; then
+              sleep 10
+            else
+              echo "GitHub Release check returned HTTP ${rel_status} for ${GITHUB_REF_NAME}; refusing to guess." >&2
+              exit 1
+            fi
+          done
+          if [[ "$release_ready" != "true" ]]; then
+            echo "GitHub Release ${GITHUB_REF_NAME} does not exist yet on ${GITHUB_REPOSITORY}; publish the release first, then re-run this workflow." >&2
+            exit 1
+          fi
+
+          # Attached release assets are never replaced (no overwrite flag).
+          gh release upload "${GITHUB_REF_NAME}" "${upload_files[@]}" --repo "${GITHUB_REPOSITORY}"

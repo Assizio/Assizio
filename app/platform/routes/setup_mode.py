@@ -17,7 +17,7 @@ from app.collaboration.services import records
 from app.deps import form_fields, get_db, user_dep
 from app.ids import parse_id
 from app.models import Team, User, today_utc
-from app.platform.services import implementation_mode
+from app.platform.services import implementation_mode, update_check
 from app.templating import render
 
 router = APIRouter(dependencies=[Depends(security.require_csrf)])
@@ -57,6 +57,7 @@ def setup_mode_page(
         next_stage=next_stage,
         teams=teams,
         today_iso=today_utc().isoformat(),
+        update_snap=update_check.status_snapshot(db),
     )
 
 

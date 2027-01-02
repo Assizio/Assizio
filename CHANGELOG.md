@@ -1,6 +1,25 @@
 # Assizio Core Changelog
 
-All notable changes to **Assizio Core** are listed below, newest first. Upgrading is automatic — back up your database, check out the release tag, and rebuild with Docker Compose.
+All notable changes to **Assizio Core** are listed below, newest first. Upgrading is automatic: back up your database, then use the opt-in host upgrade tool or update your container image tag with Docker Compose.
+
+## 5.1.0 (2 January 2027)
+
+Assizio Core now ships as pre-built, Cosign-signed container images with standalone release files, corporate proxy support, and an administrator-only Updates page with optional one-click upgrades.
+
+### New
+
+- **Pre-built signed images and no-clone setup.** Pull Cosign-signed `linux/amd64` Assizio Core images from GitHub Container Registry alongside standalone signed release files (`compose.yaml`, `env.example`, `assizio-upgrade`, and `CHECKSUMS.txt`), and generate a hardened `.env` file directly from the container without cloning the repository.
+- **Administrator-only Updates page and opt-in host upgrade tool.** Built-in administrators can review available versions and plain-English release summaries under **Settings → System → Updates**, opt in to daily static release checks (off by default with zero outbound traffic), and optionally install the host-side `assizio-upgrade` agent to trigger verified one-click upgrades with automatic backups.
+- **Corporate proxy and custom certificate support.** Forward `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, and `SSL_CERT_FILE` cleanly into the application and worker containers without affecting internal health checks or clearing the default certificate store when unset.
+
+### Changed
+
+- **Unified commercial comparison and cleaner Core navigation.** **Editions** now compares Assizio Core against the single unified Assizio Intelligence edition, pure-Core navigation uses the plain **Reports** label, and the First-Discovery Report measures all five Core readiness metrics cleanly without commercial protection-gap warnings.
+
+### Security
+
+- Update indicators and controls are strictly limited to unrestricted built-in administrators and hidden from all other roles and tag-limited accounts.
+- The optional host-side upgrade tool runs strictly on the Docker host (never mounting the Docker socket inside application containers), enforces monotonic version upgrades, verifies Cosign digest signatures against host-pinned release identities, and takes a verified PostgreSQL backup before changing configuration or restarting containers.
 
 ## 5.0.0 (1 January 2027)
 

@@ -1,0 +1,923 @@
+#!/usr/bin/env python3
+"""Assizio host-side verified upgrade CLI & opt-in one-click upgrade agent (DDR-054).
+
+Runs strictly on the Docker host, NEVER inside the web or worker container, so containers
+keep zero ``docker.sock`` access, ``read_only: true``, and ``cap_drop: [ALL]``.
+
+Works identically for Assizio Core (``ghcr.io/assizio/assizio-core``) and self-hosted
+Assizio Intelligence (``assizio.azurecr.io/assizio-intelligence``).
+
+Security boundary (fail-closed):
+- Target image repository, current version floor, and Cosign OIDC signer identity are read
+  STRICTLY from host-owned configuration (``.env`` and ``/etc/assizio/release-signer`` or
+  CLI flags), NEVER lowered or overridden by container stdout.
+- Strictly enforces monotonic semver upgrades (``target > host_current``) to block downgrades.
+- Pulls ``<repo>:<target>`` (plus ``exchange-worker`` whenever the ``exchange`` profile or
+  ``EXCHANGE_WORKER_IMAGE`` is configured) and verifies every immutable ``@sha256:`` digest
+  with ``cosign verify`` BEFORE modifying PostgreSQL, ``.env``, or running containers.
+- Checks free disk space and takes a verified ``pg_dump -Fc`` backup (``PGDMP`` header check)
+  BEFORE modifying ``.env`` or restarting containers.
+- Updates ``.env`` atomically at mode ``0600`` (refusing symlinks), starts containers with
+  ``docker compose up -d --no-build --pull never``, and confirms ``/readyz``,
+  ``app.cli version`` matching ``target_version``, and the running container's image ID.
+
+Usage:
+  sudo ./assizio-upgrade --dir /opt/assizio --to 5.2.0
+  sudo ./assizio-upgrade poll --dir /opt/assizio
+  sudo ./assizio-upgrade install-agent --dir /opt/assizio
+"""
+from __future__ import annotations
+
+import argparse
+import fcntl
+import json
+import os
+import re
+import shlex
+import shutil
+import stat
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+AGENT_VERSION = "1"
+DEFAULT_IMAGE_REPO = "ghcr.io/assizio/assizio-core"
+DEFAULT_EXCHANGE_IMAGE_REPO = "assizio.azurecr.io/assizio-exchange-worker"
+DEFAULT_OIDC_ISSUER = "https://token.actions.githubusercontent.com"
+DEFAULT_SIGNER_IDENTITY_TEMPLATE = (
+    "https://github.com/Assizio/Assizio/.github/workflows/images.yml@refs/tags/v{version}"
+)
+DEFAULT_SIGNER_CONFIG_FILE = Path("/etc/assizio/release-signer")
+DEFAULT_BACKUP_DIR = Path("/var/backups/assizio")
+
+_SEMVER_RE = re.compile(r"^(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})$")
+_REPO_RE = re.compile(r"^[a-z0-9][a-z0-9._/-]{1,180}$")
+_DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+_IDENT_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$")
+_REQ_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+class UpgradeError(RuntimeError):
+    """Fail-closed error during host-side upgrade."""
+
+
+def parse_semver(raw: str | None) -> tuple[int, int, int] | None:
+    if not isinstance(raw, str):
+        return None
+    cleaned = raw.strip().removeprefix("v")
+    match = _SEMVER_RE.fullmatch(cleaned)
+    if not match:
+        return None
+    return int(match.group(1)), int(match.group(2)), int(match.group(3))
+
+
+def is_strictly_newer(target: str, current: str) -> bool:
+    t = parse_semver(target)
+    c = parse_semver(current)
+    return t is not None and c is not None and t > c
+
+
+def validate_repo(repo: str) -> str:
+    cleaned = (repo or "").strip()
+    if not _REPO_RE.fullmatch(cleaned) or ":" in cleaned or "@" in cleaned or ".." in cleaned:
+        raise UpgradeError(f"Refusing invalid image repository name: {cleaned!r}")
+    return cleaned
+
+
+def validate_pg_ident(value: str, label: str) -> str:
+    cleaned = (value or "").strip()
+    if not _IDENT_RE.fullmatch(cleaned):
+        raise UpgradeError(f"Invalid {label} in .env: {cleaned!r}")
+    return cleaned
+
+
+def validate_request_id(raw: Any) -> str:
+    cleaned = str(raw or "").strip()
+    return cleaned if _REQ_ID_RE.fullmatch(cleaned) else "host-poll"
+
+
+def _read_regular_file_nofollow(path: Path, label: str) -> str:
+    if path.is_symlink():
+        raise UpgradeError(f"Refusing symlink {label}: {path}")
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError as exc:
+        raise UpgradeError(f"{label} not found at {path}") from exc
+    except OSError as exc:
+        raise UpgradeError(f"Cannot safely open {label} at {path}: {exc}") from exc
+    with os.fdopen(fd, "r", encoding="utf-8") as handle:
+        st = os.fstat(handle.fileno())
+        if not stat.S_ISREG(st.st_mode):
+            raise UpgradeError(f"{label} at {path} is not a regular file.")
+        return handle.read()
+
+
+def parse_dotenv(env_path: Path) -> dict[str, str]:
+    content = _read_regular_file_nofollow(env_path, ".env file")
+    values: dict[str, str] = {}
+    for line in content.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        key, raw_val = stripped.split("=", 1)
+        key = key.strip()
+        val = raw_val.strip()
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
+            val = val[1:-1]
+        values[key] = val
+    return values
+
+
+def _check_signer_config_permissions(config_path: Path) -> None:
+    if config_path.is_symlink():
+        raise UpgradeError(f"Refusing symlink signer config: {config_path}")
+    parent = config_path.parent
+    if parent.is_symlink():
+        raise UpgradeError(f"Refusing symlink signer config directory: {parent}")
+    p_st = os.lstat(parent)
+    if p_st.st_mode & 0o022:
+        raise UpgradeError(f"Signer config directory {parent} must not be group- or world-writable.")
+    st = os.lstat(config_path)
+    if not stat.S_ISREG(st.st_mode):
+        raise UpgradeError(f"Signer config {config_path} must be a regular file.")
+    if st.st_mode & 0o022:
+        raise UpgradeError(f"Signer config {config_path} must not be group- or world-writable.")
+    if os.geteuid() == 0 and (st.st_uid != 0 or p_st.st_uid != 0):
+        raise UpgradeError(f"Signer config {config_path} and {parent} must be owned by root.")
+
+
+def resolve_signer_config(
+    cli_identity_template: str | None,
+    cli_oidc_issuer: str | None,
+    *,
+    config_file: Path = DEFAULT_SIGNER_CONFIG_FILE,
+) -> tuple[str, str]:
+    """Resolve ``(identity_template, oidc_issuer)`` strictly from host-owned config (fail-closed)."""
+    file_identity = ""
+    file_issuer = ""
+
+    if config_file.exists() or config_file.is_symlink():
+        _check_signer_config_permissions(config_file)
+        text = _read_regular_file_nofollow(config_file, "signer config")
+        for raw_line in text.splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if "=" in line:
+                k, v = line.split("=", 1)
+                k = k.strip()
+                v = v.strip().strip('"').strip("'")
+                if k == "IMAGE_SIGNER_IDENTITY_PREFIX" and v:
+                    file_identity = f"{v}v{{version}}" if not v.endswith("{version}") else v
+                elif k == "IMAGE_SIGNER_IDENTITY_TEMPLATE" and v:
+                    file_identity = v
+                elif k == "IMAGE_SIGNER_ISSUER" and v:
+                    file_issuer = v
+            elif not file_identity:
+                file_identity = line
+
+    identity = (
+        (cli_identity_template or "").strip()
+        or (os.environ.get("ASSIZIO_SIGNER_IDENTITY_TEMPLATE") or "").strip()
+        or file_identity
+        or DEFAULT_SIGNER_IDENTITY_TEMPLATE
+    )
+    issuer = (
+        (cli_oidc_issuer or "").strip()
+        or (os.environ.get("ASSIZIO_SIGNER_OIDC_ISSUER") or "").strip()
+        or file_issuer
+        or DEFAULT_OIDC_ISSUER
+    )
+
+    if not identity.startswith("https://") or "{version}" not in identity:
+        raise UpgradeError(
+            f"Signer identity template must start with https:// and contain '{{version}}': {identity!r}"
+        )
+    if not issuer.startswith("https://"):
+        raise UpgradeError(f"Signer OIDC issuer must start with https://: {issuer!r}")
+    return identity, issuer
+
+
+def _run(
+    cmd: list[str],
+    *,
+    cwd: Path | None = None,
+    capture: bool = True,
+    check: bool = True,
+    timeout: int | None = 300,
+) -> subprocess.CompletedProcess[str]:
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=str(cwd) if cwd else None,
+            text=True,
+            capture_output=capture,
+            timeout=timeout,
+            check=False,
+        )
+    except FileNotFoundError as exc:
+        raise UpgradeError(f"Required host binary not found: {cmd[0]}") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise UpgradeError(f"Command timed out: {' '.join(cmd[:4])}") from exc
+    if check and proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip().splitlines()
+        tail = detail[-1][:240] if detail else f"exit code {proc.returncode}"
+        raise UpgradeError(f"Command failed ({' '.join(cmd[:4])}): {tail}")
+    return proc
+
+
+def _compose_cmd(project_dir: Path, *args: str) -> list[str]:
+    return ["docker", "compose", "--project-directory", str(project_dir), *args]
+
+
+def _host_current_version(env: dict[str, str], project_dir: Path) -> str:
+    """Resolve the host's authoritative running version floor from .env, Compose JSON, or compose.yaml."""
+    for key in ("ASSIZIO_TAG", "ASSET_REGISTER_TAG"):
+        candidate = (env.get(key) or "").strip()
+        if parse_semver(candidate) is not None:
+            return candidate
+    # Fallback 1: Docker Compose v2 --format json (supports JSON array or NDJSON lines).
+    proc = _run(
+        _compose_cmd(project_dir, "images", "--format", "json", "app"),
+        check=False,
+        timeout=30,
+    )
+    if proc.returncode == 0 and proc.stdout.strip():
+        raw = proc.stdout.strip()
+        items: list[Any] = []
+        try:
+            parsed = json.loads(raw)
+            items = parsed if isinstance(parsed, list) else [parsed]
+        except json.JSONDecodeError:
+            for line in raw.splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    items.append(json.loads(line))
+                except json.JSONDecodeError:
+                    continue
+        for item in items:
+            if isinstance(item, dict):
+                tag = str(item.get("Tag") or item.get("tag") or "").strip()
+                if parse_semver(tag) is not None:
+                    return tag
+    # Fallback 2: host-owned compose.yaml default tag (e.g. ASSIZIO_TAG:-5.1.0 / ASSET_REGISTER_TAG:-5.1.0).
+    compose_path = project_dir / "compose.yaml"
+    if compose_path.is_file() and not compose_path.is_symlink():
+        compose_text = _read_regular_file_nofollow(compose_path, "compose.yaml")
+        m = re.search(r"(?:ASSIZIO_TAG|ASSET_REGISTER_TAG):-([0-9]+\.[0-9]+\.[0-9]+)\}", compose_text)
+        if m and parse_semver(m.group(1)) is not None:
+            return m.group(1)
+    raise UpgradeError(
+        "Cannot determine current host version from ASSIZIO_TAG / ASSET_REGISTER_TAG in .env; refusing unanchored upgrade."
+    )
+
+
+def _exchange_profile_enabled(env: dict[str, str]) -> bool:
+    profiles = {p.strip().lower() for p in (env.get("COMPOSE_PROFILES") or "").split(",") if p.strip()}
+    return "exchange" in profiles or bool((env.get("EXCHANGE_WORKER_IMAGE") or "").strip())
+
+
+def pull_and_verify_image(
+    repo: str,
+    version: str,
+    *,
+    signer_identity_template: str,
+    oidc_issuer: str,
+) -> tuple[str, str]:
+    """Pull ``repo:version``, extract its immutable ``@sha256:`` digest & image ID, and verify via Cosign."""
+    clean_repo = validate_repo(repo)
+    if parse_semver(version) is None:
+        raise UpgradeError(f"Invalid target version: {version!r}")
+    tag_ref = f"{clean_repo}:{version}"
+    _run(["docker", "pull", tag_ref], timeout=600)
+
+    inspect = _run(
+        ["docker", "image", "inspect", "--format", "{{range .RepoDigests}}{{println .}}{{end}}", tag_ref],
+        timeout=60,
+    )
+    prefix = f"{clean_repo}@sha256:"
+    digest_ref = ""
+    for line in inspect.stdout.splitlines():
+        candidate = line.strip()
+        if candidate.startswith(prefix):
+            digest_part = candidate.split("@", 1)[1]
+            if _DIGEST_RE.fullmatch(digest_part):
+                digest_ref = candidate
+                break
+    if not digest_ref:
+        raise UpgradeError(f"Could not extract immutable @sha256 digest for {tag_ref}.")
+
+    identity = signer_identity_template.replace("{version}", version)
+    _run(
+        [
+            "cosign",
+            "verify",
+            "--certificate-identity",
+            identity,
+            "--certificate-oidc-issuer",
+            oidc_issuer,
+            digest_ref,
+        ],
+        timeout=120,
+    )
+
+    id_proc = _run(["docker", "image", "inspect", "--format", "{{.Id}}", digest_ref], check=False, timeout=30)
+    image_id = id_proc.stdout.strip() if id_proc.returncode == 0 else ""
+    return digest_ref, image_id
+
+
+def take_verified_backup(
+    project_dir: Path,
+    *,
+    backup_dir: Path,
+    target_version: str,
+    db_user: str,
+    db_name: str,
+    min_free_mb: int = 512,
+) -> Path:
+    """Check free disk space and take a verified PostgreSQL ``pg_dump -Fc`` backup (mode 0600)."""
+    clean_user = validate_pg_ident(db_user, "APP_DB_USER")
+    clean_db = validate_pg_ident(db_name, "APP_DB_NAME")
+
+    if backup_dir.is_symlink():
+        raise UpgradeError(f"Refusing symlink backup directory: {backup_dir}")
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(backup_dir, 0o700)
+    except OSError:
+        pass
+
+    free_bytes = shutil.disk_usage(backup_dir).free
+    if free_bytes < min_free_mb * 1024 * 1024:
+        free_mb = free_bytes // (1024 * 1024)
+        raise UpgradeError(
+            f"Insufficient free disk space in {backup_dir} ({free_mb} MiB free; need at least {min_free_mb} MiB)."
+        )
+
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    final_path = backup_dir / f"assizio-pre-{target_version}-{stamp}.dump"
+    tmp_path = backup_dir / f".assizio-pre-{target_version}-{stamp}.dump.tmp.{os.getpid()}"
+
+    cmd = _compose_cmd(project_dir, "exec", "-T", "db", "pg_dump", "-Fc", "-U", clean_user, "--", clean_db)
+    fd = os.open(tmp_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            proc = subprocess.run(cmd, stdout=handle, stderr=subprocess.PIPE, timeout=1800, check=False)
+            handle.flush()
+            os.fsync(handle.fileno())
+        if proc.returncode != 0:
+            err = (proc.stderr.decode("utf-8", errors="replace") if proc.stderr else "").strip()
+            raise UpgradeError(f"Pre-upgrade PostgreSQL backup failed: {err[:240] or proc.returncode}")
+        size = tmp_path.stat().st_size
+        if size < 5:
+            raise UpgradeError("Pre-upgrade PostgreSQL backup was empty.")
+        with tmp_path.open("rb") as verify_fh:
+            magic = verify_fh.read(5)
+        if magic != b"PGDMP":
+            raise UpgradeError("Pre-upgrade PostgreSQL backup failed PGDMP format verification.")
+        os.replace(tmp_path, final_path)
+    except Exception:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+    return final_path
+
+
+def update_dotenv_tag(env_path: Path, target_version: str) -> None:
+    """Atomically update ``ASSIZIO_TAG`` (and legacy ``ASSET_REGISTER_TAG`` if present) at mode 0600."""
+    if parse_semver(target_version) is None:
+        raise UpgradeError(f"Invalid target version: {target_version!r}")
+
+    original = _read_regular_file_nofollow(env_path, ".env file")
+    lines = original.splitlines(keepends=True)
+    out: list[str] = []
+    saw_assizio_tag = False
+    for line in lines:
+        stripped = line.lstrip()
+        if stripped.startswith("ASSIZIO_TAG="):
+            out.append(f"ASSIZIO_TAG={target_version}\n")
+            saw_assizio_tag = True
+        elif stripped.startswith("ASSET_REGISTER_TAG="):
+            out.append(f"ASSET_REGISTER_TAG={target_version}\n")
+        elif stripped.startswith("EXCHANGE_WORKER_TAG="):
+            out.append(f"EXCHANGE_WORKER_TAG={target_version}\n")
+        else:
+            out.append(line)
+    if not saw_assizio_tag:
+        if out and not out[-1].endswith("\n"):
+            out[-1] = out[-1] + "\n"
+        out.append(f"ASSIZIO_TAG={target_version}\n")
+
+    tmp_path = env_path.parent / f".env.upgrade.tmp.{os.getpid()}"
+    fd = os.open(tmp_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write("".join(out))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(tmp_path, 0o600)
+        os.replace(tmp_path, env_path)
+    except Exception:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+
+def wait_for_ready(
+    project_dir: Path,
+    *,
+    target_version: str,
+    expected_image_id: str = "",
+    timeout_seconds: int = 120,
+) -> None:
+    """Confirm upgraded app passes ``/readyz``, reports ``app <target_version>;``, and runs verified image ID."""
+    deadline = time.monotonic() + max(10, timeout_seconds)
+    last_err = "timed out waiting for /readyz"
+    readyz_code = (
+        "import urllib.request; "
+        "op = urllib.request.build_opener(urllib.request.ProxyHandler({})); "
+        "r = op.open('http://127.0.0.1:8000/readyz', timeout=5); "
+        "assert r.status == 200"
+    )
+    expected_prefix = f"app {target_version};"
+
+    while time.monotonic() < deadline:
+        proc_ready = _run(
+            _compose_cmd(project_dir, "exec", "-T", "app", "python", "-c", readyz_code),
+            check=False,
+            timeout=20,
+        )
+        if proc_ready.returncode == 0:
+            proc_ver = _run(
+                _compose_cmd(project_dir, "exec", "-T", "app", "python", "-m", "app.cli", "version"),
+                check=False,
+                timeout=30,
+            )
+            ver_out = (proc_ver.stdout or "").strip()
+            if proc_ver.returncode == 0 and ver_out.startswith(expected_prefix):
+                if expected_image_id:
+                    ps_proc = _run(_compose_cmd(project_dir, "ps", "-q", "app"), check=False, timeout=20)
+                    cid = (ps_proc.stdout or "").strip().splitlines()[0] if ps_proc.returncode == 0 and (ps_proc.stdout or "").strip() else ""
+                    if cid:
+                        img_proc = _run(
+                            ["docker", "inspect", "--format", "{{.Image}}", cid],
+                            check=False,
+                            timeout=20,
+                        )
+                        running_id = (img_proc.stdout or "").strip()
+                        if running_id and running_id != expected_image_id:
+                            raise UpgradeError(
+                                f"Running app container image ID ({running_id[:20]}) does not match verified digest image ID ({expected_image_id[:20]})."
+                            )
+                return
+            last_err = (
+                f"expected '{expected_prefix}', got '{ver_out[:120]}'"
+                if proc_ver.returncode == 0
+                else (proc_ver.stderr or ver_out or "app.cli version failed").strip()[:200]
+            )
+        else:
+            last_err = (proc_ready.stderr or proc_ready.stdout or "/readyz not ready").strip()[:200]
+        time.sleep(2)
+    raise UpgradeError(f"Upgraded container did not become ready on {target_version} within {timeout_seconds}s: {last_err}")
+
+
+def perform_upgrade(
+    project_dir: Path,
+    *,
+    target_version: str,
+    container_reported_version: str | None = None,
+    backup_dir: Path = DEFAULT_BACKUP_DIR,
+    signer_identity_template: str | None = None,
+    oidc_issuer: str | None = None,
+    signer_config_file: Path = DEFAULT_SIGNER_CONFIG_FILE,
+    min_free_mb: int = 512,
+    ready_timeout: int = 120,
+    dry_run: bool = False,
+) -> dict[str, str]:
+    """Execute the full verified self-hosted upgrade sequence (Core or Intelligence)."""
+    env_path = project_dir / ".env"
+    env = parse_dotenv(env_path)
+
+    repo = validate_repo(
+        env.get("ASSIZIO_IMAGE") or env.get("ASSET_REGISTER_IMAGE") or DEFAULT_IMAGE_REPO
+    )
+    if parse_semver(target_version) is None:
+        raise UpgradeError(f"Invalid target version: {target_version!r}")
+
+    # Monotonic floor comes STRICTLY from host-owned .env; container stdout may raise it, never lower it.
+    host_current = _host_current_version(env, project_dir)
+    floor_version = host_current
+    if container_reported_version and is_strictly_newer(container_reported_version, host_current):
+        floor_version = container_reported_version
+
+    if not is_strictly_newer(target_version, floor_version):
+        raise UpgradeError(
+            f"Refusing non-monotonic upgrade: target {target_version} is not newer than host version {floor_version}."
+        )
+
+    identity_tpl, issuer = resolve_signer_config(
+        signer_identity_template,
+        oidc_issuer,
+        config_file=signer_config_file,
+    )
+    db_user = env.get("APP_DB_USER") or "asset_register"
+    db_name = env.get("APP_DB_NAME") or "asset_register"
+
+    if dry_run:
+        return {
+            "repo": repo,
+            "from_version": floor_version,
+            "target_version": target_version,
+            "identity": identity_tpl.replace("{version}", target_version),
+            "issuer": issuer,
+            "backup_path": "",
+            "digest": "",
+        }
+
+    # 1. Pull and verify Cosign signature on immutable @sha256 digest BEFORE touching DB or .env.
+    digest, image_id = pull_and_verify_image(
+        repo,
+        target_version,
+        signer_identity_template=identity_tpl,
+        oidc_issuer=issuer,
+    )
+
+    # Also pull and Cosign-verify Exchange worker image whenever exchange profile or EXCHANGE_WORKER_IMAGE is active.
+    if _exchange_profile_enabled(env):
+        exchange_repo = (env.get("EXCHANGE_WORKER_IMAGE") or DEFAULT_EXCHANGE_IMAGE_REPO).strip()
+        pull_and_verify_image(
+            exchange_repo,
+            target_version,
+            signer_identity_template=identity_tpl,
+            oidc_issuer=issuer,
+        )
+
+    # 2. Take verified PostgreSQL pg_dump -Fc backup BEFORE modifying .env or restarting containers.
+    backup_path = take_verified_backup(
+        project_dir,
+        backup_dir=backup_dir,
+        target_version=target_version,
+        db_user=db_user,
+        db_name=db_name,
+        min_free_mb=min_free_mb,
+    )
+
+    # 3. Atomically update ASSIZIO_TAG in .env (mode 0600).
+    update_dotenv_tag(env_path, target_version)
+
+    # 4. Restart containers using only locally verified images (--pull never) and confirm readiness + version.
+    _run(_compose_cmd(project_dir, "up", "-d", "--no-build", "--pull", "never"), timeout=300)
+    wait_for_ready(
+        project_dir,
+        target_version=target_version,
+        expected_image_id=image_id,
+        timeout_seconds=ready_timeout,
+    )
+
+    return {
+        "repo": repo,
+        "from_version": floor_version,
+        "target_version": target_version,
+        "digest": digest,
+        "backup_path": str(backup_path),
+    }
+
+
+def _report_to_app(
+    project_dir: Path,
+    *,
+    request_id: str,
+    status: str,
+    from_version: str = "",
+    target_version: str = "",
+    backup_path: str = "",
+    message: str = "",
+) -> None:
+    safe_req_id = validate_request_id(request_id)
+    safe_from = from_version if parse_semver(from_version) is not None else ""
+    safe_target = target_version if parse_semver(target_version) is not None else ""
+    cmd = _compose_cmd(
+        project_dir,
+        "exec",
+        "-T",
+        "app",
+        "python",
+        "-m",
+        "app.cli",
+        "update-agent",
+        "report",
+        f"--request-id={safe_req_id}",
+        f"--status={status}",
+        f"--from-version={safe_from}",
+        f"--target-version={safe_target}",
+        f"--backup-path={backup_path[:260]}",
+        f"--message={message[:380]}",
+    )
+    _run(cmd, check=False, timeout=30)
+
+
+def poll_once(
+    project_dir: Path,
+    *,
+    backup_dir: Path = DEFAULT_BACKUP_DIR,
+    signer_identity_template: str | None = None,
+    oidc_issuer: str | None = None,
+    signer_config_file: Path = DEFAULT_SIGNER_CONFIG_FILE,
+    min_free_mb: int = 512,
+    ready_timeout: int = 120,
+    lock_file: Path | None = None,
+) -> int:
+    """Single systemd-timer tick: send heartbeat, poll queued intent, execute safely if queued."""
+    lock_path = lock_file or (project_dir / ".assizio-upgrade.lock")
+    if lock_path.is_symlink():
+        raise UpgradeError(f"Refusing symlink lock file: {lock_path}")
+    lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        try:
+            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("assizio-upgrade: another upgrade run is already in progress; skipping tick.")
+            return 0
+
+        env = parse_dotenv(project_dir / ".env")
+        repo = validate_repo(
+            env.get("ASSIZIO_IMAGE") or env.get("ASSET_REGISTER_IMAGE") or DEFAULT_IMAGE_REPO
+        )
+        host_current = _host_current_version(env, project_dir)
+
+        # Send heartbeat so /admin/updates knows the host agent is active.
+        _run(
+            _compose_cmd(
+                project_dir,
+                "exec",
+                "-T",
+                "app",
+                "python",
+                "-m",
+                "app.cli",
+                "update-agent",
+                "heartbeat",
+                f"--agent-version={AGENT_VERSION}",
+                f"--image-repo={repo}",
+            ),
+            check=False,
+            timeout=30,
+        )
+
+        poll_proc = _run(
+            _compose_cmd(project_dir, "exec", "-T", "app", "python", "-m", "app.cli", "update-agent", "poll"),
+            timeout=30,
+        )
+        try:
+            data: dict[str, Any] = json.loads(poll_proc.stdout.strip() or "{}")
+        except json.JSONDecodeError as exc:
+            raise UpgradeError(f"Could not parse update-agent poll output: {exc}") from exc
+
+        pending = data.get("pending_request")
+        if not isinstance(pending, dict) or pending.get("status") != "queued":
+            return 0
+
+        request_id = validate_request_id(pending.get("request_id"))
+        container_ver = str(data.get("current_version") or "").strip()
+        target_ver = str(pending.get("target_version") or "").strip()
+
+        # Host-owned .env version is ALWAYS the floor; container stdout can raise it, never lower it.
+        floor_ver = host_current
+        if parse_semver(container_ver) is not None and is_strictly_newer(container_ver, host_current):
+            floor_ver = container_ver
+
+        if parse_semver(target_ver) is None or not is_strictly_newer(target_ver, floor_ver):
+            msg = f"Host agent rejected invalid or non-monotonic target version {target_ver!r} (host running {floor_ver})."
+            _report_to_app(
+                project_dir,
+                request_id=request_id,
+                status="failed",
+                from_version=floor_ver,
+                target_version=target_ver,
+                message=msg,
+            )
+            print(f"assizio-upgrade: {msg}", file=sys.stderr)
+            return 1
+
+        _report_to_app(
+            project_dir,
+            request_id=request_id,
+            status="running",
+            from_version=floor_ver,
+            target_version=target_ver,
+            message=f"Verifying Cosign signature and backing up PostgreSQL before upgrading to {target_ver}.",
+        )
+
+        try:
+            result = perform_upgrade(
+                project_dir,
+                target_version=target_ver,
+                container_reported_version=container_ver if parse_semver(container_ver) is not None else None,
+                backup_dir=backup_dir,
+                signer_identity_template=signer_identity_template,
+                oidc_issuer=oidc_issuer,
+                signer_config_file=signer_config_file,
+                min_free_mb=min_free_mb,
+                ready_timeout=ready_timeout,
+            )
+        except Exception as exc:  # noqa: BLE001
+            err_msg = str(exc)[:360]
+            _report_to_app(
+                project_dir,
+                request_id=request_id,
+                status="failed",
+                from_version=floor_ver,
+                target_version=target_ver,
+                message=err_msg,
+            )
+            print(f"assizio-upgrade: upgrade failed: {err_msg}", file=sys.stderr)
+            return 1
+
+        _report_to_app(
+            project_dir,
+            request_id=request_id,
+            status="succeeded",
+            from_version=floor_ver,
+            target_version=target_ver,
+            backup_path=result.get("backup_path", ""),
+            message=f"Upgraded cleanly to {target_ver} ({result.get('digest', '')[:48]}).",
+        )
+        print(
+            f"assizio-upgrade: upgraded {floor_ver} -> {target_ver}; "
+            f"backup saved to {result.get('backup_path', '')}"
+        )
+        return 0
+    finally:
+        try:
+            fcntl.flock(lock_fd, fcntl.LOCK_UN)
+        except OSError:
+            pass
+        os.close(lock_fd)
+
+
+def _validate_unit_path(path: Path, label: str) -> Path:
+    resolved = path.resolve()
+    text = str(resolved)
+    if any(ch in text for ch in ("\n", "\r", "%", "\x00")):
+        raise UpgradeError(f"{label} contains unsafe characters for systemd unit: {text!r}")
+    return resolved
+
+
+def install_agent(
+    project_dir: Path,
+    *,
+    backup_dir: Path = DEFAULT_BACKUP_DIR,
+    bin_path: Path = Path("/usr/local/bin/assizio-upgrade"),
+    systemd_dir: Path = Path("/etc/systemd/system"),
+    enable_systemd: bool = True,
+) -> None:
+    """Install the host-side binary and 60-second systemd timer for one-click upgrades."""
+    resolved_dir = _validate_unit_path(project_dir, "--dir")
+    resolved_backup = _validate_unit_path(backup_dir, "--backup-dir")
+    if not (resolved_dir / "compose.yaml").is_file() or not (resolved_dir / ".env").is_file():
+        raise UpgradeError(f"{resolved_dir} must contain compose.yaml and .env.")
+    if bin_path.is_symlink():
+        raise UpgradeError(f"Refusing symlink install target: {bin_path}")
+
+    resolved_bin = _validate_unit_path(bin_path, "--bin-path")
+    src = Path(__file__).resolve()
+    resolved_bin.parent.mkdir(parents=True, exist_ok=True)
+    if src != resolved_bin:
+        shutil.copy2(src, resolved_bin)
+    os.chmod(resolved_bin, 0o755)
+
+    systemd_dir.mkdir(parents=True, exist_ok=True)
+    service_file = systemd_dir / "assizio-upgrade-agent.service"
+    timer_file = systemd_dir / "assizio-upgrade-agent.timer"
+    if service_file.is_symlink() or timer_file.is_symlink():
+        raise UpgradeError("Refusing symlink systemd unit file.")
+
+    exec_start = (
+        f"{shlex.quote(str(resolved_bin))} poll "
+        f"--dir {shlex.quote(str(resolved_dir))} "
+        f"--backup-dir {shlex.quote(str(resolved_backup))}"
+    )
+    protect_home_line = (
+        f"ProtectHome=read-only\nReadWritePaths={resolved_dir} {resolved_backup}"
+        if str(resolved_dir).startswith("/home/") or str(resolved_backup).startswith("/home/")
+        else "ProtectHome=read-only"
+    )
+    service_text = f"""[Unit]
+Description=Assizio verified host-side upgrade agent
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart={exec_start}
+NoNewPrivileges=true
+PrivateTmp=true
+{protect_home_line}
+"""
+    timer_text = """[Unit]
+Description=Poll Assizio for administrator-approved upgrade requests every 60 seconds
+
+[Timer]
+OnBootSec=45s
+OnUnitActiveSec=60s
+AccuracySec=5s
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+"""
+    service_file.write_text(service_text, encoding="utf-8")
+    timer_file.write_text(timer_text, encoding="utf-8")
+    os.chmod(service_file, stat.S_IRUSR | stat.S_IWUSR | stat.S_IRGRP | stat.S_IROTH)
+    os.chmod(timer_file, stat.S_IRUSR | stat.S_IWUSR | stat.S_IRGRP | stat.S_IROTH)
+
+    if enable_systemd:
+        _run(["systemctl", "daemon-reload"], timeout=30)
+        _run(["systemctl", "enable", "--now", "assizio-upgrade-agent.timer"], timeout=30)
+    print(f"Installed Assizio host upgrade agent for {resolved_dir}. /admin/updates will show connected within 60s.")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="assizio-upgrade",
+        description="Verified host-side upgrade tool & opt-in one-click upgrade agent for Assizio.",
+    )
+    parser.add_argument("--dir", type=Path, default=Path("."), help="Directory holding compose.yaml and .env.")
+    parser.add_argument("--to", dest="to_version", default="", help="Target version (X.Y.Z) for direct manual upgrade.")
+    parser.add_argument("--backup-dir", type=Path, default=DEFAULT_BACKUP_DIR, help="Host directory for pg_dump backups.")
+    parser.add_argument("--signer-identity-template", default=None, help="Host-pinned Cosign OIDC identity template.")
+    parser.add_argument("--oidc-issuer", default=None, help="Host-pinned Cosign OIDC issuer.")
+    parser.add_argument("--min-free-mb", type=int, default=512, help="Minimum free disk space in MiB before backup.")
+    parser.add_argument("--ready-timeout", type=int, default=120, help="Seconds to wait for /readyz after restart.")
+    parser.add_argument("--dry-run", action="store_true", help="Validate inputs and print planned targets without changes.")
+
+    sub = parser.add_subparsers(dest="subcommand")
+    poll_p = sub.add_parser("poll", help="Send heartbeat and execute any administrator-queued upgrade.")
+    poll_p.add_argument("--dir", type=Path, default=Path("."), help="Directory holding compose.yaml and .env.")
+    poll_p.add_argument("--backup-dir", type=Path, default=DEFAULT_BACKUP_DIR)
+    poll_p.add_argument("--signer-identity-template", default=None)
+    poll_p.add_argument("--oidc-issuer", default=None)
+    poll_p.add_argument("--min-free-mb", type=int, default=512)
+    poll_p.add_argument("--ready-timeout", type=int, default=120)
+
+    inst_p = sub.add_parser("install-agent", help="Install the systemd 60-second upgrade agent timer on this host.")
+    inst_p.add_argument("--dir", type=Path, default=Path("."), help="Directory holding compose.yaml and .env.")
+    inst_p.add_argument("--backup-dir", type=Path, default=DEFAULT_BACKUP_DIR)
+    inst_p.add_argument("--bin-path", type=Path, default=Path("/usr/local/bin/assizio-upgrade"))
+    inst_p.add_argument("--systemd-dir", type=Path, default=Path("/etc/systemd/system"))
+    inst_p.add_argument("--no-systemd", action="store_true", help="Write unit files without calling systemctl.")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        if args.subcommand == "poll":
+            return poll_once(
+                args.dir.resolve(),
+                backup_dir=args.backup_dir,
+                signer_identity_template=args.signer_identity_template,
+                oidc_issuer=args.oidc_issuer,
+                min_free_mb=args.min_free_mb,
+                ready_timeout=args.ready_timeout,
+            )
+        if args.subcommand == "install-agent":
+            install_agent(
+                args.dir.resolve(),
+                backup_dir=args.backup_dir,
+                bin_path=args.bin_path,
+                systemd_dir=args.systemd_dir,
+                enable_systemd=not args.no_systemd,
+            )
+            return 0
+        if not args.to_version:
+            parser.error("Provide --to X.Y.Z, or use a subcommand: poll | install-agent")
+        result = perform_upgrade(
+            args.dir.resolve(),
+            target_version=args.to_version,
+            backup_dir=args.backup_dir,
+            signer_identity_template=args.signer_identity_template,
+            oidc_issuer=args.oidc_issuer,
+            min_free_mb=args.min_free_mb,
+            ready_timeout=args.ready_timeout,
+            dry_run=args.dry_run,
+        )
+        print(json.dumps(result, indent=2))
+        return 0
+    except UpgradeError as exc:
+        print(f"assizio-upgrade: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

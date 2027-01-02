@@ -23,7 +23,7 @@ from app import constants
 from app.collaboration.services import suggestion_actions, suggestions
 from app.collaboration.services.suggestion_inbox import SEVERITY_ORDER, as_dict
 from app.collaboration.services.suggestion_rules import (
-    directory_people, directory_subject_companies, rule_label, source_module,
+    directory_people, directory_subject_companies, is_identity_rule, rule_label, source_module,
 )
 from app.ids import MAX_ID
 from app.models import Asset, BusinessApplication, BusinessApplicationAsset, Suggestion, Team, User
@@ -130,13 +130,13 @@ def _visible(db: Session, user: User, rows: list[Suggestion]) -> list[Suggestion
         if r.id in targets and targets[r.id] not in shown_assets:
             continue
         if r.entity_type is None:
-            if r.rule_key == suggestion_actions.EXPOSURE_RULE or source_module(r.rule_key, r.tier) == entitlements.IDENTITY:
+            if r.rule_key == suggestion_actions.EXPOSURE_RULE or is_identity_rule(r.rule_key):
                 if limit is None and see_identity:
                     out.append(r)
             elif limit is None and permissions.can(db, user, "assets", "view"):
                 out.append(r)
             continue
-        if source_module(r.rule_key, r.tier) == entitlements.IDENTITY and not see_identity:
+        if is_identity_rule(r.rule_key) and not see_identity:
             continue
         if "dpa_missing" in signals and not see_dpa:
             continue

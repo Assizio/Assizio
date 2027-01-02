@@ -25,7 +25,7 @@
 <h2>Step 2: Organisation and Microsoft tenants</h2>
 <p>An Assizio instance serves one organisation and can connect more than one Microsoft 365 tenant and more than one connector of each kind. Rename your organisation and list its Microsoft tenants under Settings, People and sign-in, <a href="/admin/sign-in">Sign-in</a>.{% if entitled("intelligence") %} Use tag-based access restrictions for scoped internal IT teams, or separate Assizio instances for separate organisations.{% else %} Use separate Assizio instances for separate organisations.{% endif %}</p>
 <p>Under your organisation, add each Microsoft tenant by directory (tenant) ID. People from a listed tenant can sign in with the one Sign in with Microsoft button. Anyone else is refused before an account is made.</p>
-<p>Each listed tenant's admin consents once, with the admin consent link beside the tenant on the Sign-in page. The People import and licences{% if entitled("identity") %}, the Microsoft 365 directory and SharePoint sites{% endif %} read every listed tenant.</p>
+<p>Each listed tenant's admin consents once, with the admin consent link beside the tenant on the Sign-in page. The People import and licences{% if entitled("intelligence") %}, the Microsoft 365 directory and SharePoint sites{% endif %} read every listed tenant.</p>
 {% call loop_figure("On Sign-in, the second tenant's directory (tenant) ID is added under your organisation, and the admin consent link beside it is what that tenant's admin uses, once.") %}
 <div class="mock__chrome"><i></i><i></i><i></i><span>Settings, People and sign-in, Sign-in</span></div>
 <div class="mock__body mock__body--plain">
@@ -50,7 +50,7 @@
   <li><div>On People import, enter the directory (tenant) ID as its GUID, the application (client) ID and a client secret, and save. The secret is encrypted and never shown again.</div></li>
   <li><div>Choose Import now. The page shows the result of the import as a message.</div></li>
 </ol>
-<p>The import makes a team of each department. It adds people at the Staff level, with no password. Guests and accounts without a usable address are skipped, and disabled accounts are not added. Nobody is deactivated or given another role.{% if entitled("identity") %} The leavers are listed under Inventory, Leavers.{% endif %}</p>
+<p>The import makes a team of each department. It adds people at the Staff level, with no password. Guests and accounts without a usable address are skipped, and disabled accounts are not added. Nobody is deactivated or given another role.{% if entitled("intelligence") %} The leavers are listed under Inventory, Leavers.{% endif %}</p>
 
 <h2>Step {{ step + 2 }}: Connectors</h2>
 <p>Set up each connection under Settings, Data sources, <a href="/integrations">Connectors</a>. Check the permissions on its Help page and select the correct company before importing data.</p>
@@ -169,20 +169,22 @@
 {% endif %}
 <p>Imports, connections and alerts can also be run at any time from their own pages. Each connection's run history is under Runs in its row menu on the Connectors page, and runs are in the audit log.</p>
 
+<h2>Updates and editions</h2>
+<p>Unrestricted built-in administrators can open Settings, System, <a href="/admin/updates">Updates</a> to see whether a newer Assizio release is available and read plain-English summaries of what changed. Assizio Core keeps automatic update checks off by default so no outbound traffic leaves your server unless you opt in under <a href="/admin/setup">Setup mode</a> or Updates. When enabled, Core checks a static release list once a day with no cookies, account names or instance identifiers. Self-hosted servers can also connect the optional host upgrade tool shown on Updates for verified one-click upgrades with automatic backups, while hosted registers choose a preferred weekly maintenance window there.</p>
+<p>To compare editions or manage optional commercial modules, open <a href="/editions">Editions</a> or Settings, Register set-up, <a href="/admin/modules">Modules and modes</a>. When Assizio Intelligence is active with an online activation key, release notices arrive alongside the daily signed licence check-in; air-gapped offline tokens remain completely offline.</p>
+
 {% if entitled("intelligence") %}
 {% if not access_limited %}
 <h2>Configure findings</h2>
-<p>Under Settings, Data sources, <a href="/admin/findings">Findings</a>, select a check for your company. Review its scope, severity, grace period and <em>Resolve within</em> time. Where offered, adjust the threshold and control mapping. Save your changes and inspect the results under Governance, Exposures.</p>
+<p>Under Settings, Data sources, <a href="/admin/findings">Findings</a>, select a check. Review its scope, severity, grace period and <em>Resolve within</em> time. Where offered, adjust the threshold and control mapping. Save your changes and inspect the results under Governance, Exposures.</p>
 <p>Choose <em>Add saved query</em> to make a shared asset query a check. Every matching asset can produce a finding. Private queries are excluded. If the shared query changes, review the new criteria and save the check again to resume it.</p>
-{% if entitled("identity") %}
 <p>To check SMS sign-in, grant the directory app the Microsoft Graph application permission UserAuthenticationMethod.Read.All with admin consent. The register checks the reported SMS sign-in state without storing phone numbers. Checking whether administrators have an MFA-capable method needs AuditLog.Read.All. Missing permission leaves the result unknown.</p>
-{% endif %}
 
 <h2>Review software evidence</h2>
 <p>Use Settings, Connectors, <a href="/admin/software-sources">Software sources</a> to register a separate file source for each reporting instance. Under Governance, <a href="/software/evidence/review">Review software evidence</a>, choose <em>Import activity</em> and select the matching connection. Supply a version 1 JSON evidence page of up to 4 MiB.</p>
 <p>For Harmonic Security, use aggregate observations by channel, such as browser or desktop. Leave out prompts, messages, browsing history and user names. Verify the operator and service, then choose <em>Link a cloud source</em> to match its product reference. Overlapping reporting periods can count the same activity twice.</p>
 <h3>Managed SaaS approval</h3>
-<p>Use <em>Match an Entra application</em> to link the service to a verified client ID or reviewed object ID in the right tenant. Matching evidence alone grants no approval. The policy starts off and relies on directory evidence from the Identity module. For your own company, open Software sources, Managed applications and choose <em>Change Entra policy</em>.</p>
+<p>Use <em>Match an Entra application</em> to link the service to a verified client ID or reviewed object ID in the right tenant. Matching evidence alone grants no approval. The policy starts off and relies on Microsoft 365 directory evidence. Open Software sources, Managed applications and choose <em>Change Entra policy</em>.</p>
 <p>Check the application status, user assignment requirement and excluded product families before confirming. The policy applies to internal use and includes existing reviewed matches. A refusal takes precedence. Review disabled, missing or changed applications in the approval history. Turning the policy off preserves that history.</p>
 {% endif %}
 
@@ -191,7 +193,7 @@
 <ul>
   <li><strong>AI assistants:</strong> choose <em>Change AI assistant settings</em> and tick <em>Let people connect AI assistants</em>. Give people the register's address. It is shown on that page and needs the register's address, set under Settings, first. Each person signs in, checks what the assistant asks for and presses Allow. An assistant sees only what that person can see. Staff accounts cannot use assistants.</li>
   <li><strong>Changes:</strong> on the same form, tick Allow changes to asset records and each kind of change you want to allow. Each change is shown to the person, who agrees to it before it is made.</li>
-  <li><strong>AI enrichment</strong> is optional. Choose <em>Change AI enrichment settings</em>, review the model and data, and give separate consent. The daily job sends incomplete asset and application details, linked records, teams and candidate owner IDs across companies to suggest missing fields and links. A person reviews proposals in Suggestions. A changed purpose, model host or deployment needs fresh approval.</li>
+  <li><strong>AI enrichment</strong> is optional. Choose <em>Change AI enrichment settings</em>, review the model and data, and give separate consent. The daily job sends incomplete asset and application details, linked records, teams and candidate owner IDs in your organisation to suggest missing fields and links. A person reviews proposals in Suggestions. A changed purpose, model host or deployment needs fresh approval.</li>
   <li><strong>Result limits</strong> apply to each lookup. Asset and contract lists start at page 1 with 25 rows and allow up to 100. Repeat the filters and increase the page until the total is reached. Register queries default to 50 rows, up to 100. Increase the offset by the rows returned. A truncated search or graph needs a narrower question.</li>
   <li><strong>Change proposals</strong> show full current and proposed values. Check every row before confirming in the browser.</li>
   <li><strong>Connected assistants:</strong> an administrator can disconnect any connected assistant on the same page. Each person can disconnect their own under Account, Connected assistants.</li>

@@ -213,6 +213,12 @@ canonical_example: {{ account_menu(wide=true) }}
       <button type="button" class="search-btn" data-palette-open aria-label="Search or jump to" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" hidden><svg class="i" aria-hidden="true"><use href="{{ icons }}#i-search"></use></svg><span class="search-btn__label">Search or jump to</span><kbd aria-hidden="true" data-palette-keys>Ctrl K</kbd></button>
       {%- endif %}
       <div class="appbar__end">
+        {% if update_pill %}
+        <a class="update-pill{% if update_pill.security %} update-pill--security{% endif %}" href="{{ update_pill.href }}">
+          <span class="update-pill__dot" aria-hidden="true"></span>
+          <span>{{ update_pill.label }}</span>
+        </a>
+        {% endif %}
         {% include "_notifications_entry.html" %}
         <a class="link-btn my-items-link{% if nav == 'my_assets' %} active{% endif %}" href="/my-assets"{% if nav == "my_assets" %} aria-current="page"{% endif %}><svg class="i" aria-hidden="true"><use href="{{ icons }}#i-bag"></use></svg><span>My items</span></a>
       </div>
@@ -237,6 +243,16 @@ canonical_example: {{ account_menu(wide=true) }}
           <a class="setup-rail__link" href="/admin/setup">Review checklist &rarr;</a>
           {% endif %}
         </div>
+        {% endif %}
+        {% if admin_banners %}
+        {% for banner in admin_banners %}
+        <div class="callout callout--{{ banner.tone or 'info' }} admin-banner" role="status">
+          <div>
+            <strong>{{ banner.title }}</strong> {{ banner.body }}
+            {% if banner.href %}<a href="{{ banner.href }}">{{ banner.link_label or "Review" }}</a>{% endif %}
+          </div>
+        </div>
+        {% endfor %}
         {% endif %}
         {% if flash %}
         <div class="flash" role="status">{{ flash }}</div>

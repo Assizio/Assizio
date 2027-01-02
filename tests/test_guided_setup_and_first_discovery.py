@@ -471,3 +471,28 @@ def test_first_discovery_report_three_valued_evidence_deltas_rbac_and_gdpr(app, 
         assert "old.admin@example.test" not in (text_val or "")
         assert "renamed.admin@example.test" not in (text_val or "")
     assert db.get(Suggestion, f_g.id) is not None
+
+
+def test_pure_core_first_discovery_omits_protection_gaps_warning_and_uses_core_labels(app, db, admin_client, monkeypatch):
+    """DDR-052: pure Assizio Core hides Protection gaps from the metric grid so synced installs read 5 of 5 measured."""
+    from app.platform.services import entitlements
+
+    admin = db.query(User).filter_by(email="admin@example.test").one()
+    monkeypatch.setattr(entitlements, "current", lambda _req: entitlements.CORE_ONLY)
+
+    with entitlements.bind(entitlements.CORE_ONLY):
+        rep = first_discovery.build_report(db, admin)
+        keys = [m.key for m in rep.metrics]
+        assert "protection_gaps" not in keys
+        assert len(keys) == 5
+        by_key = {m.key: m for m in rep.metrics}
+        assert by_key["leaver_owned_apps_nhis"].title == "Apps owned by leavers"
+        assert by_key["expiring_credentials"].title == "Certificates expiring soon"
+
+    resp = admin_client.get("/reports/first-discovery")
+    assert resp.status_code == 200
+    assert 'id="metric-protection_gaps"' not in resp.text
+    assert 'class="fd-core-note"' in resp.text
+    assert 'href="/editions"' in resp.text
+    # Core sidebar shows "Reports" instead of "Intelligence"
+    assert ">Reports<" in resp.text

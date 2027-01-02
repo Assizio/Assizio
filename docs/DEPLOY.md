@@ -1,21 +1,25 @@
 # Deploying Assizio Core
 
-Core 5.0.0 ships as source only. Build it on the host with the included
-[installer](../install.sh) and [Compose file](../compose.yaml). This guide
-uses one Linux host, the bundled PostgreSQL 18 database and a reverse proxy
-on the same machine. You can use Core without connecting any other service.
+Core 5.1.0 ships as pre-built, Cosign-signed `linux/amd64` container images
+on GitHub Container Registry (`ghcr.io/assizio/assizio-core:5.1.0`) alongside
+standalone signed release assets (`compose.yaml`, `env.example`,
+`assizio-upgrade`, `CHECKSUMS.txt`), and building from source with the
+included [installer](../install.sh) and [Compose file](../compose.yaml)
+remains supported. This guide uses one Linux host, the bundled PostgreSQL 18
+database and a reverse proxy on the same machine. You can use Core without
+connecting any other service.
 
 ## Prepare the host
 
-- Install Git, curl, [Docker Engine 28.0.0 or later](https://docs.docker.com/engine/install/)
+- Install curl, [Docker Engine 28.0.0 or later](https://docs.docker.com/engine/install/)
   and the [Docker Compose plugin](https://docs.docker.com/compose/install/linux/)
-  version 2.20.2 or later.
+  version 2.20.2 or later (plus `cosign` v3.1.6+ to verify signed release assets
+  and image digests, and Git only if building from source).
   Earlier engines can expose loopback ports to other machines on the network.
   Use a trusted operating account with access to the Docker daemon.
-- Allow outbound access for the source, base images and build dependencies.
-  The image build downloads [Pango 1.56.3](https://download.gnome.org/sources/pango/1.56/pango-1.56.3.tar.xz)
-  from GNOME for PDF reports. It verifies the source archive and checks
-  the patched files before compiling. No host installation of Pango is needed.
+- Allow outbound access to `ghcr.io` for pre-built images (or, when building
+  from source, base images and [Pango 1.56.3](https://download.gnome.org/sources/pango/1.56/pango-1.56.3.tar.xz)
+  from GNOME for PDF reports, which the Dockerfile verifies before compiling).
   Reserve local port 8000 and the Docker subnet `172.30.80.0/24`.
   Keep persistent storage for both Docker volumes and separate encrypted
   storage for backups.
@@ -23,36 +27,49 @@ on the same machine. You can use Core without connecting any other service.
   for it. Allow users to reach the proxy on TCP 443 only. Replace
   `register.example.org` and the example admin address throughout.
 
-Check the server version and fetch the release tag from the
-[Core releases](https://github.com/assizio/assizio/releases). Run the
-remaining commands from the checkout, for example `/opt/asset-register-5.0.0`.
+Check the server version and download the standalone release files
+(`compose.yaml`, `env.example`, `assizio-upgrade`, `CHECKSUMS.txt`, and their
+`.sigstore.json` bundles) from the
+[Core releases](https://github.com/assizio/assizio/releases) into a dedicated
+directory such as `/opt/assizio`:
 
 ```bash
 docker version --format '{{.Server.Version}}'
 docker compose version
-git clone --branch v5.0.0 https://github.com/assizio/assizio.git asset-register-5.0.0
-cd asset-register-5.0.0
+mkdir -p /opt/assizio && cd /opt/assizio
+sha256sum -c CHECKSUMS.txt
+```
+
+If you prefer to build from a source checkout instead, clone `v5.1.0`:
+
+```bash
+git clone --branch v5.1.0 https://github.com/assizio/assizio.git assizio-5.1.0
+cd assizio-5.1.0
 ```
 
 ## Install
 
 For an external database, follow [Using your own PostgreSQL server](#using-your-own-postgresql-server)
-instead of this step. For the bundled database, run once in a private terminal.
+instead of this step. For the bundled database with pre-built signed images
+(no Git clone required), generate `.env` at mode 600 and start the stack in a
+private terminal:
 
 ```bash
-./install.sh --admin-email admin@example.org
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" ghcr.io/assizio/assizio-core:5.1.0 \
+  python -m app.cli init-env --output /work/.env --admin-email admin@example.org
+docker compose up -d --wait
 ```
 
-The installer creates `.env` with mode 600, builds the local image `asset-register:5.0.0`,
-starts the database, web app and background worker and waits up to five minutes
-for health checks. Store the printed first password and a copy of `.env` in
-your vault. The password appears only once. If startup fails, check the
-[logs](#health-checks-and-logs), correct the cause and rerun `./install.sh`.
-It preserves existing settings. Never regenerate a missing `.env` for an
-existing database. Restore the matching copy from your vault.
+From a source checkout, run `./install.sh --admin-email admin@example.org`
+instead, which creates `.env` with mode 600, builds `ghcr.io/assizio/assizio-core:5.1.0`,
+starts the database, web app and background worker, and waits up to five minutes
+for health checks. Store the generated first password and a copy of `.env` in
+your vault. If startup fails, check the [logs](#health-checks-and-logs), correct
+the cause and restart. Never regenerate a missing `.env` for an existing
+database; restore the matching copy from your vault.
 
-For a disposable, local-only trial, start on a separate clean host with
-`./install.sh --admin-email admin@example.org --plain-http --demo`.
+For a disposable, local-only trial, pass `--plain-http --demo` to `init-env`
+(or `./install.sh --admin-email admin@example.org --plain-http --demo`).
 Open `http://127.0.0.1:8000/` there. This turns off secure cookies and loads
 sample records. Keep production on HTTPS with an empty register.
 
@@ -98,7 +115,7 @@ curl -fsS http://127.0.0.1:8000/readyz
 curl -fsS https://register.example.org/readyz
 ```
 
-The version command should print `app 5.0.0; database schema …; this build expects …`
+The version command should print `app 5.1.0; database schema …; this build expects …`
 with both revisions equal. Both requests should return HTTP 200 and `ok`.
 Monitor `/readyz` through TLS. A 503 means the database, schema or stored
 encryption check failed. If only the HTTPS request fails, check DNS, the
@@ -151,34 +168,37 @@ See [connector details](CONNECTORS.md) for options and testing limitations.
 
 ### Paid connector permissions
 
-Intelligence and Identity require separate commercial packages and signed
-licences. The public source lacks those packages. Adding a licence to Core
-does not install them. Do not grant the following permissions for Core.
+Assizio Intelligence requires the commercial container image and a signed
+licence. The public Core package lacks the commercial packages, and adding a
+licence to Core does not install them. Do not grant the following permissions
+for Core.
 
-- Intelligence uses the Defender for Endpoint application permissions
-  `Machine.Read.All` and `Software.Read.All`. Only grant the additional
-  Defender application permission `Vulnerability.Read.All` for individual
-  CVEs from Defender TVM. Observed server connections use the separate
-  Microsoft Graph application permission `ThreatHunting.Read.All`.
-  Each permission needs administrator consent on the relevant API.
-- Identity examples include `RoleManagement.Read.Directory` for directory
-  roles, `AuditLog.Read.All` for last sign-ins, `Application.Read.All` for
-  enterprise apps, `Directory.Read.All` for delegated grants and
-  `AgentIdentity.Read.All` for agent identities.
-- Identity uses `Sites.Read.All` for SharePoint sites, `GroupMember.Read.All`
-  for group owners and members, and `Reports.Read.All` for mailbox usage.
-- With Identity and Intelligence, the SMS sign-in check needs the Microsoft
-  Graph application permission `UserAuthenticationMethod.Read.All` with
-  administrator consent on the directory app. Grant it only if you need
-  that check. Assizio reads sign-in status and stores no phone numbers.
+- For Microsoft Defender for Endpoint, grant the Defender application
+  permissions `Machine.Read.All` and `Software.Read.All`. Only grant
+  `Vulnerability.Read.All` for individual CVEs from Defender TVM. Observed
+  server connections use the separate Microsoft Graph application permission
+  `ThreatHunting.Read.All`. Each permission needs administrator consent on the
+  relevant API.
+- For directory, app and non-human identity governance, Assizio Intelligence
+  uses `RoleManagement.Read.Directory` for directory roles,
+  `AuditLog.Read.All` for last sign-ins, `Application.Read.All` for enterprise
+  apps, `Directory.Read.All` for delegated grants and `AgentIdentity.Read.All`
+  for agent identities.
+- For SharePoint and Exchange Online, Assizio Intelligence uses
+  `Sites.Read.All` for SharePoint sites, `GroupMember.Read.All` for group
+  owners and members, and `Reports.Read.All` for mailbox usage.
+- The optional SMS sign-in check needs the Microsoft Graph application
+  permission `UserAuthenticationMethod.Read.All` with administrator consent on
+  the directory app. Grant it only if you need that check. Assizio reads
+  sign-in status and stores no phone numbers.
 
 See [commercial connections](CONNECTORS.md#commercial-connections) for
 the permissions and optional reads for AWS, Okta, Google Workspace, Jamf Pro,
 FleetDM and CrowdStrike Falcon. Test the connection and check the full
 sync before relying on a finding.
 
-In Identity, editors and admins can review disabled or missing Entra
-accounts and the assets still assigned to them under Inventory, Leavers.
+In Assizio Intelligence, editors and admins can review disabled or missing
+Entra accounts and the assets still assigned to them under Inventory, Leavers.
 A missing account needs investigation before you reassign assets.
 
 ## Settings
@@ -193,12 +213,15 @@ authenticator secrets. Without a key, the app cannot save those secrets
 and the authenticator app requirement for admins is not applied. Restore
 the original key if it goes missing.
 
-Leave these build overrides unset for normal upgrades.
-
 | Variable | Purpose |
 | --- | --- |
-| `ASSET_REGISTER_IMAGE` | Local image name, default `asset-register` |
-| `ASSET_REGISTER_TAG` | Image tag to run, `5.0.0` by default |
+| `ASSIZIO_IMAGE` | Pre-built container image repository, default `ghcr.io/assizio/assizio-core` (set to `assizio.azurecr.io/assizio-intelligence` for commercial installs; legacy `ASSET_REGISTER_IMAGE` remains supported as a fallback) |
+| `ASSIZIO_TAG` | Image tag to run, `5.1.0` by default (legacy `ASSET_REGISTER_TAG` remains supported as a fallback) |
+| `HTTP_PROXY` / `HTTPS_PROXY` | Optional corporate outbound proxy URLs passed through to `app` and `worker` (local health checks bypass proxies automatically) |
+| `NO_PROXY` | Optional comma-separated hosts bypassing the proxy (`localhost,127.0.0.1,db,app` are always appended automatically) |
+| `SSL_CERT_FILE` | Optional path to a custom CA bundle mounted read-only inside containers (omitted when unset so OpenSSL's default trust store stays intact) |
+| `UPDATE_CHECK` | Optional Core daily static update check override. Defaults to off (`false`, zero outbound traffic). Leave unset to toggle in Setup Mode or **Settings → System → Updates**, or set `false`/`true` in `.env` to lock |
+| `ASSIZIO_LICENCE_KEY` / `ASSIZIO_LICENCE` | Optional commercial Assizio Intelligence online activation key (`asz_lic_...` for daily 14-day signed leases) or air-gapped offline signed token (`ASZLIC1.`), also manageable under **Settings → Modules and modes** |
 
 ### Web workers
 
@@ -221,15 +244,16 @@ entries that duplicate the worker's schedules. Keep separate backup jobs.
 | Imports and inventory | `people-import`, `licence-import`, `sync` |
 | Reminders and suggestions | `owner-confirmations`, `loan-reminders`, `suggestions-evaluate`, `suggestions-weekly` |
 | Notifications | `notifications-digest`, `notifications-housekeeping` |
-| Audit | `audit-seal` |
+| Audit and updates | `audit-seal`, `update-check` |
 
 When reviewing a previous commercial installation, keep these jobs out
-of Core. They belong to the corresponding paid packages.
+of Core. They belong to Assizio Intelligence:
 
-- Identity runs `directory-import`, `sharepoint-import`, `mailboxes-import` and `identity-risk-evaluate`.
-- Intelligence runs `ai-enrichment`, `ai-housekeeping`, `observed-connections`,
-  `collector-check`, `coverage-alerts`, `daily-facts`, `email-alerts`, `webhooks-deliver`
-  and `webhooks-housekeeping`.
+- `directory-import`, `sharepoint-import`, `mailboxes-import`,
+  `identity-risk-evaluate`, `certifications-due`, `exposure-checks`,
+  `ai-enrichment`, `ai-housekeeping`, `observed-connections`,
+  `collector-check`, `coverage-alerts`, `daily-facts`, `email-alerts`,
+  `licence-checkin`, `webhooks-deliver` and `webhooks-housekeeping`.
 
 ### Moving to a new encryption key
 
@@ -286,7 +310,7 @@ set -euo pipefail
 umask 077
 backup=$(mktemp -d /mnt/backup/assizio-XXXXXXXX)
 echo "$backup"
-git rev-parse HEAD > "$backup/revision"
+docker compose exec -T app python -m app.cli version > "$backup/version"
 docker compose stop worker app
 docker compose exec -T db pg_dump -U postgres -Fc asset_register > "$backup/register.dump"
 docker compose exec -T db pg_restore --list < "$backup/register.dump" > "$backup/contents"
@@ -310,8 +334,8 @@ chosen backup. Never run this against a live database.
 ```bash
 set -euo pipefail
 backup=/mnt/backup/assizio-XXXXXXXX
-test "$(git rev-parse HEAD)" = "$(cat "$backup/revision")"
-docker compose build app
+cat "$backup/version"
+docker compose pull app || docker compose build app
 docker compose up -d --wait db
 docker compose exec -T db pg_restore --exit-on-error -U postgres -d asset_register < "$backup/register.dump"
 docker compose run --rm -T --no-deps app tar -C /data -xf - < "$backup/branding.tar"
@@ -329,13 +353,8 @@ directing users to the recovered host. Keep rehearsal copies isolated.
 ## Upgrading
 
 Read the target [release notes](../CHANGELOG.md), check prerequisites
-and take a [backup](#backups). Leave the app and worker stopped. Keep
-the same checkout, project name, volumes and `.env`.
-
-For the [Pango security fixes](../THIRD-PARTY-NOTICES.md#pango), keep
-`--build` in the command below so Compose rebuilds the shared image and
-replaces both `app` and `worker`. Restarting the old containers leaves
-their libraries unchanged. The patched library still reports 1.56.3.
+and take a [backup](#backups). Keep the same project directory, project name,
+volumes and `.env`.
 
 > **PostgreSQL 17 to 18:** If your bundled database was created on PostgreSQL 17
 > (releases before 4.3.0), never point the PostgreSQL 18 container at the existing
@@ -344,7 +363,35 @@ their libraries unchanged. The patched library still reports 1.56.3.
 > [Using your own PostgreSQL server](#using-your-own-postgresql-server) and
 > [Restore](#restore)).
 
-Set `release` to the published tag you intend to deploy, then run in Bash.
+### Option 1: One-click upgrades or single-command verified CLI (recommended)
+
+Install the opt-in [host-side upgrade agent](../deploy/upgrade-agent/README.md)
+once (`sudo ./assizio-upgrade install-agent --dir /opt/assizio`) to unlock
+verified one-click upgrades from **Settings → System → Updates**
+(`/admin/updates`) for both Assizio Core and self-hosted Assizio Intelligence
+(zero `docker.sock` inside application containers).
+
+Or run a single verified upgrade command directly on the host without a timer:
+
+```bash
+sudo ./assizio-upgrade --dir /opt/assizio --to 5.2.0
+```
+
+### Option 2: Manual pre-built signed image upgrade
+
+After backing up PostgreSQL, verify the target digest with `cosign verify`,
+update `ASSIZIO_TAG=<version>` in `.env`, and restart without rebuilding:
+
+```bash
+docker compose pull
+docker compose up -d --no-build --wait --wait-timeout 300
+docker compose exec -T app python -m app.cli version
+```
+
+### Option 3: Source-checkout upgrade
+
+If you build locally from a Git checkout, keep `--build` so Compose rebuilds
+the shared image and replaces both `app` and `worker`:
 
 ```bash
 set -e

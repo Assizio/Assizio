@@ -40,7 +40,7 @@ from tests import paid_rows
 def _entitled_intelligence():
     state = entitlements.EntitlementState(
         edition="commercial",
-        modules=frozenset({entitlements.INTELLIGENCE, entitlements.IDENTITY}),
+        modules=frozenset({entitlements.INTELLIGENCE}),
     )
     with entitlements.bind(state):
         yield

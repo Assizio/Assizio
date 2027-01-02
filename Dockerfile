@@ -70,7 +70,7 @@ VOLUME ["/data"]
 EXPOSE 8000
 
 HEALTHCHECK --interval=60s --timeout=5s --retries=3 --start-period=30s \
-    CMD python -c "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=4).status == 200 else 1)"
+    CMD python -c "import sys, urllib.request; opener = urllib.request.build_opener(urllib.request.ProxyHandler({})); sys.exit(0 if opener.open('http://127.0.0.1:8000/healthz', timeout=4).status == 200 else 1)"
 
 # Web workers (#412): WEB_WORKERS sets how many Uvicorn processes serve requests (default 1, the safest: nothing in
 # this image needs more, and each worker holds its own database pool and request threads, see docs/DEPLOY.md, "Web

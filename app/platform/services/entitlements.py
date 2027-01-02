@@ -17,26 +17,36 @@ from typing import Any, Literal
 from fastapi import Depends, HTTPException, Request, status
 
 INTELLIGENCE = "intelligence"
-IDENTITY = "identity"
-COMMERCIAL_MODULES: tuple[str, ...] = (INTELLIGENCE, IDENTITY)
+COMMERCIAL_MODULES: tuple[str, ...] = (INTELLIGENCE,)
 VALID_MODULES: frozenset[str] = frozenset(COMMERCIAL_MODULES)
+# Legacy ASZLIC1 tokens minted before v5.1.0 named "identity" as a separate module; map it onto
+# the unified Assizio Intelligence entitlement cleanly without re-issuing customer licences.
+LEGACY_MODULE_ALIASES: dict[str, str] = {
+    "identity": INTELLIGENCE,
+}
 DEFAULT_GRACE_DAYS = 30
 
 MODULE_LABELS: dict[str, str] = {
     INTELLIGENCE: "Assizio Intelligence",
-    IDENTITY: "Assizio Identity",
 }
 
 MODULE_DESCRIPTIONS: dict[str, str] = {
     INTELLIGENCE: (
-        "Multi-source asset intelligence, security connectors, on-site collector, Explorer graph, "
-        "coverage gaps, Report Builder, Trends, compliance packs and AI hub."
-    ),
-    IDENTITY: (
-        "Identity and Non-Human Identity (NHI) governance: Microsoft 365 directory, enterprise apps, "
-        "AI agents, mailbox delegation, SharePoint access, leavers and access certification."
+        "Multi-source asset intelligence, security and directory connectors, on-site collector, Explorer graph, "
+        "exposures and coverage policies, NHI and identity governance, access certifications, tracked offboarding, "
+        "Query Builder, Report Builder, Trends, ISO 27001 audit pack, and AI/MCP hub."
     ),
 }
+
+
+def normalize_module(name: Any) -> str | None:
+    """Return the canonical commercial module key for ``name`` (supporting legacy aliases), or None if unknown."""
+    if not isinstance(name, str):
+        return None
+    key = name.strip().lower()
+    if key in VALID_MODULES:
+        return key
+    return LEGACY_MODULE_ALIASES.get(key)
 
 # Connector kind -> required entitlement ("" means included in Assizio Core).
 # Commercial connectors under ee/ declare their entitlement directly on ConnectorSpec;
@@ -77,21 +87,21 @@ COMMERCIAL_PATHS: dict[str, tuple[str, ...]] = {
     "/admin/webhooks": (INTELLIGENCE,),
     "/ai/changes": (INTELLIGENCE,),
     "/api/explorer": (INTELLIGENCE,),
-    "/directory": (IDENTITY,),
+    "/directory": (INTELLIGENCE,),
     "/explore": (INTELLIGENCE,),
     "/exposures": (INTELLIGENCE,),
     "/freshservice": (INTELLIGENCE,),
-    "/identities": (IDENTITY,),
+    "/identities": (INTELLIGENCE,),
     "/integrations/azure/missing": (INTELLIGENCE,),
     "/integrations/collectors": (INTELLIGENCE,),
     "/integrations/configmgr/missing": (INTELLIGENCE,),
     "/integrations/vcenter/missing": (INTELLIGENCE,),
-    "/mailboxes": (IDENTITY,),
-    "/people/{}/access": (IDENTITY,),
+    "/mailboxes": (INTELLIGENCE,),
+    "/people/{}/access": (INTELLIGENCE,),
     "/reconciliation/explain": (INTELLIGENCE,),
     "/reports/api": (INTELLIGENCE,),
     "/reports/builder": (INTELLIGENCE,),
-    "/reports/certifications": (IDENTITY,),
+    "/reports/certifications": (INTELLIGENCE,),
     "/reports/coverage": (INTELLIGENCE,),
     "/reports/coverage-gaps": (INTELLIGENCE,),
     "/reports/coverage-gaps.csv": (INTELLIGENCE,),
@@ -100,15 +110,15 @@ COMMERCIAL_PATHS: dict[str, tuple[str, ...]] = {
     "/reports/coverage.csv": (INTELLIGENCE,),
     "/reports/iso27001": (INTELLIGENCE,),
     "/reports/iso27001.csv": (INTELLIGENCE,),
-    "/reports/leavers": (IDENTITY,),
-    "/reports/leavers.csv": (IDENTITY,),
+    "/reports/leavers": (INTELLIGENCE,),
+    "/reports/leavers.csv": (INTELLIGENCE,),
     "/reports/query": (INTELLIGENCE,),
     "/reports/service-gaps": (INTELLIGENCE,),
     "/reports/software": (INTELLIGENCE,),
     "/reports/software.csv": (INTELLIGENCE,),
     "/reports/trends": (INTELLIGENCE,),
     "/services": (INTELLIGENCE,),
-    "/sharepoint": (IDENTITY,),
+    "/sharepoint": (INTELLIGENCE,),
     "/software/evidence/review": (INTELLIGENCE,),
 }
 
@@ -122,13 +132,14 @@ class EntitlementState:
     edition: Literal["core", "commercial"]
     modules: frozenset[str] = frozenset()
     read_only_modules: frozenset[str] = frozenset()
-    source: Literal["core", "licence_env", "licence_file", "test", "invalid"] = "core"
+    source: Literal["core", "licence_env", "licence_file", "licence_lease", "test", "invalid"] = "core"
     organisation: str = ""
     licence_id: str = ""
     issued_at: date | None = None
     expires_at: date | None = None
     grace_days: int = DEFAULT_GRACE_DAYS
     status: Literal["active", "grace", "expired", "invalid"] = "active"
+    enforcement: Literal["normal", "read_only"] = "normal"
     error: str = ""
 
     def visible_modules(self) -> frozenset[str]:
@@ -155,7 +166,7 @@ class EntitlementState:
 
     def at_date(self, day: date) -> EntitlementState:
         """Re-evaluate active/grace/expired status for ``day`` without re-running signature verification."""
-        if self.status == "invalid" or self.source in ("core", "test"):
+        if self.status == "invalid" or self.source in ("core", "test") or self.enforcement == "read_only":
             return self
         all_mods = self.modules | self.read_only_modules
         if not all_mods or self.expires_at is None:
@@ -171,6 +182,8 @@ class EntitlementState:
                 expires_at=self.expires_at,
                 grace_days=self.grace_days,
                 status="active",
+                enforcement=self.enforcement,
+                error=self.error,
             )
         if (day - self.expires_at).days <= self.grace_days:
             return EntitlementState(
@@ -183,6 +196,8 @@ class EntitlementState:
                 expires_at=self.expires_at,
                 grace_days=self.grace_days,
                 status="grace",
+                enforcement=self.enforcement,
+                error=self.error,
             )
         return EntitlementState(
             edition="commercial",
@@ -195,6 +210,8 @@ class EntitlementState:
             expires_at=self.expires_at,
             grace_days=self.grace_days,
             status="expired",
+            enforcement=self.enforcement,
+            error=self.error,
         )
 
     def edition_label(self) -> str:
@@ -238,14 +255,14 @@ def make_resolver(settings: Any, *, override: EntitlementState | None = None) ->
 
 
 def parse_module_list(raw: str) -> frozenset[str]:
-    """Parse a comma-separated list of commercial module names, ignoring unknown tokens."""
+    """Parse a comma-separated list of commercial module names, mapping legacy aliases and ignoring unknown tokens."""
     found: set[str] = set()
     for part in (raw or "").split(","):
         name = part.strip().lower()
-        if name in VALID_MODULES:
-            found.add(name)
-        elif name == "all":
+        if name == "all":
             found.update(VALID_MODULES)
+        elif (canonical := normalize_module(name)) is not None:
+            found.add(canonical)
     return frozenset(found)
 
 

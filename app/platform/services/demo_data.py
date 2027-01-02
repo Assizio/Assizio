@@ -1262,9 +1262,10 @@ class _Loader:
         self.summary.counts["graph_edges_total"] = db.query(EntityLink.id).count()
 
 
-def load(app, today: date | None = None, actor: str = "demo-data") -> Summary:
+def load(app, today: date | None = None, actor: str = "demo-data", *, wait: bool = False) -> Summary:
     """Load the demo organisation into the app's empty register: all of it, or on any failure nothing. Raises DemoError
-    with a reason in words."""
+    with a reason in words. When ``wait=True`` (used by multi-worker startup), waits on the advisory lock instead of
+    failing immediately so secondary workers wait until the first worker commits."""
     from app.platform.services import entitlements
 
     if not app.state.settings.encryption_key:
@@ -1272,9 +1273,11 @@ def load(app, today: date | None = None, actor: str = "demo-data") -> Summary:
     licence = entitlements.active() or entitlements.current(app)
     with entitlements.bind(licence):
         with app.state.engine.connect() as connection, connection.begin():
-            # Stopping the installer does not stop a load inside the container, so a quick retry could meet it. The
-            # first load's rows are not visible until it finishes, and the register would look empty to the second.
-            if not connection.scalar(text("SELECT pg_try_advisory_xact_lock(:id)"), {"id": lock_ids.DEMO_LOAD_LOCK_ID}):
+            if wait:
+                connection.execute(text("SELECT pg_advisory_xact_lock(:id)"), {"id": lock_ids.DEMO_LOAD_LOCK_ID})
+            elif not connection.scalar(text("SELECT pg_try_advisory_xact_lock(:id)"), {"id": lock_ids.DEMO_LOAD_LOCK_ID}):
+                # Stopping the installer does not stop a load inside the container, so a quick retry could meet it. The
+                # first load's rows are not visible until it finishes, and the register would look empty to the second.
                 raise DemoError("Another demo load is still running. Wait for it to finish, then try again.")
             summary = _load(app, connection, demo_org.build(today or today_utc()), actor, licence)
         _seal_audit_log(app, summary)

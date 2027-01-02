@@ -22,10 +22,11 @@ def _rows(doc):
 def test_the_review_due_filter_keeps_only_connections_with_an_open_review(admin_client, db):
     from app.models import AccessReview, User
 
-    db.add(Integration(kind="tenable", enabled=True, settings={}))
-    db.add(Integration(kind="intune", enabled=True, settings={}))
+    # Two readable connections, including in the exported Core build.
+    db.add(Integration(kind="intune", name="North", name_key="north", enabled=True, settings={}))
+    intune = Integration(kind="intune", name="South", name_key="south", enabled=True, settings={})
+    db.add(intune)
     db.commit()
-    intune = db.query(Integration).filter_by(kind="intune").one()
     admin = db.query(User).first()
     db.add(AccessReview(company_id=intune.company_id, kind="integration", subject_id=intune.id, owner_id=admin.id,
                         purpose="Assets", next_review=utcnow().date() + timedelta(days=90)))
@@ -34,13 +35,14 @@ def test_the_review_due_filter_keeps_only_connections_with_an_open_review(admin_
     segment = one(doc.xpath("//nav[@aria-label='Filter connections']"), "filter")
     assert [text(a) for a in segment.xpath("./a")] == ["All (2)", "Review due (1)"]
     due = document_fromstring(admin_client.get("/integrations", params={"review": "due"}).text)
-    assert [text(r.find_class("connection__name")[0]) for r in _rows(due)] == ["Tenable"]
+    assert [text(r.find_class("connection__name")[0]) for r in _rows(due)] == ["North"]
     current = one(due.xpath("//nav[@aria-label='Filter connections']/a[@aria-current='true']"), "current")
     assert text(current) == "Review due (1)"
 
 
 def test_every_connection_row_has_sync_and_test_and_one_more_menu(admin_client, db):
-    db.add(Integration(kind="tenable", enabled=True, settings={}, last_status="error", last_run_at=utcnow()))
+    db.add(Integration(kind="intune", name="North", name_key="north", enabled=True, settings={},
+                       last_status="error", last_run_at=utcnow()))
     db.add(Integration(kind="intune", enabled=True, settings={}))
     db.commit()
     page = admin_client.get("/integrations").text

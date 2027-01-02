@@ -113,7 +113,7 @@ def _may_change(db: Session, actor: User | str, row: Suggestion) -> None:
         return
     from app.collaboration.services import suggestions
     from app.platform.services import entity_hydrators, permissions
-    from app.collaboration.services.suggestion_rules import source_module
+    from app.collaboration.services.suggestion_rules import is_identity_rule, source_module
     from app.platform.services import entitlements
 
     if actor.company_id != row.company_id:
@@ -123,8 +123,7 @@ def _may_change(db: Session, actor: User | str, row: Suggestion) -> None:
         raise SuggestionForbidden("You may not change this suggestion.")
     signals = set((row.evidence_json or {}).get("signal_keys") or [])
     # Account and non-human identity exposures have a subject key, not an asset reference.
-    # Their Intelligence source also requires Identity write access to act on the subject.
-    if module == entitlements.IDENTITY or (row.rule_key == EXPOSURE_RULE and row.entity_type is None):
+    if is_identity_rule(row.rule_key) or (row.rule_key == EXPOSURE_RULE and row.entity_type is None):
         allowed = suggestions.can_dismiss(db, actor, suggestions.IDENTITY_KIND)
     elif row.entity_type is None:
         allowed = permissions.can(db, actor, "assets", "edit")

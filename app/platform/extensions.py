@@ -138,6 +138,7 @@ class Extension:
     demo_seeders: tuple[tuple[str, Callable[..., Any]], ...] = ()
     entitlement_resolver_factory: Callable[..., Any] | None = None
     edition_summary_provider: Callable[[Any], tuple[list[dict[str, str]], bool]] | None = None
+    admin_banner_providers: tuple[Callable[[Any, Any], dict[str, str] | None], ...] = ()
 
 
 class ExtensionRegistry:
@@ -334,6 +335,16 @@ class ExtensionRegistry:
             if ext.edition_summary_provider is not None:
                 return ext.edition_summary_provider(request)
         return ([], False)
+
+    def admin_banners(self, request: Any, user: Any) -> list[dict[str, str]]:
+        """Return optional Admin-only status banners contributed by loaded extensions."""
+        banners: list[dict[str, str]] = []
+        for ext in self._extensions:
+            for provider in ext.admin_banner_providers:
+                item = provider(request, user)
+                if item:
+                    banners.append(item)
+        return banners
 
 
 _LOCK = threading.Lock()

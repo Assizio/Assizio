@@ -40,7 +40,7 @@ canonical_example: {{ logo_tile(card) }}
 {% endcall %}
 
 {% set in_use = cards | selectattr("connections") | list %}
-{% set offered = cards | rejectattr("configured") | list %}
+{% set offered = cards | selectattr("writable") | rejectattr("configured") | list %}
 <section class="card conn-active" aria-labelledby="conn-title">
   <header class="conn-active__head">
     <h2 id="conn-title">Active connectors</h2>
@@ -106,6 +106,7 @@ canonical_example: {{ logo_tile(card) }}
           {{ card_cells(sub=card.brings, lines=[[rv[2] if rv else None], [item.status, ("Last sync " ~ (row.last_run_at | datetime)) if row.last_run_at else "Never synced", ("Runs on " ~ item.collector) if item.collector else None]], chip=conn_chip | trim) }}
           <td data-card="actions">
             <div class="row-actions">
+              {% if card.writable %}
               <form method="post" action="/integrations/c/{{ row.id }}/sync">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <button type="submit" class="btn secondary small">Sync now<span class="visually-hidden"> {{ row.name }}</span></button>
@@ -114,6 +115,7 @@ canonical_example: {{ logo_tile(card) }}
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <button type="submit" class="btn secondary small">Test<span class="visually-hidden"> {{ row.name }}</span></button>
               </form>
+              {% endif %}
               <details class="menu conn-more">
                 <summary class="btn secondary small icon-action" aria-label="More for {{ row.name }}">{{ icon("more") }}</summary>
                 <div class="menu__list">
@@ -134,8 +136,10 @@ canonical_example: {{ logo_tile(card) }}
           </td>
           <td class="conn-phone">
             {% if rv and rv[0] == 'warn' %}<a class="btn secondary small" href="{{ review_url }}">Review access<span class="visually-hidden"> {{ row.name }}</span></a>{% endif %}
+            {% if card.writable %}
             <form method="post" action="/integrations/c/{{ row.id }}/sync"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn secondary small">Sync now<span class="visually-hidden"> {{ row.name }}</span></button></form>
             <form method="post" action="/integrations/c/{{ row.id }}/test"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="btn secondary small">Test<span class="visually-hidden"> {{ row.name }}</span></button></form>
+            {% endif %}
           </td>
         </tr>
         {% endfor %}

@@ -26,6 +26,13 @@ router = APIRouter(dependencies=[Depends(security.require_csrf)])
 
 PAGE = "/admin/email"
 
+# Keep the native select readable on narrow screens. The summary has room for the full labels.
+EDIT_SECURITY_LABELS = {
+    **mail.SMTP_SECURITY_LABELS,
+    mail.SECURITY_TLS: f"Implicit TLS (usually {mail.DEFAULT_PORTS[mail.SECURITY_TLS]})",
+    mail.SECURITY_NONE: "None (internal relay, no login)",
+}
+
 # The text fields the form edits; the SMTP password and the Graph client secret are
 # deliberately absent (write-only).
 TEXT_FIELDS = ("from_address", "from_name", "smtp_host", "smtp_port", "smtp_username",
@@ -98,7 +105,8 @@ def _page(request: Request, db: Session, *, submitted: dict[str, str] | None = N
         invalid_methods={name.split("_")[0] for name in fields(errors or [])},
         missing=mail.missing(config),
         transports=mail.transports(), transport_labels=mail.TRANSPORT_LABELS,
-        securities=mail.SMTP_SECURITY, security_labels=mail.SMTP_SECURITY_LABELS,
+        securities=mail.SMTP_SECURITY,
+        security_labels=EDIT_SECURITY_LABELS if template == "admin_email_edit.html" else mail.SMTP_SECURITY_LABELS,
         register_address=stored,
         register_address_value=stored if address_value is None else address_value,
         register_address_errors=address_errors or [],

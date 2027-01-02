@@ -63,6 +63,7 @@ TASKS = {
     "Appearance": {"configuration": {"/admin/branding", "/admin/dashboard"}},
     "System": {
         "report": {"/audit", "/admin/backups"},
+        "configuration": {"/admin/updates"},
     },
 }
 

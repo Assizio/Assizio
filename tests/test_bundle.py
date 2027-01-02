@@ -114,10 +114,29 @@ def test_app_container_drops_capabilities(compose):
 
 def test_image_tag_defaults_to_this_release(compose):
     images = {name: service["image"] for name, service in compose["services"].items() if "build" in service}
-    register = "${ASSET_REGISTER_IMAGE:-asset-register}:${ASSET_REGISTER_TAG:-%s}" % __version__
-    exchange = "${EXCHANGE_WORKER_IMAGE:-asset-register-exchange-worker}:${ASSET_REGISTER_TAG:-%s}" % __version__
+    register = "${ASSIZIO_IMAGE:-${ASSET_REGISTER_IMAGE:-ghcr.io/assizio/assizio-core}}:${ASSIZIO_TAG:-${ASSET_REGISTER_TAG:-%s}}" % __version__
+    exchange = "${EXCHANGE_WORKER_IMAGE:-assizio.azurecr.io/assizio-exchange-worker}:${ASSIZIO_TAG:-${ASSET_REGISTER_TAG:-%s}}" % __version__
     assert images == {"app": register, "worker": register, **({"exchange-worker": exchange} if EXCHANGE else {})}
     assert compose["name"] == "asset-register"
+
+
+def test_compose_wires_proxy_and_ca_vars_safely_without_breaking_tls_or_healthchecks(compose):
+    env = compose["services"]["app"]["environment"]
+    # Passthrough (None) ensures unset vars are omitted instead of injecting SSL_CERT_FILE="" (which empties OpenSSL trust).
+    assert "HTTP_PROXY" in env and env["HTTP_PROXY"] is None
+    assert "HTTPS_PROXY" in env and env["HTTPS_PROXY"] is None
+    assert "SSL_CERT_FILE" in env and env["SSL_CERT_FILE"] is None
+    # NO_PROXY always keeps internal loopback and compose service hosts bypassed.
+    assert env["NO_PROXY"] == "${NO_PROXY:+${NO_PROXY},}localhost,127.0.0.1,db,app"
+    # Healthcheck explicitly disables urllib's environment proxy handler.
+    health_cmd = " ".join(compose["services"]["app"]["healthcheck"]["test"])
+    assert "ProxyHandler({})" in health_cmd
+    if EXCHANGE:
+        ex_env = compose["services"]["exchange-worker"]["environment"]
+        assert "SSL_CERT_FILE" in ex_env and ex_env["SSL_CERT_FILE"] is None
+        assert ex_env["NO_PROXY"] == "${NO_PROXY:+${NO_PROXY},}localhost,127.0.0.1,db,app"
+        ps1 = (ROOT / "worker" / "exchange" / "Read-Permissions.ps1").read_text(encoding="utf-8")
+        assert ps1.count("-NoProxy") >= 3
 
 
 def test_every_service_builds_from_a_folder_that_ships_and_uses_a_network_that_exists(compose):
@@ -468,8 +487,252 @@ def test_compose_passes_open_core_entitlement_vars_and_env_example_is_safe(compo
     assert "COMPOSE_PROFILES=bundled-db" in example
     assert "REPLACE_WITH_" in example
     assert "ASSIZIO_LICENCE" in example
+    assert "ASSIZIO_IMAGE" in example
+    assert "HTTPS_PROXY" in example
+    assert "NO_PROXY" in example
+    assert "SSL_CERT_FILE" in example
     assert "ENTITLED_MODULES" not in example
     assert "ASSIZIO_LICENCE_PUBLIC_KEY" not in example
+
+
+# ------------------------------------------------------------------------------ python -m app.cli init-env (Wave 33)
+def _parse_env_text(text: str) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for line in text.splitlines():
+        if line and not line.startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            out[key] = value
+    return out
+
+
+def test_cli_init_env_writes_mode_600_secrets_without_leaking_or_needing_db(tmp_path: Path, capsys):
+    from app import cli
+
+    target = tmp_path / ".env"
+    capsys.readouterr()
+    rc = cli.main(["init-env", "--admin-email", "ops@example.org", "--output", str(target)])
+    assert rc == 0
+    captured = capsys.readouterr()
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+    text = target.read_text(encoding="utf-8")
+    values = _parse_env_text(text)
+
+    assert values["COMPOSE_PROFILES"] == "bundled-db"
+    assert values["BOOTSTRAP_ADMIN_EMAIL"] == "ops@example.org"
+    assert values["SESSION_HTTPS_ONLY"] == "true"
+    assert (values["APP_BIND"], values["APP_PORT"]) == ("127.0.0.1", "8000")
+    assert "BOOTSTRAP_DEMO_DATA" not in values
+    assert "FORWARDED_ALLOW_IPS" not in values
+    for key, length in (("SECRET_KEY", 64), ("POSTGRES_PASSWORD", 40), ("APP_DB_PASSWORD", 40),
+                        ("BOOTSTRAP_ADMIN_PASSWORD", 20)):
+        assert re.fullmatch(r"[A-Za-z0-9]{%d}" % length, values[key]), key
+    box = Fernet(values["ENCRYPTION_KEY"].encode())
+    assert box.decrypt(box.encrypt(b"ok")) == b"ok"
+    assert len({values[k] for k in SECRET_KEYS}) == len(SECRET_KEYS)
+    # Zero secrets ever echoed to stdout or stderr.
+    for key in SECRET_KEYS:
+        assert values[key] not in captured.out + captured.err
+    # Corporate proxy & CA placeholders are included commented out.
+    for var in ("HTTP_PROXY=", "HTTPS_PROXY=", "NO_PROXY=", "SSL_CERT_FILE="):
+        assert f"# {var}" in text
+    assert not list(tmp_path.glob(".*.tmp.*"))
+
+
+def test_cli_init_env_flags_plain_http_demo_public_bind_and_ipv6(tmp_path: Path, capsys):
+    from app import cli
+
+    target = tmp_path / "demo.env"
+    rc = cli.main([
+        "init-env", "--admin-email", "eval@example.org", "--output", str(target),
+        "--plain-http", "--demo", "--port", "8443", "--bind", "0.0.0.0",
+    ])
+    assert rc == 0
+    values = _parse_env_text(target.read_text(encoding="utf-8"))
+    assert values["SESSION_HTTPS_ONLY"] == "false"
+    assert values["BOOTSTRAP_DEMO_DATA"] == "true"
+    assert (values["APP_BIND"], values["APP_PORT"]) == ("0.0.0.0", "8443")
+    assert values["FORWARDED_ALLOW_IPS"] == "127.0.0.1,::1"
+
+    v6_loop = tmp_path / "v6-loop.env"
+    assert cli.main(["init-env", "--admin-email", "eval@example.org", "--output", str(v6_loop), "--bind", "::1"]) == 0
+    v6_vals = _parse_env_text(v6_loop.read_text(encoding="utf-8"))
+    assert v6_vals["APP_BIND"] == "[::1]"
+    assert "FORWARDED_ALLOW_IPS" not in v6_vals
+
+    v6_any = tmp_path / "v6-any.env"
+    assert cli.main(["init-env", "--admin-email", "eval@example.org", "--output", str(v6_any), "--bind", "[::]"]) == 0
+    v6_any_vals = _parse_env_text(v6_any.read_text(encoding="utf-8"))
+    assert v6_any_vals["APP_BIND"] == "[::]"
+    assert v6_any_vals["FORWARDED_ALLOW_IPS"] == "127.0.0.1,::1"
+
+
+def test_cli_init_env_refuses_overwrite_without_force_and_always_refuses_symlinks(tmp_path: Path, capsys):
+    from app import cli
+
+    target = tmp_path / ".env"
+    assert cli.main(["init-env", "--admin-email", "first@example.org", "--output", str(target)]) == 0
+    original = target.read_bytes()
+
+    capsys.readouterr()
+    assert cli.main(["init-env", "--admin-email", "second@example.org", "--output", str(target)]) == 1
+    assert "already exists" in capsys.readouterr().err
+    assert target.read_bytes() == original
+
+    # --force replaces a normal file atomically at mode 0600.
+    assert cli.main(["init-env", "--admin-email", "second@example.org", "--output", str(target), "--force"]) == 0
+    assert target.read_bytes() != original
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+
+    # Symlinks are ALWAYS refused, even with --force.
+    victim = tmp_path / "victim.txt"
+    victim.write_text("do-not-touch", encoding="utf-8")
+    link = tmp_path / "link.env"
+    link.symlink_to(victim)
+    capsys.readouterr()
+    assert cli.main(["init-env", "--admin-email", "a@example.org", "--output", str(link), "--force"]) == 1
+    assert "symlink" in capsys.readouterr().err.lower()
+    assert victim.read_text(encoding="utf-8") == "do-not-touch"
+
+
+def test_cli_init_env_stdout_mode_keeps_secrets_off_stderr(capsys):
+    from app import cli
+
+    capsys.readouterr()
+    assert cli.main(["init-env", "--admin-email", "pipe@example.org", "--stdout"]) == 0
+    captured = capsys.readouterr()
+    values = _parse_env_text(captured.out)
+    assert values["BOOTSTRAP_ADMIN_EMAIL"] == "pipe@example.org"
+    for key in SECRET_KEYS:
+        assert values[key] not in captured.err
+
+
+@pytest.mark.parametrize("bad_args", [
+    ["--admin-email", "not-an-email"],
+    ["--admin-email", "a$b@example.org"],
+    ["--admin-email", "a@example.org\nSECRET_KEY=evil"],
+    ["--admin-email", ("a" * 245) + "@example.org"],
+    ["--admin-email", "a@example.org", "--port", "0"],
+    ["--admin-email", "a@example.org", "--port", "65536"],
+    ["--admin-email", "a@example.org", "--bind", "::1%${SECRET_KEY}"],
+    ["--admin-email", "a@example.org", "--bind", "fe80::1%eth0"],
+    ["--admin-email", "a@example.org", "--bind", "localhost; rm"],
+    ["--admin-email", "a@example.org", "--bind", "[127.0.0.1]"],
+])
+def test_cli_init_env_rejects_malicious_or_invalid_inputs(tmp_path: Path, capsys, bad_args):
+    from app import cli
+
+    target = tmp_path / ".env"
+    capsys.readouterr()
+    rc = cli.main(["init-env", "--output", str(target), *bad_args])
+    assert rc == 1
+    assert not target.exists()
+
+
+def test_cli_init_env_hardlink_fallback_writes_mode_600_exclusively(tmp_path: Path, monkeypatch):
+    import errno as errno_mod
+
+    from app.platform.services import init_env
+
+    def fail_link(src, dst):
+        raise OSError(errno_mod.EOPNOTSUPP, "Operation not supported")
+
+    monkeypatch.setattr(os, "link", fail_link)
+    target = tmp_path / ".env"
+    content = init_env.render_env(init_env.InitEnvOptions(admin_email="a@example.org"), init_env.generate_secrets())
+    init_env.write_env_file(target, content, force=False)
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+    assert target.read_text(encoding="utf-8") == content
+    with pytest.raises(init_env.InitEnvError, match="already exists"):
+        init_env.write_env_file(target, content, force=False)
+
+
+def test_bootstrap_demo_data_is_refused_in_hosted_mode(monkeypatch):
+    from app import hosting
+    from app.config import Settings
+
+    monkeypatch.setenv("HOSTED_MODE", "on")
+    monkeypatch.setenv("TUNNEL_PEERS", "127.0.0.1")
+    settings = Settings(hosted=True, encryption_key="k", session_https_only=True, bootstrap_demo_data=True)
+    problems = hosting.startup_problems(settings)
+    assert any("BOOTSTRAP_DEMO_DATA" in p for p in problems)
+
+
+def test_bootstrap_demo_data_startup_hook_calls_blocking_load_and_handles_repeat_starts(settings, monkeypatch):
+    from dataclasses import replace
+
+    from app.main import create_app
+    from app.platform.services import demo_data
+
+    calls: list[dict] = []
+
+    def fake_load(app, today=None, actor="demo-data", *, wait=False):
+        calls.append({"wait": wait, "actor": actor})
+        if len(calls) == 1:
+            return demo_data.Summary(counts={"assets": 10})
+        if len(calls) == 2:
+            raise demo_data.AlreadyLoaded("The demo is already loaded.")
+        raise demo_data.DemoError("The register is not empty.")
+
+    monkeypatch.setattr(demo_data, "load", fake_load)
+    demo_settings = replace(settings, bootstrap_demo_data=True, hosted=False)
+    for expected_calls in (1, 2, 3):
+        app = create_app(demo_settings)
+        app.state.engine.dispose()
+        assert len(calls) == expected_calls
+    assert all(call["wait"] is True for call in calls)
+
+
+def test_demo_data_load_wait_flag_uses_blocking_advisory_lock(settings, monkeypatch):
+    from dataclasses import replace
+
+    from app.main import create_app
+    from app.platform.services import demo_data
+
+    app = create_app(replace(settings, bootstrap_demo_data=False, hosted=False))
+    try:
+        # Hold the demo advisory lock on a separate connection so wait=False fails immediately,
+        # while wait=True selects pg_advisory_xact_lock (verified via SQL interception).
+        sql_seen: list[str] = []
+        real_connect = app.state.engine.connect
+
+        class _SpyConn:
+            def __init__(self, inner):
+                self._inner = inner
+
+            def __enter__(self):
+                self._inner.__enter__()
+                return self
+
+            def __exit__(self, *exc):
+                return self._inner.__exit__(*exc)
+
+            def begin(self):
+                return self._inner.begin()
+
+            def execute(self, stmt, params=None):
+                sql_seen.append(str(stmt))
+                return self._inner.execute(stmt, params)
+
+            def scalar(self, stmt, params=None):
+                sql_seen.append(str(stmt))
+                return self._inner.scalar(stmt, params)
+
+            def __getattr__(self, name):
+                return getattr(self._inner, name)
+
+        monkeypatch.setattr(app.state.engine, "connect", lambda: _SpyConn(real_connect()))
+        monkeypatch.setattr(demo_data, "_load", lambda *a, **kw: demo_data.Summary(counts={}))
+        monkeypatch.setattr(demo_data, "_seal_audit_log", lambda *a, **kw: None)
+
+        demo_data.load(app, wait=True)
+        assert any("pg_advisory_xact_lock(" in s for s in sql_seen)
+        assert not any("pg_try_advisory_xact_lock(" in s for s in sql_seen)
+
+        sql_seen.clear()
+        demo_data.load(app, wait=False)
+        assert any("pg_try_advisory_xact_lock(" in s for s in sql_seen)
+    finally:
+        app.state.engine.dispose()
 
 
 # ------------------------------------------------------------------------------ set-up SQL

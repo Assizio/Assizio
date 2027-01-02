@@ -57,7 +57,7 @@
 {% endif %}
 {# The area's own page (Licences, Microsoft 365, SharePoint sites) for those who may open it (app/platform/services/nav.py). #}
 {% set area_pages = {"software": ("/licences", "Licences", "licences")} %}
-{% if entitled("identity") %}{% set _ = area_pages.update({"identities": ("/directory", "Directory", "apps"), "data": ("/sharepoint", "SharePoint sites", "sites")}) %}{% endif %}
+{% if entitled("intelligence") %}{% set _ = area_pages.update({"identities": ("/directory", "Directory", "apps"), "data": ("/sharepoint", "SharePoint sites", "sites")}) %}{% endif %}
 {% set own_page = area_pages.get(area) %}
 {% if own_page and (user.role in ("editor", "admin") or can(own_page[2])) %}
 <p class="help">Pages in this area: <a href="{{ own_page[0] }}">{{ own_page[1] }}</a></p>

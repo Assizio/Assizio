@@ -264,7 +264,7 @@ def test_my_items_extension_provider_live_http_entitlement_and_url_sanitization(
             )
         ]
 
-    spec = extensions.ProviderSpec(fake_provider, entitlement="identity")
+    spec = extensions.ProviderSpec(fake_provider, entitlement="intelligence")
     monkeypatch.setattr(extensions.ExtensionRegistry, "my_items_providers", lambda self: [spec])
 
     # Denied when entitlement cannot read (both pending & recent)
@@ -276,7 +276,7 @@ def test_my_items_extension_provider_live_http_entitlement_and_url_sanitization(
     # Allowed when read+write entitled; control-char/protocol URLs & forged csrf_token stripped
     assert my_items_hub._safe_rel_path("/my-assets\r\nX-Injected: 1") is None
     assert my_items_hub._safe_rel_path("/my-assets/a\\b") is None
-    full_ent = ent_service.EntitlementState(edition="commercial", modules=frozenset({"identity"}))
+    full_ent = ent_service.EntitlementState(edition="commercial", modules=frozenset({"intelligence"}))
     queues = my_items_hub.collect_extension_queues(db, staff, full_ent)
     assert len(queues) == 1
     item = queues[0].items[0]
@@ -287,7 +287,7 @@ def test_my_items_extension_provider_live_http_entitlement_and_url_sanitization(
 
     # Expired read-only entitlement strips POST buttons
     ro_only = ent_service.EntitlementState(
-        edition="commercial", read_only_modules=frozenset({"identity"}), status="expired",
+        edition="commercial", read_only_modules=frozenset({"intelligence"}), status="expired",
     )
     ro_queues = my_items_hub.collect_extension_queues(db, staff, ro_only)
     assert len(ro_queues) == 1 and ro_queues[0].items[0].buttons == ()

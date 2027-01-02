@@ -23,7 +23,7 @@
   <a href="#product-tour">Product tour</a> &middot;
   <a href="#what-you-get-in-assizio-core">Core features</a> &middot;
   <a href="#try-it-in-a-few-minutes">Quickstart</a> &middot;
-  <a href="#core-vs-intelligence-vs-identity">Editions</a> &middot;
+  <a href="#core-vs-assizio-intelligence">Editions</a> &middot;
   <a href="#guides">Guides</a>
 </p>
 
@@ -39,10 +39,10 @@ In Assizio Core, open the person’s record, follow the laptop to its check-out 
 | An answer from the owner | Owners confirm assets in **My items**. Track overdue responses in **Owner confirmations**. |
 | Evidence for a review | Export asset details and review each asset’s lifecycle history. Prepare the ISO/IEC 27002 inventory and check the tamper-evident audit log. |
 
-[Try a fictional company locally](#try-it-in-a-few-minutes) · [Follow a laptop through the register](docs/HARBOURSIDE.md) · [Compare editions](#core-vs-intelligence-vs-identity)
+[Try a fictional company locally](#try-it-in-a-few-minutes) · [Follow a laptop through the register](docs/HARBOURSIDE.md) · [Compare editions](#core-vs-assizio-intelligence)
 
 > [!NOTE]
-> **Assizio Core 5.0.0** is free and open source under Apache 2.0. You build it locally from source with Docker Compose. A signed public Core Docker image is planned for a later release. The commercial modules, Assizio Intelligence and Assizio Identity, are delivered separately. For availability and pricing, email `licensing@assizio.com`.
+> **Assizio Core 5.1.0** is free and open source under Apache 2.0. Pre-built, Cosign-signed `linux/amd64` Core images ship on GitHub Container Registry (`ghcr.io/assizio/assizio-core:5.1.0`) alongside standalone signed release assets (`compose.yaml`, `env.example`, `assizio-upgrade`, `CHECKSUMS.txt`), and building from source with Docker Compose remains supported. **Assizio Intelligence** is the unified commercial edition layered onto Core (delivered as signed container images on Azure Container Registry). For availability and pricing, email `licensing@assizio.com`.
 
 ## How Assizio works
 
@@ -50,8 +50,7 @@ In Assizio Core, open the person’s record, follow the laptop to its check-out 
 flowchart LR
   subgraph Sources["Connected Systems & Imports"]
     C1["Core (Apache 2.0)<br/>Entra ID People · Intune Devices<br/>M365 Licences · CSV & REST API v1"]
-    C2["Intelligence (Paid)<br/>Defender · Tenable · Falcon<br/>Jamf Pro · FleetDM · AWS · Azure<br/>Okta · Google Workspace"]
-    C3["Identity (Paid)<br/>Entra Directory & Apps<br/>Mailboxes · SharePoint<br/>Workloads · AI agents"]
+    C2["Intelligence (Paid)<br/>Defender · Tenable · Falcon · Jamf · FleetDM<br/>AWS · Azure · Okta · Google Workspace<br/>Entra Directory · Mailboxes · SharePoint · AI agents"]
   end
 
   subgraph Engine["Assizio Reconciled Register"]
@@ -60,13 +59,12 @@ flowchart LR
 
   subgraph Outcomes["Operational & Security Outcomes"]
     O1["IT Operations (Core)<br/>Owner Confirmations · Check-outs<br/>Moves · Repairs · Disposals · Renewals"]
-    O2["Asset Intelligence (Intelligence)<br/>Coverage Matrix · Blast Radius<br/>Exposures · Trends"]
-    O3["Governance & AI (Core + Paid)<br/>ISO 27002 inventory · Access Reviews<br/>Leavers · REST API · MCP Hub"]
+    O2["Asset & Identity Intelligence (Intelligence)<br/>Coverage Matrix · Blast Radius<br/>Exposures · Trends · Access Reviews"]
+    O3["Governance & AI (Core + Intelligence)<br/>ISO 27002 inventory · Leavers<br/>REST API · MCP Hub"]
   end
 
   C1 --> R
   C2 --> R
-  C3 --> R
   R --> O1
   R --> O2
   R --> O3
@@ -74,7 +72,7 @@ flowchart LR
 
 ## Product tour
 
-These screenshots show Assizio's built-in Harbourside demo dataset. Features marked *Intelligence* or *Identity* belong to the paid modules. Assizio Core includes the complete register, lifecycle, compliance and Core connector workflows, free under Apache 2.0.
+These screenshots show Assizio's built-in Harbourside demo dataset. Features marked *Intelligence* belong to the paid Assizio Intelligence edition. Assizio Core includes the complete register, lifecycle, compliance and Core connector workflows, free under Apache 2.0.
 
 ### 1. Home overview *(Core + module highlights)*
 
@@ -112,7 +110,7 @@ Map upstream and downstream dependencies across servers, applications, teams, co
   <img alt="Interactive Explorer graph simulating blast radius for WMS-APP-01 showing impacted apps, PII assets, teams and contract value" src="docs/assets/screenshots/blast-radius-light.webp">
 </picture>
 
-### 5. Compound risk and governance suggestions *(Core governance + Intelligence and Identity signals)*
+### 5. Compound risk and governance suggestions *(Core governance + Intelligence signals)*
 
 Suggestions groups related findings into cases you can act on. Examples include a personal-data server with critical vulnerabilities and end-of-support software, coverage drift, a certificate about to expire on a critical path, or a leaver who still has access.
 
@@ -121,7 +119,7 @@ Suggestions groups related findings into cases you can act on. Examples include 
   <img alt="Suggestions governance inbox highlighting compound risks and actionable cases" src="docs/assets/screenshots/connected-risks-light.webp">
 </picture>
 
-### 6. Identities, apps and AI agents *(Identity)*
+### 6. Identities, apps and AI agents *(Intelligence)*
 
 Human accounts, enterprise apps, AI agents, service accounts and privileged directory roles share one filterable workspace, which shows what drives each risk, who owns the identity and whether it is dormant.
 
@@ -146,15 +144,15 @@ Assizio Core is a self-hosted register of IT assets, applications and contracts 
 
 ## Try it in a few minutes
 
-You'll need Linux with Docker Engine 28.0.0 or later and the Docker Compose plugin.
+You'll need Linux with Docker Engine 28.0.0 or later and the Docker Compose plugin. Download the standalone signed `compose.yaml` from the [v5.1.0 release](https://github.com/Assizio/Assizio/releases/tag/v5.1.0) into an empty folder, generate `.env` from the signed image, and start the stack (no Git clone or local build required):
 
 ```bash
-git clone --branch v5.0.0 https://github.com/assizio/assizio.git
-cd assizio
-./install.sh --admin-email admin@example.org --plain-http --demo
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" ghcr.io/assizio/assizio-core:5.1.0 \
+  python -m app.cli init-env --output /work/.env --admin-email admin@example.org --plain-http --demo
+docker compose up -d --wait
 ```
 
-The first run downloads and builds the Core image, so there's time to put the kettle on. When it finishes, it prints your generated admin password once. Copy it, open `http://127.0.0.1:8000/`, and sign in.
+When it finishes, open `http://127.0.0.1:8000/` and sign in with the generated admin password printed once to your terminal (or stored in `.env`).
 
 Assizio Core opens with the fictional [Harbourside demo](docs/HARBOURSIDE.md) company already loaded, so you can try assets, lifecycle flows and ISO 27002 reporting straight away. Everything you see in `--demo` runs in free Core.
 
@@ -163,11 +161,15 @@ Assizio Core opens with the fictional [Harbourside demo](docs/HARBOURSIDE.md) co
 
 ### Use it for real
 
+From the standalone release folder (omit `--plain-http` and `--demo`):
+
 ```bash
-git clone --branch v5.0.0 https://github.com/assizio/assizio.git
-cd assizio
-./install.sh --admin-email you@yourcompany.com
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" ghcr.io/assizio/assizio-core:5.1.0 \
+  python -m app.cli init-env --output /work/.env --admin-email you@yourcompany.com
+docker compose up -d --wait
 ```
+
+Prefer to build from source? Clone `v5.1.0` and run `./install.sh --admin-email you@yourcompany.com`.
 
 Assizio listens on `127.0.0.1:8000`, ready for a reverse proxy (Caddy, nginx, or Traefik) to terminate HTTPS:
 
@@ -176,57 +178,54 @@ Assizio listens on `127.0.0.1:8000`, ready for a reverse proxy (Caddy, nginx, or
 3. Delete `BOOTSTRAP_ADMIN_PASSWORD` from `.env` and run `docker compose up -d`.
 4. Back up `.env` securely. It holds your database credentials and encryption key.
 
-The [Deployment Guide](docs/DEPLOY.md) covers proxy headers, backups and bringing your own PostgreSQL server. To configure `.env` manually, copy [env.example](env.example) to `.env`, `chmod 600 .env`, fill in the placeholders, and run `docker compose up -d --build --wait`.
+The [Deployment Guide](docs/DEPLOY.md) covers reverse proxy headers, corporate `HTTPS_PROXY`/`SSL_CERT_FILE` settings, opt-in update checks (`UPDATE_CHECK`), backups and bringing your own PostgreSQL server.
 
 ### Upgrading Assizio Core
 
-[Back up your database](docs/DEPLOY.md#backups) first, then switch to the target release tag and rebuild:
+Choose the path that fits your server:
 
-```bash
-cd assizio
-git fetch --tags origin
-git checkout v5.0.0   # use the release you want
-docker compose up -d --build --wait
-```
+1. **One-click upgrades from `/admin/updates` (recommended):** Install the opt-in [host-side upgrade agent](deploy/upgrade-agent/README.md) once on your Docker host (`sudo ./assizio-upgrade install-agent --dir /opt/assizio`). Built-in administrators then trigger verified upgrades directly from **Settings → System → Updates** — the host agent verifies the Cosign signature, takes a PostgreSQL backup, updates `.env`, restarts containers and confirms `/readyz` without ever mounting `docker.sock` inside the app container.
+2. **Single-command verified upgrade (no timer):** Run `sudo ./assizio-upgrade --dir /opt/assizio --to <version>` on your Docker host, or update `ASSIZIO_TAG=<version>` in `.env` after taking a backup and run `docker compose pull && docker compose up -d --no-build --wait`.
+3. **Source checkout:** Back up your database, run `git fetch --tags origin && git checkout v5.1.0`, then `docker compose up -d --build --wait`.
 
 Your data and `.env` stay as they are, and updates apply automatically on startup. Every version is listed under [Releases](https://github.com/Assizio/Assizio/releases).
 
-## Core vs Intelligence vs Identity
+## Core vs Assizio Intelligence
 
-Core is free under Apache 2.0. The two commercial modules extend the same register. The table describes the product family. Check your installed version and licence for availability.
+Core is free under Apache 2.0. **Assizio Intelligence** is the unified commercial edition layered onto the same register. Check your installed version and licence for availability.
 
-| Capability | Core (Apache 2.0) | Intelligence (Paid) | Identity (Paid) |
-| --- | :---: | :---: | :---: |
-| Hardware, software, cloud, suppliers, contracts, locations, people, custom fields & Personal Views | ✓ | ✓ | ✓ |
-| Guided Setup Mode, First-Discovery Report, Reconciliation workspace & 100k-row CSV import wizard | ✓ | ✓ | ✓ |
-| Unified Governance Inbox, Software Catalogue decisions & My items Action Hub | ✓ | ✓ | ✓ |
-| Password + TOTP MFA (authenticator app & recovery codes) and Microsoft Entra ID SSO (multi-tenant) | ✓ | ✓ | ✓ |
-| Viewer, Editor, Admin, and Staff (*My items*) roles | ✓ | ✓ | ✓ |
-| Owner confirmations, check-outs, moves & recovery, repairs & WEEE disposals | ✓ | ✓ | ✓ |
-| ISO/IEC 27002:2022 control mapping, printable Annex A 5.9 register, GDPR export/erasure, CSV & REST API v1 | ✓ | ✓ | ✓ |
-| Tamper-evident hash-chained audit log, basic Access Reviews & basic tag management | ✓ | ✓ | ✓ |
-| Entra ID people import, Microsoft Intune & basic M365 licences | ✓ | ✓ | ✓ |
-| Defender, Tenable, vCenter, ConfigMgr, Azure, Snow, Freshservice & On-Site Collector | | ✓ | |
-| AWS EC2 and optional IAM evidence, Okta, Google Workspace, Jamf Pro, FleetDM and CrowdStrike Falcon | | ✓ | |
-| Exposures, individual Tenable and optional Defender vulnerability findings, exceptions and follow-up | | ✓ | |
-| Business services, interactive Explorer blast-radius map, observed connections & software sources | | ✓ | |
-| Inventory differences matrix, ISO 27001 audit pack, coverage & staleness alerts, report builder & trends | | ✓ | |
-| Custom roles, tag-based access restrictions, service accounts & AI/MCP Hub | | ✓ | |
-| Entra ID directory, enterprise apps, service accounts & AI agent governance workspace | | | ✓ |
-| Recurring certification campaigns, reviewer decisions and follow-up verification | | | ✓ |
-| Exchange Online mailbox delegation, SharePoint sites & Leavers report | | | ✓ |
-| Per-person access blast-radius view, dormant admin, risky app & guest privilege checks | | | ✓ |
+| Capability | Core (Apache 2.0) | Intelligence (Paid) |
+| --- | :---: | :---: |
+| Hardware, software, cloud, suppliers, contracts, locations, people, custom fields & Personal Views | ✓ | ✓ |
+| Guided Setup Mode, First-Discovery Report, Reconciliation workspace & 100k-row CSV import wizard | ✓ | ✓ |
+| Unified Governance Inbox, Software Catalogue decisions & My items Action Hub | ✓ | ✓ |
+| Password + TOTP MFA (authenticator app & recovery codes) and Microsoft Entra ID SSO (multi-tenant) | ✓ | ✓ |
+| Viewer, Editor, Admin, and Staff (*My items*) roles | ✓ | ✓ |
+| Owner confirmations, check-outs, moves & recovery, repairs & WEEE disposals | ✓ | ✓ |
+| ISO/IEC 27002:2022 control mapping, printable Annex A 5.9 register, GDPR export/erasure, CSV & REST API v1 | ✓ | ✓ |
+| Tamper-evident hash-chained audit log, basic Access Reviews & basic tag management | ✓ | ✓ |
+| Entra ID people import, Microsoft Intune & basic M365 licences | ✓ | ✓ |
+| Defender, Tenable, vCenter, ConfigMgr, Azure, Snow, Freshservice & On-Site Collector | | ✓ |
+| AWS EC2 and optional IAM evidence, Okta, Google Workspace, Jamf Pro, FleetDM and CrowdStrike Falcon | | ✓ |
+| Exposures, individual Tenable and optional Defender vulnerability findings, exceptions and follow-up | | ✓ |
+| Business services, interactive Explorer blast-radius map, observed connections & software sources | | ✓ |
+| Inventory differences matrix, ISO 27001 audit pack, coverage & staleness alerts, report builder & trends | | ✓ |
+| Custom roles, tag-based access restrictions, service accounts & AI/MCP Hub | | ✓ |
+| Entra ID directory, enterprise apps, service accounts & AI agent governance workspace | | ✓ |
+| Recurring certification campaigns, reviewer decisions and follow-up verification | | ✓ |
+| Exchange Online mailbox delegation, SharePoint sites & tracked Leavers offboarding | | ✓ |
+| Per-person access blast-radius view, dormant admin, risky app & guest privilege checks | | ✓ |
 
-[Compare source permissions and limits](docs/CONNECTORS.md). Reviewing imported workloads and assistant grants can require both commercial modules. Read-only imports leave changes to the source system with its administrator.
+[Compare source permissions and limits](docs/CONNECTORS.md). Read-only imports leave changes to the source system with its administrator.
 
 For commercial licensing, evaluation, or roadmap enquiries, email `licensing@assizio.com`.
 
 ## Frequently asked questions
 
 <details>
-<summary><strong>Can I unlock Intelligence or Identity with this repository alone?</strong></summary>
+<summary><strong>Can I unlock Assizio Intelligence with this repository alone?</strong></summary>
 
-No. This public repository contains Assizio Core (Apache 2.0). Assizio Intelligence and Assizio Identity ship as separate commercial packages with a signed licence, and a licence key alone cannot enable them in a Core-only checkout.
+No. This public repository contains Assizio Core (Apache 2.0). Assizio Intelligence ships as signed commercial container images (`assizio.azurecr.io/assizio-intelligence`) licensed with an online activation key (`asz_lic_...`) or an air-gapped offline signed token (`ASZLIC1.`). A licence key alone cannot enable commercial features in a Core-only checkout.
 </details>
 
 <details>
@@ -244,16 +243,17 @@ No. Assizio connects read-only to the management and security systems you author
 <details>
 <summary><strong>What data leaves my server?</strong></summary>
 
-Your register stays in your own PostgreSQL database. Assizio makes outbound connections only for integrations you configure:
-- Microsoft sign-in and imports contact Microsoft Graph. Email notifications use your configured mail service.
-- Assizio includes no in-app usage telemetry, problem-reporting backend, or vendor phone-home endpoint.
+Your register stays in your own PostgreSQL database. Assizio Core defaults to **zero outbound traffic** (`UPDATE_CHECK=false`) and includes no in-app usage telemetry, problem-reporting backend, or vendor phone-home endpoint:
+- Microsoft sign-in and imports contact Microsoft Graph only when you configure them. Email notifications use your configured mail service.
+- Administrators may optionally enable daily Core update checks in Setup Mode, **Settings → System → Updates**, or via `UPDATE_CHECK=true`. When enabled, Core fetches only the static zero-identifier file `https://releases.assizio.com/core/latest.json` (no cookies, instance IDs, or counts).
 </details>
 
 ## Guides
 
 | Guide | What's in it |
 | --- | --- |
-| [Deployment](docs/DEPLOY.md) | Reverse proxy, HTTPS, external PostgreSQL, upgrades and backups |
+| [Deployment](docs/DEPLOY.md) | Pre-built signed images, `init-env`, reverse proxy, HTTPS, proxies, external PostgreSQL, upgrades and backups |
+| [Host-side upgrade agent](deploy/upgrade-agent/README.md) | One-click verified upgrades from `/admin/updates` and single-command host CLI upgrades |
 | [Connectors](docs/CONNECTORS.md) | Setup steps, required permissions, and whether each connector was verified live or with synthetic data |
 | [REST API v1](docs/API-v1.md) | Endpoints, pagination, filtering and scoped API tokens |
 | [Microsoft Entra sign-in](docs/SSO.md) | Configuring Entra ID single sign-on |
@@ -286,4 +286,4 @@ export TEST_DATABASE_URL=postgresql://postgres:test@127.0.0.1:5433/postgres
 
 ## Licences
 
-Assizio Core is licensed under the [Apache License 2.0](LICENSE). The commercial modules, Assizio Intelligence and Assizio Identity, are licensed separately. Email `licensing@assizio.com`.
+Assizio Core is licensed under the [Apache License 2.0](LICENSE). Assizio Intelligence is licensed separately as a single unified commercial edition. Email `licensing@assizio.com`.

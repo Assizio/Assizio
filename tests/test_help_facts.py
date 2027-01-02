@@ -62,7 +62,7 @@ def test_the_help_figures_show_the_current_menu(admin_client):
     for path, page in _pages(admin_client).items():
         for side in document_fromstring(page).find_class("mock__side"):
             labels = [text(span) for span in side.iter("span")]
-            assert not {"Assets", "Contracts", "People", "Reports", "Software requests"} & set(labels), (path, labels)
+            assert not {"Assets", "Contracts", "People", "Software requests"} & set(labels), (path, labels)
 
 
 def test_the_connector_texts_have_no_server_only_wording():

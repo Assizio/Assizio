@@ -21,8 +21,8 @@
   <li><em>Installed software</em>, under Go to, on hardware and virtual machines when the page has no software card.</li>
   <li><em>Delete asset</em>, for Admins only.</li>
 </ul>
-{% if entitled("intelligence") or entitled("identity") %}
-<p>A person's page has a <em>More</em> menu too. It holds {% if entitled("intelligence") %}Explore relationships{% endif %}{% if entitled("intelligence") and entitled("identity") %} and, {% endif %}{% if entitled("identity") %}for people who may see account access, <a href="#s-account-access">Account access</a>{% endif %}. Admins also find the download of everything held about the person, and the erase option, there.</p>
+{% if entitled("intelligence") %}
+<p>A person's page has a <em>More</em> menu too. It holds Explore relationships and, for people who may see account access, <a href="#s-account-access">Account access</a>. Admins also find the download of everything held about the person, and the erase option, there.</p>
 {% else %}
 <p>A person's page has a <em>More</em> menu too, for Admins. It holds the download of everything held about the person, and the erase option.</p>
 {% endif %}
@@ -71,7 +71,7 @@
 <p>Your service desk notification settings apply when all messages have been sent and when someone else closes the request. Each record you sent shows an Open request until someone closes it. Type the service desk's ticket number there when you have it. When the next sync shows the change happened, for example the asset is retired, the request says confirmed by sync and you are told.</p>
 
 <h2>Suggestions</h2>
-<p>Governance, <a href="/suggestions">Suggestions</a> holds what the register thinks needs attention before it becomes a problem: a device still held by someone who has left, a warranty about to end, a device no tool has seen for a while{% if entitled("identity") %}, software or devices near the end of support, and access to review in Microsoft 365{% else %}, and software or devices near the end of support{% endif %}. Each one says why it was made. The register never acts on its own. The asset page shows its own suggestions at the top, the asset list marks rows that have some, and Home shows the most urgent. Each Monday the notification centre says when there are suggestions to look at.</p>
+<p>Governance, <a href="/suggestions">Suggestions</a> holds what the register thinks needs attention before it becomes a problem: a device still held by someone who has left, a warranty about to end, a device no tool has seen for a while{% if entitled("intelligence") %}, software or devices near the end of support, and access to review in Microsoft 365{% else %}, and software or devices near the end of support{% endif %}. Each one says why it was made. The register never acts on its own. The asset page shows its own suggestions at the top, the asset list marks rows that have some, and Home shows the most urgent. Each Monday the notification centre says when there are suggestions to look at.</p>
 <p>Each finding has a stored case. Choose <em>Detailed list</em> to read cases in order or <em>Compact triage</em> to keep one open beside the queue. Expand <em>Evidence</em> to check the facts, owner, ticket updates and decision history.</p>
 {% if entitled("intelligence") %}
 <p>When an admin switches on AI enrichment, use <em>Rule-based</em> for checks and <em>AI proposals</em> for suggested values or links. Review the confidence and compare the current and proposed values before accepting a change.</p>
@@ -94,7 +94,7 @@
   <li><em>Dismiss</em> hides the case and accepts an optional reason. A change in the facts or risk can bring it back. To reconsider a dismissal, filter by <em>Dismissed</em> and look for <em>Reopen</em> under Update case.</li>
   {% if entitled("intelligence") %}<li>On a dependency case, <em>Never suggest this pair</em> stops it being suggested again, and <em>Pin as a verified manual dependency</em> keeps an accepted one, each with a reason.</li>{% endif %}
 </ul>
-{% if entitled("identity") %}
+{% if entitled("intelligence") %}
 <p>Four checks review access in Microsoft 365, for Editors and Admins: an admin account nobody has signed in to for a while (90 days unless an admin changes it), a leaver who still has an admin role, an app, a mailbox delegation or a site, an app with high-risk application permissions, and a guest with an admin role or ownership of an app or a site. They work from what the register already holds and never change anything in Microsoft 365. The admin account check needs last sign-in times. Without them the Suggestions page says so, and says what to grant.</p>
 {% endif %}
 
@@ -125,7 +125,7 @@
 <p>The page then shows a drawing of the same links, a list of Connections beside it, and links for one to four steps out. The list is the part to read with a keyboard or a screen reader. Each item in it can be opened, and Explore from here re-centres. The two direction views list every record in that direction, with the Blast radius summary under What depends on this. Observed contacts is a section you open below the graph. The record cards, layouts, simulation and snapshots need JavaScript.</p>
 {% endif %}
 
-{% if entitled("identity") %}
+{% if entitled("intelligence") %}
 <h2>Access certifications</h2>
 <p>When assigned a review, follow the <a href="/help/portal#s-review-access">review steps in My items</a>. A request to change access stays pending until verified. If no automatic verification is available, check with the system owner. The review stays open.</p>
 {% if user.role == "admin" and not access_limited %}

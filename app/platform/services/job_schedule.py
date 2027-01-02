@@ -81,6 +81,7 @@ SCHEDULES: tuple[Schedule, ...] = (
     parse("owner-confirmations", "50 2 *", "owner-confirmations"),
     parse("loan-reminders", "55 2 *", "loan-reminders"),  # 3.13.0 (#202): reminders and overdue notices for loans
     parse("notifications-housekeeping", "15 3 *", "notifications-housekeeping"),
+    parse("update-check", "25 4 *", "update-check"),  # 5.1.0 (DDR-054): opt-in Core update check
     parse("suggestions-weekly", "30 6 1", "suggestions-weekly"),
     parse("notifications-digest", "0 7 *", "notifications-digest"),
     parse("audit-seal", "*/5 * *", "audit-seal"),  # 3.13.0 (#541): the audit log's hash chain

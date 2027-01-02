@@ -253,6 +253,7 @@ def create_app(settings: Settings | None = None, *, entitlements: Any = None) ->
             settings.migration_lock_timeout,
             settings.migration_statement_timeout,
         )
+    entitlement_service.refresh(app)
     if settings.encryption_key:
         from app.platform.services import keyring
 
@@ -423,5 +424,17 @@ def create_app(settings: Settings | None = None, *, entitlements: Any = None) ->
         # next saved; every rule is rechecked once per release. Processes starting together take turns (a lock).
         check_rules_at_start(db)
         db.commit()
+
+    if settings.bootstrap_demo_data and not settings.hosted:
+        from app.platform.services import demo_data
+
+        try:
+            summary = demo_data.load(app, wait=True)
+        except demo_data.AlreadyLoaded:
+            log.debug("BOOTSTRAP_DEMO_DATA is set, and the demo dataset is already loaded.")
+        except demo_data.DemoError as exc:
+            log.warning("BOOTSTRAP_DEMO_DATA skipped: %s", exc)
+        else:
+            log.info("BOOTSTRAP_DEMO_DATA loaded Harbourside Logistics demo dataset (%d categories).", len(summary.counts))
 
     return app

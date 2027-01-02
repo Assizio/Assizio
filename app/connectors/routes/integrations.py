@@ -391,8 +391,8 @@ def integrations_list(request: Request, db: Session = Depends(get_db),
 
     entitled_state = entitlements.current(request)
     params = QueryParams(request.query_params.multi_items() + [("all", "1")])
-    page_rows, listing, configured, selected = integration_list.listing(db, user, params)
     availability = registry.available_kinds(entitled_state)
+    page_rows, listing, configured, selected = integration_list.listing(db, user, params, availability)
     company_names = dict(db.query(Company.id, Company.name).filter(
         Company.id.in_({row.company_id for row in page_rows})).all())
     collector_names = {(c.id, c.company_id): c.name for c in db.query(
@@ -400,7 +400,7 @@ def integrations_list(request: Request, db: Session = Depends(get_db),
             Collector.id.in_({row.collector_id for row in page_rows if row.collector_id is not None}))}
     cards = []
     for kind in constants.SYNC_CONNECTOR_KINDS:
-        if not entitlements.connector_allowed(entitled_state, kind) and kind not in configured:
+        if not entitlements.connector_allowed(entitled_state, kind):
             continue
         label = kind
         if availability.get(kind):
@@ -441,14 +441,15 @@ def integrations_list(request: Request, db: Session = Depends(get_db),
             "brings": CONNECTOR_BRINGS.get(kind, ""),
             "on": any(row.enabled for row in rows), "configured": kind in configured,
             "available": availability.get(kind, False),
+            "writable": entitlements.connector_allowed(entitled_state, kind, write=True),
             "connections": conn_items,
         })
     keep = [(k, v) for k, v in request.query_params.multi_items() if k not in ("review", "page")]
     base = "/integrations" + ("?" + urlencode(keep) if keep else "")
     filter_links = {"all": base, "due": base + ("&" if keep else "?") + "review=due"}
     # Another connection of a kind that is already set up, and each kind still to set up, from the header's menu.
-    add_more = [card for card in cards if card["available"] and card["configured"]]
-    add_new = [card for card in cards if card["available"] and not card["configured"]]
+    add_more = [card for card in cards if card["available"] and card["writable"] and card["configured"]]
+    add_new = [card for card in cards if card["available"] and card["writable"] and not card["configured"]]
     from app.platform.services import editions_catalog
 
     show_collectors = entitled_state.can_read(entitlements.INTELLIGENCE)

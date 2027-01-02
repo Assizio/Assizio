@@ -77,6 +77,8 @@ class Settings:
     # First-run admin. Only used when the users table is empty.
     bootstrap_admin_email: str = field(default_factory=lambda: os.environ.get("BOOTSTRAP_ADMIN_EMAIL", ""))
     bootstrap_admin_password: str = field(default_factory=lambda: os.environ.get("BOOTSTRAP_ADMIN_PASSWORD", ""), repr=False)
+    # Evaluation only: when true (outside hosted mode), seeds Harbourside Logistics demo data once into an empty DB.
+    bootstrap_demo_data: bool = field(default_factory=lambda: _bool("BOOTSTRAP_DEMO_DATA", False))
     session_https_only: bool = field(default_factory=lambda: _bool("SESSION_HTTPS_ONLY", True))
     allow_http_connectors: bool = field(default_factory=lambda: _bool("ALLOW_HTTP_CONNECTORS", False))
     # CLASSIFICATION_LEVELS is no longer a setting (1.3.0): migration 0005 reads it once to seed

@@ -29,6 +29,7 @@ JOBS = frozenset({
     "suggestions-evaluate", "suggestions-weekly",  # A5 + Wave 17 daily evaluation
     "audit-seal",  # 3.13.0 (#541)
     "loan-reminders",  # 3.13.0 (#202)
+    "update-check",  # 5.1.0 (DDR-054): opt-in daily Core release check (zero-outbound when disabled)
 })
 
 
@@ -41,7 +42,7 @@ def all_jobs() -> frozenset[str]:
 
 
 KEEP_DAYS = 400
-QUIET_ON_OK = frozenset({"ai-housekeeping", "audit-seal"})  # periodic housekeeping/sealing: avoid noisy no-op rows (#475)
+QUIET_ON_OK = frozenset({"ai-housekeeping", "audit-seal", "update-check"})  # periodic housekeeping/sealing: avoid noisy no-op rows (#475)
 TEMPLATE_KEY = "job_failed"  # a built-in email (app/platform/services/mail.py BUILT_INS)
 
 

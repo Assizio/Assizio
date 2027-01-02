@@ -169,7 +169,7 @@ def can_view(db: Session, user: User | None, kind: str) -> bool:
         from app.platform import extensions
         from app.platform.services import entitlements
 
-        if not entitlements.active_can_read(entitlements.IDENTITY):
+        if not entitlements.active_can_read(entitlements.INTELLIGENCE):
             return False
         can_view_identity = extensions.load().capability("identity.can_view")
         return bool(can_view_identity and can_view_identity(db, user))
@@ -180,7 +180,7 @@ def can_dismiss(db: Session, user: User | None, kind: str) -> bool:
     if kind == IDENTITY_KIND:
         from app.platform.services import entitlements
 
-        if not entitlements.active_can_write(entitlements.IDENTITY):
+        if not entitlements.active_can_write(entitlements.INTELLIGENCE):
             return False
         return can_view(db, user, kind) and permissions.can(db, user, "apps", "edit")
     return can_view(db, user, kind) and permissions.can(db, user, "assets" if kind == "asset" else "licences", "edit")
@@ -312,7 +312,7 @@ def _identity(db: Session, now: datetime, dormant_days: int) -> list[Suggestion]
     from app.platform import extensions
     from app.platform.services import entitlements
 
-    if not entitlements.active_can_read(entitlements.IDENTITY):
+    if not entitlements.active_can_read(entitlements.INTELLIGENCE):
         return []
     findings_fn = extensions.load().capability("identity.review_findings")
     if findings_fn is None:
@@ -341,7 +341,6 @@ def _all(db: Session, today: date, now: datetime, limits: dict[str, int], ids=No
 # ------------------------------------------------------------------ unified stored reads (Asset Detail & Asset List)
 def _stored_to_summary(row: StoredSuggestion, *, withheld: bool = False) -> Suggestion:
     from app.collaboration.services import inbox_view, suggestion_rules
-    from app.platform.services import entitlements
 
     ev = row.evidence_json or {}
     due_raw = ev.get("due")
@@ -351,7 +350,7 @@ def _stored_to_summary(row: StoredSuggestion, *, withheld: bool = False) -> Sugg
             due = date.fromisoformat(due_raw)
         except ValueError:
             due = None
-    kind = IDENTITY_KIND if suggestion_rules.source_module(row.rule_key, row.tier) == entitlements.IDENTITY else "asset"
+    kind = IDENTITY_KIND if suggestion_rules.is_identity_rule(row.rule_key) else "asset"
     link = str(ev.get("internal_url") or ev.get("page_url") or f"/suggestions#inbox-{row.id}")
     return Suggestion(
         check=row.rule_key,

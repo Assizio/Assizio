@@ -184,10 +184,10 @@ def inventory(db: Session) -> Inventory:
                                   account.mfa_secret))
     from app.platform import extensions
 
-    extra_fn = extensions.load().capability("keyring.extra_locations")
-    if callable(extra_fn):
-        for loc, row, token in extra_fn(db):
-            out.locations.append((loc, row, token))
+    for extra_fn in extensions.load().capabilities("keyring.extra_locations"):
+        if callable(extra_fn):
+            for loc, row, token in extra_fn(db):
+                out.locations.append((loc, row, token))
     return out
 
 
@@ -261,11 +261,11 @@ def describe(db: Session, where: Location, row: object) -> Forgotten:
                          "People and sign-in, Register users")
     from app.platform import extensions
 
-    desc_fn = extensions.load().capability("keyring.describe_location")
-    if callable(desc_fn):
-        found = desc_fn(db, where, row)
-        if found is not None:
-            return found
+    for desc_fn in extensions.load().capabilities("keyring.describe_location"):
+        if callable(desc_fn):
+            found = desc_fn(db, where, row)
+            if found is not None:
+                return found
     return Forgotten(label, f"the stored secret {label}", "enter it again")
 
 
@@ -304,9 +304,10 @@ def _forget(db: Session, encryption_key: str, where: Location, row: object) -> N
     else:
         from app.platform import extensions
 
-        forget_fn = extensions.load().capability("keyring.forget_location")
-        if callable(forget_fn):
-            forget_fn(db, encryption_key, where, row, what)
+        for forget_fn in extensions.load().capabilities("keyring.forget_location"):
+            if callable(forget_fn):
+                if forget_fn(db, encryption_key, where, row, what):
+                    break
 
 
 def rotate(db: Session, encryption_key: str, forget_unreadable: bool = False) -> RotationResult:

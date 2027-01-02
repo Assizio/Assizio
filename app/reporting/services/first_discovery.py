@@ -5,8 +5,8 @@ Answers the executive Day-1 and 4-week pilot questions cleanly using three-value
 2. Protection gaps (via Assizio Intelligence Coverage Policies capability when licensed)
 3. Suspected duplicates (from Core Reconciliation Queue)
 4. Missing owners
-5. Applications & non-human identities owned by leavers (Core + Assizio Identity capability)
-6. Credentials & certificates expiring soon (Core + Assizio Identity capability)
+5. Applications & non-human identities owned by leavers (Core + Assizio Intelligence capability)
+6. Credentials & certificates expiring soon (Core + Assizio Intelligence capability)
 
 Every metric explicitly distinguishes a **measured count**, a **confirmed zero** (``measured_zero``),
 and **Cannot determine — collection incomplete** (``incomplete``). Deltas against the onboarding
@@ -52,7 +52,7 @@ SNAPSHOT_KINDS: tuple[str, ...] = ("onboarding", "milestone", "go_live")
 _STATE_LABELS: dict[str, str] = {
     STATE_MEASURED: "Measured",
     STATE_MEASURED_ZERO: "Confirmed zero",
-    STATE_INCOMPLETE: "Cannot determine — collection incomplete",
+    STATE_INCOMPLETE: "Cannot determine: collection incomplete",
 }
 
 
@@ -303,9 +303,11 @@ def _build_raw_metrics(
             "delta_good_direction": "neutral",
         }
 
-    # 2. Protection gaps (EE Intelligence Coverage Policies capability)
+    # 2. Protection gaps (EE Intelligence Coverage Policies capability — omitted on pure Core installs per DDR-052)
+    has_intelligence = entitlements.active_can_read(entitlements.INTELLIGENCE)
     prot_fn = extensions.load().capability("intelligence.first_discovery_protection_gaps")
-    if callable(prot_fn) and entitlements.active_can_read(entitlements.INTELLIGENCE):
+    m_protection: dict[str, Any] | None = None
+    if callable(prot_fn) and has_intelligence:
         prot = prot_fn(db, user, company_id, today=today, now=now)
         p_state = prot["state"]
         p_val = prot["value"]
@@ -320,18 +322,6 @@ def _build_raw_metrics(
             "tone": "warn" if p_state == STATE_INCOMPLETE else ("bad" if (p_val or 0) > 0 else "ok"),
             "delta_good_direction": "down",
         }
-    else:
-        m_protection = {
-            "key": "protection_gaps",
-            "title": "Protection gaps",
-            "value": None,
-            "state": STATE_INCOMPLETE,
-            "reason": "Coverage policy gap measurement requires Assizio Intelligence with synced security tools.",
-            "drill_href": "/integrations",
-            "drill_label": "Review connectors",
-            "tone": "muted",
-            "delta_good_direction": "down",
-        }
 
     # 3. Suspected duplicates
     m_dupes: dict[str, Any]
@@ -342,7 +332,7 @@ def _build_raw_metrics(
             "title": "Suspected duplicates",
             "value": None,
             "state": STATE_INCOMPLETE,
-            "reason": "Fewer than two discovery sources have completed a sync — cross-source duplicate detection is incomplete.",
+            "reason": "Fewer than two discovery sources have completed a sync, so cross-source duplicate detection is incomplete.",
             "drill_href": "/integrations",
             "drill_label": "Connect sources",
             "tone": "warn",
@@ -396,23 +386,23 @@ def _build_raw_metrics(
             "delta_good_direction": "down",
         }
 
-    # 5. Applications & NHIs owned by leavers (Core BusinessApplications + optional EE Identity NHIs)
+    # 5. Applications & NHIs owned by leavers (Core BusinessApplications + optional Assizio Intelligence NHIs)
     leaver_nhis = 0
     identity_synced = False
-    has_identity = entitlements.active_can_read(entitlements.IDENTITY)
     nhi_leaver_fn = extensions.load().capability("identity.first_discovery_leaver_nhis")
-    if callable(nhi_leaver_fn) and has_identity:
+    if callable(nhi_leaver_fn) and has_intelligence:
         res_nhi = nhi_leaver_fn(db, user, company_id)
         leaver_nhis = int(res_nhi.get("count") or 0)
         identity_synced = bool(res_nhi.get("directory_synced"))
 
     total_leaver_owned = leaver_apps + leaver_nhis
     directory_known = has_directory_user or identity_synced or ("entra" in synced_kinds)
+    leaver_title = "Apps & NHIs owned by leavers" if has_intelligence else "Apps owned by leavers"
     m_leavers: dict[str, Any]
     if total_leaver_owned == 0 and not directory_known:
         m_leavers = {
             "key": "leaver_owned_apps_nhis",
-            "title": "Apps & NHIs owned by leavers",
+            "title": leaver_title,
             "value": None,
             "state": STATE_INCOMPLETE,
             "reason": "Directory / Entra sync has not populated leaver account states yet.",
@@ -424,20 +414,24 @@ def _build_raw_metrics(
     else:
         m_leavers = {
             "key": "leaver_owned_apps_nhis",
-            "title": "Apps & NHIs owned by leavers",
+            "title": leaver_title,
             "value": total_leaver_owned,
             "state": STATE_MEASURED_ZERO if total_leaver_owned == 0 else STATE_MEASURED,
             "reason": (
-                "Confirmed 0 applications or non-human identities owned by inactive leavers."
+                (
+                    "Confirmed 0 applications or non-human identities owned by inactive leavers."
+                    if has_intelligence
+                    else "Confirmed 0 business applications owned by inactive leavers."
+                )
                 if total_leaver_owned == 0
                 else (
                     f"{leaver_apps:,} business {'application' if leaver_apps == 1 else 'applications'}"
-                    + (f" and {leaver_nhis:,} non-human {'identity' if leaver_nhis == 1 else 'identities'}" if has_identity else "")
+                    + (f" and {leaver_nhis:,} non-human {'identity' if leaver_nhis == 1 else 'identities'}" if has_intelligence else "")
                     + " still owned by a leaver."
                 )
             ),
-            "drill_href": "/reports/leavers" if has_identity else "/business-apps",
-            "drill_label": "Review leavers" if has_identity else "Review applications",
+            "drill_href": "/reports/leavers" if has_intelligence else "/business-apps",
+            "drill_label": "Review leavers" if has_intelligence else "Review applications",
             "tone": "bad" if total_leaver_owned > 0 else "ok",
             "delta_good_direction": "down",
         }
@@ -446,47 +440,60 @@ def _build_raw_metrics(
     nhi_expiring = 0
     cred_source_known = cert_total > 0
     nhi_cred_fn = extensions.load().capability("identity.first_discovery_expiring_credentials")
-    if callable(nhi_cred_fn) and has_identity:
+    if callable(nhi_cred_fn) and has_intelligence:
         res_cred = nhi_cred_fn(db, user, company_id, today=today)
         nhi_expiring = int(res_cred.get("count") or 0)
         if res_cred.get("directory_synced"):
             cred_source_known = True
 
     total_expiring = cert_expiring + nhi_expiring
+    cred_title = "Credentials expiring soon" if has_intelligence else "Certificates expiring soon"
     m_creds: dict[str, Any]
     if total_expiring == 0 and not cred_source_known:
         m_creds = {
             "key": "expiring_credentials",
-            "title": "Credentials expiring soon",
+            "title": cred_title,
             "value": None,
             "state": STATE_INCOMPLETE,
-            "reason": "No certificate assets or synced non-human identity credentials are present yet.",
-            "drill_href": "/directory" if has_identity else "/integrations",
-            "drill_label": "Review directory" if has_identity else "Connect sources",
+            "reason": (
+                "No certificate assets or synced non-human identity credentials are present yet."
+                if has_intelligence
+                else "No certificate assets are recorded yet."
+            ),
+            "drill_href": "/directory" if has_intelligence else "/assets?category=certificate",
+            "drill_label": "Review directory" if has_intelligence else "View certificates",
             "tone": "warn",
             "delta_good_direction": "down",
         }
     else:
         m_creds = {
             "key": "expiring_credentials",
-            "title": "Credentials expiring soon",
+            "title": cred_title,
             "value": total_expiring,
             "state": STATE_MEASURED_ZERO if total_expiring == 0 else STATE_MEASURED,
             "reason": (
-                f"Confirmed 0 credentials or certificates expiring within {signals.CERT_WINDOW_DAYS} days."
+                (
+                    f"Confirmed 0 credentials or certificates expiring within {signals.CERT_WINDOW_DAYS} days."
+                    if has_intelligence
+                    else f"Confirmed 0 certificates expiring within {signals.CERT_WINDOW_DAYS} days."
+                )
                 if total_expiring == 0
                 else f"{total_expiring:,} expiring or expired within {signals.CERT_WINDOW_DAYS} days "
                 f"({cert_expiring:,} {'certificate' if cert_expiring == 1 else 'certificates'}"
-                + (f", {nhi_expiring:,} NHI {'credential' if nhi_expiring == 1 else 'credentials'}" if has_identity else "")
+                + (f", {nhi_expiring:,} NHI {'credential' if nhi_expiring == 1 else 'credentials'}" if has_intelligence else "")
                 + ")."
             ),
-            "drill_href": "/directory" if (has_identity and nhi_expiring > 0) else "/assets?category=certificate",
-            "drill_label": "Inspect credentials" if (has_identity and nhi_expiring > 0) else "View certificates",
+            "drill_href": "/directory" if (has_intelligence and nhi_expiring > 0) else "/assets?category=certificate",
+            "drill_label": "Inspect credentials" if (has_intelligence and nhi_expiring > 0) else "View certificates",
             "tone": "bad" if total_expiring > 0 else "ok",
             "delta_good_direction": "down",
         }
 
-    return [m_devices, m_protection, m_dupes, m_owners, m_leavers, m_creds]
+    metrics = [m_devices]
+    if m_protection is not None:
+        metrics.append(m_protection)
+    metrics.extend([m_dupes, m_owners, m_leavers, m_creds])
+    return metrics
 
 
 def build_report(

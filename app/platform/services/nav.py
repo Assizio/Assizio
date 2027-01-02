@@ -50,7 +50,7 @@ SETTINGS_REMITS = {
     "Register set-up": "Define register structure, limits, locations, ownership, check-out, service desk and modules.",
     "Alerts": "Set up email, notifications, alert rules and suggestion settings.",
     "Appearance": "Choose branding and dashboard defaults for the organisation.",
-    "System": "Inspect the audit log and backups.",
+    "System": "Inspect the audit log, backups and available updates.",
 }
 
 
@@ -74,7 +74,7 @@ class Item:
     action: bool = False
     # 3.10.0 (#520): the optional module (app/platform/services/modules.py) the item needs; shown only while it is on.
     module: str = ""
-    # Open-Core edition entitlement (#957): "" for Core, or "intelligence" / "identity".
+    # Open-Core edition entitlement (#957): "" for Core, or "intelligence".
     entitlement: str = ""
     # Optional per-tab entitlement map ((tab_key, entitlement), ...) when a multi-tab item spans editions.
     tab_entitlements: tuple[tuple[str, str], ...] = ()
@@ -113,6 +113,7 @@ class Group:
     short: str = ""  # 3.0.0: the rail's label when the group's own label is too long for it
     module: str = ""  # 3.10.0 (#520): the optional module the group needs, as Item.module
     entitlement: str = ""  # #957: commercial module required for the whole group
+    core_label: str = ""  # DDR-052: label shown when commercial intelligence entitlement is absent
 
 
 # All three reports share the same access rules, including before a source has been configured.
@@ -164,7 +165,7 @@ GROUPS: tuple[Group, ...] = (
         Item("Owner confirmations", "/reports/confirmations", ("confirmations_report",), kind="policy"),
         Item("Suggestions", "/suggestions", ("suggestions",), kind="policy"),  # #97
     )),
-    Group("intelligence", "Intelligence", "i-pie", items=(
+    Group("intelligence", "Intelligence", "i-pie", core_label="Reports", items=(
         Item("Export register", "/export/register", ("export",), kind="report"),
         Item("First discovery", "/reports/first-discovery", ("first_discovery",), kind="report"),
         # The audit log needs the Editor level (app/platform/routes/audit.py); 2.32.0 stopped offering viewers a link that
@@ -220,7 +221,7 @@ GROUPS: tuple[Group, ...] = (
         Item("Modules and modes", "/admin/modules", ("modules", "editions"), kind="configuration",
              category="Register set-up", tabs=(
             ("Modules and modes", "/admin/modules", "modules"),
-            ("Editions and add-ons", "/editions", "editions"),
+            ("Editions", "/editions", "editions"),
         )),
         Item("Branding", "/admin/branding", ("branding",), kind="configuration", category="Appearance"),
         Item("Home dashboard", "/admin/dashboard", ("admin_dashboard",), kind="configuration",
@@ -229,6 +230,8 @@ GROUPS: tuple[Group, ...] = (
         Item("Audit log", "/audit", ("audit",), kind="report", category="System"),
         # 2.51.0: when the last backups ran (docs/HOSTED-SERVICE-SPEC.md).
         Item("Backups", "/admin/backups", ("backups",), kind="report", category="System"),
+        # 5.1.0 (DDR-054): Admin-only update notifier, changelog, and opt-in host upgrade agent.
+        Item("Updates", "/admin/updates", ("updates",), kind="configuration", category="System"),
     )),
     # 2.35.0: Help holds What's new and the roadmap too, for every signed-in account.
     Group("help", "Help", "i-help", items=(
@@ -473,8 +476,13 @@ def for_user(role: str | None, nav: str, limited: bool = False, grants=None,
         if not items and not (group.href and (not custom or _custom_sees(grants, group.href))):
             continue
         current = (bool(nav) and nav in group.keys) or any(i["current"] for i in items)
+        group_label = group.label
+        group_short = group.short or group.label
+        if group.core_label and entitlements is not None and "intelligence" not in entitlements:
+            group_label = group.core_label
+            group_short = group.core_label
         out.append({
-            "key": group.key, "label": group.label, "short": group.short or group.label, "icon": group.icon,
+            "key": group.key, "label": group_label, "short": group_short, "icon": group.icon,
             "href": group.href,
             "items": items, "current": current, "admin": group.admin, "divider_before": group.divider_before,
         })

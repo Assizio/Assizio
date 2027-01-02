@@ -158,7 +158,7 @@
 <p>When a pair is selected, the page also says how many assets are listed by one tool and missing from the other, how many differences there were before filtering, and how many fall outside scope. <em>Swap tools</em> reverses the pair and <em>Clear selection</em> removes it. Without JavaScript, the matrix, the cells and the controls all work as links and forms.</p>
 {% endif %}
 
-{% if entitled("identity") %}
+{% if entitled("intelligence") %}
 <h2>Microsoft 365 accounts, apps and agents</h2>
 <p>The Microsoft 365 page lists the accounts, the admin roles, the enterprise apps and the AI agents that the import reads from your tenant. The import uses the People import's app registration, the same one that reads people and licences. It needs these application permissions, all read only: User.Read.All, RoleManagement.Read.Directory, Application.Read.All, Directory.Read.All and AgentIdentity.Read.All. Grant them to that app registration in Microsoft Entra ID.</p>
 <p>A missing permission skips only its part. The page says which part was skipped and which permission it needs, and the other parts are still read.</p>

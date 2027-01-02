@@ -23,8 +23,15 @@ x-app-environment: &app-environment
   ENCRYPTION_OLD_KEYS: ${ENCRYPTION_OLD_KEYS:-}
   BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
   BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+  BOOTSTRAP_DEMO_DATA: ${BOOTSTRAP_DEMO_DATA:-false}
   SESSION_HTTPS_ONLY: ${SESSION_HTTPS_ONLY:-true}
   ALLOW_HTTP_CONNECTORS: ${ALLOW_HTTP_CONNECTORS:-false}
+  # Corporate HTTP/HTTPS proxy and custom CA bundle (optional). Passthrough syntax omits unset vars so
+  # SSL_CERT_FILE is never injected as "" (which would wipe OpenSSL's default trust store).
+  HTTP_PROXY:
+  HTTPS_PROXY:
+  NO_PROXY: ${NO_PROXY:+${NO_PROXY},}localhost,127.0.0.1,db,app
+  SSL_CERT_FILE:
   # External support links (optional): shown under Help and guidance; SUPPORT_EMAIL also receives failed-job alerts.
   SUPPORT_URL: ${SUPPORT_URL:-}
   SUPPORT_EMAIL: ${SUPPORT_EMAIL:-}
@@ -60,17 +67,21 @@ x-app-environment: &app-environment
   CONNECTOR_MAX_RESPONSE_MB: ${CONNECTOR_MAX_RESPONSE_MB:-256}
   WORKER_DB_LOCK_TIMEOUT: ${WORKER_DB_LOCK_TIMEOUT:-1800}
   WORKER_DB_IDLE_IN_TRANSACTION_TIMEOUT: ${WORKER_DB_IDLE_IN_TRANSACTION_TIMEOUT:-14400}
-  # Open-Core signed commercial licence (#957, #960): Assizio Core is always active and free (Apache 2.0).
-  # Optional commercial modules (intelligence, identity) unlock via a signed licence uploaded in
-  # Settings -> Modules and modes, or via ASSIZIO_LICENCE below.
+  # Open-Core signed commercial licence (#957, #960, Wave 34): Assizio Core is always active and free (Apache 2.0).
+  # ASSIZIO_LICENCE holds an offline Ed25519-signed ASZLIC1. token (air-gapped installs).
+  # ASSIZIO_LICENCE_KEY holds an online asz_lic_... activation key for daily 14-day signed leases.
   ASSIZIO_LICENCE: ${ASSIZIO_LICENCE:-}
+  ASSIZIO_LICENCE_KEY: ${ASSIZIO_LICENCE_KEY:-}
+  # Optional: Assizio Core daily static update check (defaults to off / zero outbound traffic).
+  # Set to true to enable from .env, false to lock off, or leave unset to toggle from /admin/updates.
+  UPDATE_CHECK:
   # Keep Fontconfig and other XDG caches inside the writable /tmp tmpfs when the root filesystem is read-only (#161).
   XDG_CACHE_HOME: /tmp/.cache
 
 services:
   app:
     build: .
-    image: ${ASSET_REGISTER_IMAGE:-asset-register}:${ASSET_REGISTER_TAG:-5.0.0}
+    image: ${ASSIZIO_IMAGE:-${ASSET_REGISTER_IMAGE:-ghcr.io/assizio/assizio-core}}:${ASSIZIO_TAG:-${ASSET_REGISTER_TAG:-5.1.0}}
     restart: unless-stopped
     depends_on:
       db:
@@ -98,7 +109,7 @@ services:
     healthcheck:
       # Same check as the image's HEALTHCHECK, polled every 2 s while the app starts
       # (start_interval needs Docker Engine 25; install.sh asks for 28.0.0).
-      test: ["CMD", "python", "-c", "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=4).status == 200 else 1)"]
+      test: ["CMD", "python", "-c", "import sys, urllib.request; opener = urllib.request.build_opener(urllib.request.ProxyHandler({})); sys.exit(0 if opener.open('http://127.0.0.1:8000/healthz', timeout=4).status == 200 else 1)"]
       interval: 60s
       timeout: 5s
       retries: 3
@@ -111,7 +122,7 @@ services:
     # (docs/DEPLOY.md, "The worker"). No ports; it needs the database (backend) and the way out to Microsoft 365 and
     # the connectors (frontend). Two workers are safe, but one is enough.
     build: .
-    image: ${ASSET_REGISTER_IMAGE:-asset-register}:${ASSET_REGISTER_TAG:-5.0.0}
+    image: ${ASSIZIO_IMAGE:-${ASSET_REGISTER_IMAGE:-ghcr.io/assizio/assizio-core}}:${ASSIZIO_TAG:-${ASSET_REGISTER_TAG:-5.1.0}}
     command: ["python", "-m", "app.cli", "worker"]
     restart: unless-stopped
     depends_on:
